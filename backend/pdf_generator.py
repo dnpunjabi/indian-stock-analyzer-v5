@@ -3234,14 +3234,9 @@ def _extract_dossier_intelligence(clean_sym: str) -> dict:
     fs = json.loads(r_fs[0]) if r_fs else {}
     cached_view = r_fs[1] if r_fs and len(r_fs) > 1 else ""
 
-<<<<<<< HEAD
     # If the cached statement is not consolidated, missing ratios, or missing peers, fetch consolidated live
     has_cached_peers = bool((fs.get("peers") or {}).get("rows"))
-    if not fs or cached_view != "consolidated" or not fs.get("is_consolidated") or not fs.get("ratios") or not has_cached_peers:
-=======
-    # If the cached statement is not consolidated, missing, or lacks #ratios/#peers headers, fetch consolidated live
-    if not fs or cached_view != "consolidated" or not fs.get("is_consolidated") or not fs.get("ratios") or not fs.get("peers", {}).get("headers"):
->>>>>>> 6f3dcbf (Refactor DCF exit multiple, Capex-adjusted FCFF, Bear Case downside, and Peer fallback)
+    if not fs or cached_view != "consolidated" or not fs.get("is_consolidated") or not fs.get("ratios") or not has_cached_peers or not (fs.get("peers") or {}).get("headers"):
         try:
             old_peers = fs.get("peers") if isinstance(fs, dict) else None
             from backend.financial_statements_scraper import scrape_financial_statements
