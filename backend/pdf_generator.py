@@ -137,11 +137,11 @@ def _compute_swing_setup(
         entry_low = round(min(res1, res2), 0)
         entry_high = round(max(res1, res2), 0)
         swing_floor = low_52w if (0 < low_52w < cmp_val) else cmp_val * 0.92
-        stop_loss = round(max(swing_floor, cmp_val * 0.92), 0)
-        if stop_loss >= cmp_val:
-            stop_loss = round(cmp_val * 0.93, 0)
-        t1 = round(max(high_52w, entry_high * 1.08), 0)
-        t2 = round(max(high_52w * 1.072, t1 * 1.07), 0)
+        stop_loss = round(max(swing_floor, entry_low * 0.94), 0)
+        if stop_loss >= entry_low:
+            stop_loss = round(entry_low * 0.94, 0)
+        t1 = round(max(high_52w, entry_high * 1.10), 0)
+        t2 = round(max(high_52w * 1.072, t1 * 1.08), 0)
         mode = "RECLAIM"
         action_title = "WAIT FOR RECLAIM / BREAKOUT TRIGGER (BELOW 20D MA)"
         action_col = "#b45309"
@@ -149,8 +149,8 @@ def _compute_swing_setup(
         zone_sub = "Buy only above 20D / 50D MA reclaim"
         cmp_sub = "Below 20D/50D MA (basing)"
         trigger_txt = f"Decisive daily close above Rs. {entry_low:,.0f} (20D MA reclaim) on &gt;1.5x volume"
-        levels_txt = f"Support: Rs. {stop_loss:,.0f} (Swing/52W Floor) | Res: Rs. {entry_low:,.0f} (20D MA)"
-        stop_sub = f"{((stop_loss - cmp_val) / cmp_val * 100):+.1f}% below swing low" if cmp_val > 0 else "Below swing low"
+        levels_txt = f"Support: Rs. {swing_floor:,.0f} (52W/Swing Floor) | Res: Rs. {entry_low:,.0f} (20D MA)"
+        stop_sub = f"{((stop_loss - entry_low) / entry_low * 100):+.1f}% below reclaim pivot" if entry_low > 0 else "Below reclaim pivot"
 
     entry_mid = (entry_low + entry_high) / 2.0
     risk_val = max(entry_mid - stop_loss, 1.0)
