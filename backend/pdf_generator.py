@@ -2260,9 +2260,9 @@ def _generate_dupont_tree_chart(
     root_box = patches.FancyBboxPatch((2, 22), 22, 56, boxstyle="round,pad=0.8,rounding_size=3",
                                       facecolor='#f0fdf4', edgecolor='#15803d', linewidth=1.2)
     ax.add_patch(root_box)
-    ax.text(13, 62, "RETURN ON EQUITY", ha='center', va='center', fontsize=6.5, fontweight='bold', color='#166534')
+    ax.text(13, 62, "TTM DUPONT ROE", ha='center', va='center', fontsize=6.5, fontweight='bold', color='#166534')
     ax.text(13, 45, f"{roe:.1f}%", ha='center', va='center', fontsize=15, fontweight='bold', color='#15803d')
-    ax.text(13, 30, "Net Profit / Net Worth", ha='center', va='center', fontsize=5.8, color='#475569')
+    ax.text(13, 30, "TTM PAT / Consol. NW", ha='center', va='center', fontsize=5.6, color='#475569')
 
     # Connecting branch lines from Root to 3 Factors
     ax.plot([24, 32], [50, 50], color='#cbd5e1', linewidth=1.5)
@@ -5970,7 +5970,7 @@ def generate_stock_research_dossier_pdf(
         except Exception:
             fwd_cagr_nom = 0.0
 
-    buf_dcf_heatmap = _generate_dcf_sensitivity_heatmap(pv_5y_val, term_op_val, net_cash_val, shares_count, wacc, cmp_val, base_mult=base_exit_mult)
+    buf_dcf_heatmap = _generate_dcf_sensitivity_heatmap(pv_5y_val, term_op_val, net_cash_val, shares_count, wacc, cmp_val, compact=(cmp_val >= 5000), base_mult=base_exit_mult)
     story.append(Image(buf_dcf_heatmap, width=520, height=55))
     story.append(Spacer(1, 1.0))
 
@@ -6073,7 +6073,7 @@ def generate_stock_research_dossier_pdf(
     if prem_to_dcf > 15.0:
         inv_title = "FULLY VALUED / HOLD CORE (ACCUMULATE ON DEEP DIPS)"
         inv_action_badge = f"<font color='#0284c7'><b>{inv_title}</b></font>"
-        inv_buy_zone = f"Rs. {min(dcf_targets[25.0], bear_floor_val):,.0f} – Rs. {bear_floor_val:,.0f} (Anchored at {bear_exit_mult:.0f}x DCF Exit Floor; {abs(prem_to_dcf):.1f}% margin of safety to Rs. {base_target:,.0f} Base Fair Value)"
+        inv_buy_zone = f"Rs. {round(bear_floor_val * 0.90):,.0f} – Rs. {bear_floor_val:,.0f} (Anchored at {bear_exit_mult:.0f}x DCF Exit Floor; {abs(prem_to_dcf):.1f}% margin of safety to Rs. {base_target:,.0f} Base Fair Value)"
         inv_rationale = f"At CMP (Rs. {cmp_val:,.0f}), trading above DCF Fair Value (Rs. {base_target:,.0f}). Accumulating on pullbacks below Rs. {bear_floor_val:,.0f} restores attractive 5Y risk-adjusted compounding."
     elif prem_to_dcf < -15.0:
         if cmp_val < sma200:
