@@ -613,15 +613,17 @@ def fetch_screener_data(symbol: str) -> dict:
             
         if peer_table:
             headers_cells = peer_table.find_all("th")
-            headers_list = [th.text.strip() for th in headers_cells]
+            headers_list = [th.get_text(" ", strip=True) for th in headers_cells]
             
             rows = peer_table.select("tbody tr") or peer_table.find_all("tr")
             for row in rows:
                 cells = row.select("td")
-                # Look for company name inside <a> tags specifically (100% correct company names!)
-                a_tag = row.find("a")
+                # Look for company name inside <a href="/company/..."> specifically (skip "Source" links in AI KPI cells!)
+                a_tag = row.find("a", href=re.compile(r"/company/", re.IGNORECASE))
                 if a_tag and len(cells) > 2:
-                    company_name = a_tag.text.strip()
+                    company_name = a_tag.get_text(strip=True)
+                    if not company_name or company_name.lower() == "source":
+                        continue
                     peer_symbol = ""
                     href = a_tag.get("href", "") or ""
                     m_sym = re.search(r"/company/([^/]+)/", href)
@@ -633,9 +635,10 @@ def fetch_screener_data(symbol: str) -> dict:
                         company_name = company_name.replace(" ", "")
                     
                     # Create cell data dictionary
-                    cell_vals = [c.text.strip() for c in cells]
+                    cell_vals = [c.get_text(" ", strip=True) for c in cells]
                     
-                    # Estimate matching indices based on header names
+                    # Estimate matching indices based on strict header names
+                    cmp_val = "N/A"
                     pe_val = "N/A"
                     mcap_val = "N/A"
                     roce_val = "N/A"
@@ -648,32 +651,37 @@ def fetch_screener_data(symbol: str) -> dict:
                     np_qtr_raw = "N/A"
                     profit_growth_qtr_val = "N/A"
                     
-                    for idx, th in enumerate(headers_list):
-                        if idx < len(cell_vals):
-                            th_lower = th.lower()
-                            cell_text = cell_vals[idx]
+                    offset = max(0, len(headers_list) - len(cell_vals))
+                    for idx, cell_text in enumerate(cell_vals):
+                        if idx < 2:
+                            continue
+                        th_idx = idx + offset
+                        if th_idx < len(headers_list):
+                            th_lower = re.sub(r'\s+', ' ', headers_list[th_idx].lower()).strip()
                             
-                            if "p/e" in th_lower or "pe" in th_lower:
+                            if th_lower.startswith("cmp") or "current price" in th_lower:
+                                cmp_val = cell_text
+                            elif th_lower.startswith("p/e") or "price to earning" in th_lower:
                                 pe_val = cell_text
-                            elif "mar cap" in th_lower or "mcap" in th_lower or "capital" in th_lower:
+                            elif th_lower.startswith("mar cap") or "market cap" in th_lower or "mcap" in th_lower:
                                 mcap_val = cell_text
-                            elif "roce" in th_lower:
+                            elif th_lower.startswith("roce") or "return on capital" in th_lower:
                                 roce_val = cell_text
-                            elif "roe" in th_lower:
+                            elif th_lower.startswith("roe") or "return on equity" in th_lower:
                                 roe_val = cell_text
-                            elif "sales qtr yoy" in th_lower or "qtr sales var" in th_lower or "sales var" in th_lower:
+                            elif "qtr sales var" in th_lower or "sales qtr yoy" in th_lower or "quarterly sales growth" in th_lower:
                                 sales_val = cell_text
-                            elif "div" in th_lower or "yield" in th_lower:
+                            elif th_lower.startswith("div yld") or "dividend yield" in th_lower:
                                 div_yield_val = cell_text
-                            elif "p/b" in th_lower or "pb" in th_lower or "book value" in th_lower:
+                            elif th_lower.startswith("p/b") or "price to book" in th_lower or th_lower == "book value":
                                 pb_val = cell_text
-                            elif "debt" in th_lower or "equity" in th_lower or "debt/eq" in th_lower:
+                            elif "debt to eq" in th_lower or "debt / eq" in th_lower or "debt/eq" in th_lower:
                                 debt_eq_val = cell_text
-                            elif "sales qtr" in th_lower and "var" not in th_lower and "growth" not in th_lower and "%" not in th_lower:
+                            elif th_lower.startswith("sales qtr") and "var" not in th_lower and "growth" not in th_lower and "%" not in th_lower:
                                 sales_qtr_raw = cell_text
-                            elif ("np qtr" in th_lower or "net profit qtr" in th_lower or "profit qtr" in th_lower) and "var" not in th_lower and "growth" not in th_lower and "%" not in th_lower:
+                            elif (th_lower.startswith("np qtr") or th_lower.startswith("net profit")) and "var" not in th_lower and "growth" not in th_lower and "%" not in th_lower:
                                 np_qtr_raw = cell_text
-                            elif "profit" in th_lower and ("var" in th_lower or "growth" in th_lower or "%" in th_lower or "qtr" in th_lower):
+                            elif "qtr profit var" in th_lower or "profit qtr yoy" in th_lower or "quarterly profit growth" in th_lower:
                                 profit_growth_qtr_val = cell_text
                                 
                     # Compute NPM % dynamically from quarterly net profit and sales
@@ -698,6 +706,7 @@ def fetch_screener_data(symbol: str) -> dict:
                     result["peers"].append({
                         "Name": company_name,
                         "Symbol": peer_symbol,
+                        "CMP": cmp_val,
                         "P/E": pe_val,
                         "Mar Cap": mcap_val,
                         "ROCE %": roce_val,
