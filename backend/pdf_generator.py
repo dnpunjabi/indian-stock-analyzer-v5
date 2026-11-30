@@ -2209,7 +2209,7 @@ def _generate_shareholding_flow_chart(
     ax2.bar(x2 + w2/2, fii_chg, width=w2, color='#16a34a', label='FII QoQ %')
     ax2.axhline(0, color='#64748b', linewidth=0.7)
     mx2 = max([abs(v) for v in (dii_chg + fii_chg)] + [1.0])
-    ax2.set_ylim(-mx2 * 1.45, mx2 * 1.65)
+    ax2.set_ylim(-mx2 * 1.45, mx2 * 1.85)
     for xi, dv, fv in zip(x2, dii_chg, fii_chg):
         ax2.text(xi - w2/2, dv + (mx2*0.07 if dv >= 0 else -mx2*0.07), f"{dv:+.1f}%", ha='center', va=('bottom' if dv >= 0 else 'top'), fontsize=4.9, fontweight='bold', color='#0369a1')
         ax2.text(xi + w2/2, fv + (mx2*0.07 if fv >= 0 else -mx2*0.07), f"{fv:+.1f}%", ha='center', va=('bottom' if fv >= 0 else 'top'), fontsize=4.9, fontweight='bold', color='#15803d')
@@ -2218,7 +2218,7 @@ def _generate_shareholding_flow_chart(
     ax2.set_title("QoQ Institutional Flow Rotation (DII vs FII)", fontsize=6.4, fontweight='bold', color='#0f172a', loc='left', pad=3)
     ax2.tick_params(axis='y', labelsize=5.2, labelcolor='#475569', length=2)
     ax2.grid(axis='y', linestyle=':', linewidth=0.5, color='#e2e8f0')
-    ax2.legend(loc='upper left', fontsize=5.0, ncol=2, frameon=False)
+    ax2.legend(loc='upper right', fontsize=5.0, ncol=2, frameon=False)
 
     for ax in (ax1, ax2):
         for sp in ['top', 'right', 'left', 'bottom']:
@@ -2443,8 +2443,8 @@ def _generate_peer_bubble_scatter_chart(peers_data: List[Dict[str, Any]], target
     x_max = raw_max_pe + x_span * 0.22
 
     y_span = max(raw_max_roce - raw_min_roce, 10.0)
-    y_min = max(-4.0, raw_min_roce - y_span * 0.28) if raw_min_roce >= 0 else (raw_min_roce - y_span * 0.28)
-    y_max = raw_max_roce + y_span * 0.35
+    y_min = max(-4.0, raw_min_roce - y_span * 0.42) if raw_min_roce >= 0 else (raw_min_roce - y_span * 0.42)
+    y_max = raw_max_roce + y_span * 0.42
 
     ax.set_xlim(x_min, x_max)
     ax.set_ylim(y_min, y_max)
@@ -2519,7 +2519,7 @@ def _generate_peer_bubble_scatter_chart(peers_data: List[Dict[str, Any]], target
             ax.scatter(x, y, s=sz * 1.3, color='#0284c7', alpha=0.35, edgecolors='#0284c7', linewidth=1.5, zorder=5)
             ax.scatter(x, y, s=sz * 0.55, color='#0369a1', alpha=0.95, edgecolors='#ffffff', linewidth=1.2, zorder=6)
 
-            if y >= med_roce:
+            if y >= raw_max_roce - y_span * 0.20:
                 tgt_xytext = (0, -16)
                 tgt_va = 'top'
             else:
@@ -2547,20 +2547,26 @@ def _generate_peer_bubble_scatter_chart(peers_data: List[Dict[str, Any]], target
             ax.scatter(x, y, s=sz * 1.1, color='#64748b', alpha=0.25, edgecolors='#475569', linewidth=0.8, zorder=3)
             ax.scatter(x, y, s=sz * 0.40, color='#334155', alpha=0.85, edgecolors='#ffffff', linewidth=0.8, zorder=4)
 
-            # Smart Anti-Collision Offset Algorithm
+            # Smart Anti-Collision Offset Algorithm (keep labels inside quadrant boundaries)
             close_neighbors = [other for other in sorted_peers if other != p and abs(_safe_float(other.get('pe'), 0.0) - x) < x_span * 0.12]
 
-            if close_neighbors:
+            if y >= raw_max_roce - y_span * 0.18:
+                y_off = -14
+                va = 'top'
+            elif y <= raw_min_roce + y_span * 0.18:
+                y_off = 14
+                va = 'bottom'
+            elif close_neighbors:
                 higher_count = sum(1 for o in close_neighbors if _safe_float(o.get('roce'), 0.0) > y)
                 lower_count = sum(1 for o in close_neighbors if _safe_float(o.get('roce'), 0.0) <= y)
                 if higher_count >= lower_count and y > y_min + y_span * 0.18:
-                    y_off = -18
+                    y_off = -16
                     va = 'top'
                 else:
-                    y_off = 16
+                    y_off = 14
                     va = 'bottom'
             else:
-                y_off = 16 if (i % 2 == 0) else -18
+                y_off = 14 if (i % 2 == 0) else -16
                 va = 'bottom' if y_off > 0 else 'top'
 
             if x < x_min + x_span * 0.18:
@@ -2753,7 +2759,7 @@ def _generate_shareholding_flow_chart(
     ax2.bar(x2 + w2/2, fii_chg, width=w2, color='#16a34a', label='FII QoQ %')
     ax2.axhline(0, color='#64748b', linewidth=0.7)
     mx2 = max([abs(v) for v in (dii_chg + fii_chg)] + [1.0])
-    ax2.set_ylim(-mx2 * 1.45, mx2 * 1.65)
+    ax2.set_ylim(-mx2 * 1.45, mx2 * 1.85)
     for xi, dv, fv in zip(x2, dii_chg, fii_chg):
         ax2.text(xi - w2/2, dv + (mx2*0.07 if dv >= 0 else -mx2*0.07), f"{dv:+.1f}%", ha='center', va=('bottom' if dv >= 0 else 'top'), fontsize=4.9, fontweight='bold', color='#0369a1')
         ax2.text(xi + w2/2, fv + (mx2*0.07 if fv >= 0 else -mx2*0.07), f"{fv:+.1f}%", ha='center', va=('bottom' if fv >= 0 else 'top'), fontsize=4.9, fontweight='bold', color='#15803d')
@@ -2762,7 +2768,7 @@ def _generate_shareholding_flow_chart(
     ax2.set_title("QoQ Institutional Flow Rotation (DII vs FII)", fontsize=6.4, fontweight='bold', color='#0f172a', loc='left', pad=3)
     ax2.tick_params(axis='y', labelsize=5.2, labelcolor='#475569', length=2)
     ax2.grid(axis='y', linestyle=':', linewidth=0.5, color='#e2e8f0')
-    ax2.legend(loc='upper left', fontsize=5.0, ncol=2, frameon=False)
+    ax2.legend(loc='upper right', fontsize=5.0, ncol=2, frameon=False)
 
     for ax in (ax1, ax2):
         for sp in ['top', 'right', 'left', 'bottom']:
@@ -3115,7 +3121,7 @@ def _generate_shareholding_flow_chart(
     ax2.bar(x2 + w2/2, fii_chg, width=w2, color='#16a34a', label='FII QoQ %')
     ax2.axhline(0, color='#64748b', linewidth=0.7)
     mx2 = max([abs(v) for v in (dii_chg + fii_chg)] + [1.0])
-    ax2.set_ylim(-mx2 * 1.45, mx2 * 1.65)
+    ax2.set_ylim(-mx2 * 1.45, mx2 * 1.85)
     for xi, dv, fv in zip(x2, dii_chg, fii_chg):
         ax2.text(xi - w2/2, dv + (mx2*0.07 if dv >= 0 else -mx2*0.07), f"{dv:+.1f}%", ha='center', va=('bottom' if dv >= 0 else 'top'), fontsize=4.9, fontweight='bold', color='#0369a1')
         ax2.text(xi + w2/2, fv + (mx2*0.07 if fv >= 0 else -mx2*0.07), f"{fv:+.1f}%", ha='center', va=('bottom' if fv >= 0 else 'top'), fontsize=4.9, fontweight='bold', color='#15803d')
@@ -3124,7 +3130,7 @@ def _generate_shareholding_flow_chart(
     ax2.set_title("QoQ Institutional Flow Rotation (DII vs FII)", fontsize=6.4, fontweight='bold', color='#0f172a', loc='left', pad=3)
     ax2.tick_params(axis='y', labelsize=5.2, labelcolor='#475569', length=2)
     ax2.grid(axis='y', linestyle=':', linewidth=0.5, color='#e2e8f0')
-    ax2.legend(loc='upper left', fontsize=5.0, ncol=2, frameon=False)
+    ax2.legend(loc='upper right', fontsize=5.0, ncol=2, frameon=False)
 
     for ax in (ax1, ax2):
         for sp in ['top', 'right', 'left', 'bottom']:

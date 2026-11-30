@@ -71,6 +71,7 @@ def _sanitize_ai_text(text: Any) -> str:
     # Strip emojis / symbols outside Latin-1 / WinAnsi printable range
     s = "".join(ch for ch in s if ord(ch) < 0x0100 or ch in "\u2022")
     s = re.sub(r"\s{2,}", " ", s).strip()
+    s = re.sub(r"\bRs\.(\d)", r"Rs. \1", s)
     return s
 
 
