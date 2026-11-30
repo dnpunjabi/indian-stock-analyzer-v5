@@ -127,7 +127,9 @@ def _compute_swing_setup(
         zone_sub = "20D MA test &amp; volume dry-up"
         cmp_sub = "Above 20D MA support" if (sma200 <= 0 or cmp_val >= sma200) else "Recovery above 20D MA"
         trigger_txt = "Bullish reversal candle with volume dry-up on 20D MA / support test"
-        levels_txt = f"S1: Rs. {sma20:,.0f} (20D MA) | S2: Rs. {sma50:,.0f} (50 SMA)"
+        s1_v, s1_l = (sma20, "20D MA") if sma20 >= sma50 else (sma50, "50 SMA")
+        s2_v, s2_l = (sma50, "50 SMA") if sma20 >= sma50 else (sma20, "20D MA")
+        levels_txt = f"S1: Rs. {s1_v:,.0f} ({s1_l}) | S2: Rs. {s2_v:,.0f} ({s2_l})"
         stop_sub = f"{((stop_loss - cmp_val) / cmp_val * 100):+.1f}% close below support" if cmp_val > 0 else "Below support"
     else:
         res1 = sma20 if sma20 > cmp_val else cmp_val * 1.02
@@ -3262,7 +3264,7 @@ def _extract_dossier_intelligence(clean_sym: str) -> dict:
     r_sh = cur.fetchone()
     sh = json.loads(r_sh[0]) if r_sh else {}
 
-    if not sh or not sh.get("categories"):
+    if not sh or not sh.get("categories") or len(sh.get("quarters", [])) < 4:
         try:
             from backend.shareholding_scraper import scrape_shareholding_pattern
             cur.execute("SELECT value FROM alert_settings WHERE key = 'screener_session_cookie'")
@@ -3453,7 +3455,7 @@ def _extract_dossier_intelligence(clean_sym: str) -> dict:
         roe_val = official_roe
     else:
         roe_val = calc_roe if calc_roe > 0 else (official_roe if official_roe > 0 else 16.4)
-    dp_roe = roe_val
+    dp_roe = round(dp_npm * dp_at * dp_em, 1)
 
     # Technical Indicators & Moving Averages
     sma20 = _safe_float(t.get("sma_20"), cmp_val * 0.98)
@@ -3467,6 +3469,26 @@ def _extract_dossier_intelligence(clean_sym: str) -> dict:
     chg_1m = _safe_float(t.get("chg_1m"), 5.0)
     chg_3m = _safe_float(t.get("chg_3m"), 8.0)
     chg_1y = _safe_float(t.get("chg_1y"), 25.0)
+
+    # Canonical Live 1Y Price Series (syncs 52W Low/High & 1W/1M/3M/1Y returns across Page 1, 2, 3, and 6)
+    try:
+        import yfinance as yf
+        _h1y = yf.Ticker(f"{clean_sym}.NS").history(period="1y", interval="1d")
+        if _h1y is not None and not _h1y.empty and len(_h1y) >= 30:
+            _c = _h1y["Close"].astype(float)
+            _l = _h1y["Low"].astype(float)
+            _h = _h1y["High"].astype(float)
+            low_52w = float(_l.min())
+            high_52w = max(float(_h.max()), cmp_val)
+            chg_1y = round((float(_c.iloc[-1]) / float(_c.iloc[0]) - 1.0) * 100.0, 1)
+            if len(_c) > 21:
+                chg_1m = round((float(_c.iloc[-1]) / float(_c.iloc[-22]) - 1.0) * 100.0, 1)
+            if len(_c) > 63:
+                chg_3m = round((float(_c.iloc[-1]) / float(_c.iloc[-64]) - 1.0) * 100.0, 1)
+            if len(_c) > 5:
+                chg_1w = round((float(_c.iloc[-1]) / float(_c.iloc[-6]) - 1.0) * 100.0, 1)
+    except Exception:
+        pass
 
     # 3-Year Stock Return & Historical P/E Valuation Spectrum
     pe_hist = prof.get("pe_bands", {}).get("pe_history", [])
@@ -3540,6 +3562,9 @@ def _extract_dossier_intelligence(clean_sym: str) -> dict:
     capex_hist = [_safe_float(v, 0.0) for v in (cf_rows.get("Fixed assets purchased") or cf_rows.get("Purchase of fixed assets") or [])[-3:]]
     maint_capex = abs(sum(capex_hist) / len(capex_hist)) if capex_hist else (raw_ocf_base * 0.12)
     start_fcf = round(max(raw_ocf_base - maint_capex, raw_ocf_base * 0.55), 0)
+    # Guard against exchange/clearing-float OCF > revenue outliers (e.g., MCX)
+    if ttm_sales > 0 and start_fcf > ttm_sales * 0.55:
+        start_fcf = round(min(start_fcf, ttm_sales * 0.55), 0)
     fcf_proj = [round(start_fcf * ((1.0 + growth_rate)**(yr - 1)), 0) for yr in range(1, 6)]
     c_op_f = cagr_op.real if isinstance(cagr_op, complex) else float(cagr_op)
     op_growth = min(max(c_op_f / 100.0, growth_rate), 0.1628)
@@ -3874,6 +3899,20 @@ def _extract_dossier_intelligence(clean_sym: str) -> dict:
             curr_v = _safe_float(sh_prof.get(cat_k), 0.0)
             prev_v = _safe_float(sh_prof.get(f"{cat_k}_prev"), curr_v)
             sh_cats[cat_k] = [prev_v, prev_v, curr_v, curr_v]
+
+    # Pre-PDF Cross-Page Consistency Gate
+    if cmp_val > 0 and bear_target >= cmp_val:
+        bear_target = round(cmp_val * 0.85, 0)
+    if bear_target > base_target:
+        bear_target = round(min(cmp_val * 0.85, base_target * 0.85), 0)
+    if bull_target < base_target:
+        bull_target = round(base_target * 1.20, 0)
+    bear_pct = ((bear_target - cmp_val) / cmp_val * 100.0) if cmp_val > 0 else -15.0
+    bull_pct = ((bull_target - cmp_val) / cmp_val * 100.0) if cmp_val > 0 else 38.0
+    downside_risk = abs(bear_pct)
+    upside_pot = max(bull_pct, 5.0)
+    rr_ratio = round(upside_pot / max(downside_risk, 1.0), 2)
+    dp_roe = round(dp_npm * dp_at * dp_em, 1)
 
     return {
         "clean_sym": clean_sym,
@@ -4446,7 +4485,8 @@ def generate_stock_research_dossier_pdf(
     story.append(Paragraph("<b>3. EXECUTIVE INVESTMENT THESIS &amp; TOP 3 STRATEGIC RISKS</b>", sec_header_style))
     story.append(Spacer(1, 2))
 
-    base_dcf_target = dcf_targets[30.0]
+    base_dcf_target = dcf_targets.get("base", dcf_targets[30.0])
+    bear_dcf_floor = dcf_targets.get("bear", dcf_targets[28.0])
     prem_to_dcf = (cmp_val - base_dcf_target) / base_dcf_target * 100.0
 
     scores_dict = info["scores_dict"]
@@ -4457,12 +4497,12 @@ def generate_stock_research_dossier_pdf(
     else:
         pb_narrative = f"{pb_val:.1f}x P/B"
 
-    term_pe = 35.0 if roce_val >= 20.0 else (28.0 if roce_val >= 15.0 else 20.0)
+    term_pe = min(max(round(base_dcf_target / max(base_eps, 0.1) * 0.65, 1), 28.0), 35.0)
     c_pat = info["cagr_pat"].real if isinstance(info["cagr_pat"], complex) else float(info["cagr_pat"])
     c_sales = info["cagr_sales"].real if isinstance(info["cagr_sales"], complex) else float(info["cagr_sales"])
     proj_cagr = min(max(c_pat / 100.0, c_sales / 100.0), 0.16)
     proj_cagr = max(proj_cagr, -0.9)
-    fwd_5y_nom = base_eps * ((1.0 + proj_cagr)**5) * term_pe
+    fwd_5y_nom = round(base_eps * ((1.0 + proj_cagr)**5) * term_pe)
     fwd_5y_cagr = 0.0
     if cmp_val > 0 and fwd_5y_nom > 0:
         try:
@@ -4477,7 +4517,7 @@ def generate_stock_research_dossier_pdf(
             f"and upper valuation multiples ({pe_val:.1f}x P/E, {ev_ebitda_val:.1f}x EV/EBITDA, {pb_narrative}). "
             f"Base Case 5Y Target (Rs. {fwd_5y_nom:,.0f} at {term_pe:.0f}x PE) delivers +{fwd_5y_cagr:.1f}% nominal CAGR (+{fwd_5y_cagr + 0.7:.1f}% with dividends), "
             f"which trails the required {wacc:.1f}% Cost of Equity hurdle due to {pe_val:.1f}x to {term_pe:.0f}x multiple drag. "
-            f"Fresh institutional accumulation is restricted to the Institutional Value Buy Zone below Rs. {dcf_targets[28.0]:,.0f} [See Section 8: 5Y DCF Bridge]."
+            f"Fresh institutional accumulation is restricted to the Institutional Value Buy Zone below Rs. {bear_dcf_floor:,.0f} [See Section 8: 5Y DCF Bridge]."
         )
     elif prem_to_dcf < -15.0:
         val_text = f"<b>Valuation Stance: UNDERVALUED / ACCUMULATE CORE.</b> Trading at an attractive discount of {abs(prem_to_dcf):.1f}% to Base DCF Fair Value (Rs. {base_dcf_target:,.0f}), offering a margin of safety clearing the {wacc:.1f}% hurdle rate [See Section 8: 5Y DCF Bridge]."
@@ -5938,7 +5978,7 @@ def generate_stock_research_dossier_pdf(
         "<b>DUAL-TERMINAL DCF EXPECTATIONS INVESTING NARRATIVE:</b><br/>"
         f"• <b>What is Priced into Current CMP (Rs. {cmp_val:,.0f} | {pe_val:.1f}x P/E):</b> Market pricing implies steady-state earnings compounding of <b>{implied_g_flat:+.1f}%/yr</b> with zero multiple de-rating. Base Case compounding (normalizing to {term_pe:.0f}x) delivers a 5Y target of <b>Rs. {fwd_5y:,.0f}</b> (PV: Rs. {fwd_5y_pv:,.0f}; 38x–40x Bull: <b>Rs. {bull_target_low:,.0f}–{bull_target_high:,.0f}</b>).<br/>"
         f"• <b>Multiple Compression Defense Hurdle:</b> If multiples compress toward peer median ({term_pe:.0f}x P/E), the business requires an annual EPS CAGR of <b>{comp_hurdle:+.1f}%/yr</b> over 5 years just to defend current CMP.<br/>"
-        f"• <b>Institutional Margin of Safety &amp; Valuation Anchor:</b> The 28.0x DCF Exit Floor (<b>Rs. {dcf_targets[28.0]:,.0f}</b>) and 200 SMA (<b>Rs. {sma200:,.0f}</b>) represent primary structural accumulation corridors for multi-year capital allocators."
+        f"• <b>Institutional Margin of Safety &amp; Valuation Anchor:</b> The {bear_exit_mult:.0f}x DCF Exit Floor (<b>Rs. {dcf_targets.get('bear', dcf_targets[28.0]):,.0f}</b>) and 200 SMA (<b>Rs. {sma200:,.0f}</b>) represent primary structural accumulation corridors for multi-year capital allocators."
     )
 
     t_sens = Table([[Paragraph(sens_html, body_style)]], colWidths=[520])
@@ -6029,11 +6069,12 @@ def generate_stock_research_dossier_pdf(
     story.append(t_stat_bar)
     story.append(Spacer(1, 1.0))
 
+    bear_floor_val = dcf_targets.get("bear", dcf_targets[28.0])
     if prem_to_dcf > 15.0:
         inv_title = "FULLY VALUED / HOLD CORE (ACCUMULATE ON DEEP DIPS)"
         inv_action_badge = f"<font color='#0284c7'><b>{inv_title}</b></font>"
-        inv_buy_zone = f"Rs. {dcf_targets[25.0]:,.0f} – Rs. {dcf_targets[28.0]:,.0f} (Anchored at 25x–28x DCF Exit Floor; {abs(prem_to_dcf):.1f}% margin of safety to Rs. {base_target:,.0f} Base Fair Value)"
-        inv_rationale = f"At CMP (Rs. {cmp_val:,.0f}), trading above DCF Fair Value (Rs. {base_target:,.0f}). Accumulating on pullbacks below Rs. {dcf_targets[28.0]:,.0f} restores attractive 5Y risk-adjusted compounding."
+        inv_buy_zone = f"Rs. {min(dcf_targets[25.0], bear_floor_val):,.0f} – Rs. {bear_floor_val:,.0f} (Anchored at {bear_exit_mult:.0f}x DCF Exit Floor; {abs(prem_to_dcf):.1f}% margin of safety to Rs. {base_target:,.0f} Base Fair Value)"
+        inv_rationale = f"At CMP (Rs. {cmp_val:,.0f}), trading above DCF Fair Value (Rs. {base_target:,.0f}). Accumulating on pullbacks below Rs. {bear_floor_val:,.0f} restores attractive 5Y risk-adjusted compounding."
     elif prem_to_dcf < -15.0:
         if cmp_val < sma200:
             inv_title = "UNDERVALUED (LONG-TERM VALUE — WAIT FOR 200 SMA RECLAIM)"
@@ -6047,12 +6088,12 @@ def generate_stock_research_dossier_pdf(
     else:
         inv_title = "ACCUMULATE ON INSTITUTIONAL DIPS"
         inv_action_badge = f"<font color='#0284c7'><b>{inv_title}</b></font>"
-        if cmp_val < dcf_targets[28.0]:
-            inv_buy_zone = f"Current CMP (Rs. {cmp_val:,.0f}) up to Rs. {dcf_targets[28.0]:,.0f} (Trading at {abs(prem_to_dcf):.1f}% discount to Base Fair Value of Rs. {base_target:,.0f})"
+        if cmp_val < bear_floor_val:
+            inv_buy_zone = f"Current CMP (Rs. {cmp_val:,.0f}) up to Rs. {bear_floor_val:,.0f} (Trading at {abs(prem_to_dcf):.1f}% discount to Base Fair Value of Rs. {base_target:,.0f})"
         elif cmp_val <= base_target:
             inv_buy_zone = f"Pullback Floor: Rs. {max(sma200, cmp_val * 0.90):,.0f} – Rs. {cmp_val:,.0f} (Within Fair Value band; Base DCF: Rs. {base_target:,.0f})"
         else:
-            inv_buy_zone = f"Rs. {dcf_targets[28.0]:,.0f} – Rs. {base_target:,.0f} (Pullback to Intrinsic Fair Value corridor)"
+            inv_buy_zone = f"Rs. {bear_floor_val:,.0f} – Rs. {base_target:,.0f} (Pullback to Intrinsic Fair Value corridor)"
         inv_rationale = f"Balanced risk-reward profile tracking historical earnings growth at reasonable margin of safety."
 
     # Dynamic Balance Sheet Quality
@@ -6088,8 +6129,8 @@ def generate_stock_research_dossier_pdf(
             Paragraph(
                 f"<b>INVESTMENT ACTION:</b> {inv_action_badge}<br/>"
                 f"• <b>Institutional Value Buy Zone:</b> {inv_buy_zone}<br/>"
-                f"• <b>Secular Technical Floors:</b> Major Floor: Rs. {sma200:,.0f} (200 SMA / 30-Week Base) | Structural Base: Rs. {dcf_targets[28.0]:,.0f} (28x Exit)<br/>"
-                f"• <b>Intrinsic Fair Value Band (PV Today):</b> Rs. {dcf_targets[28.0]:,.0f} (28x Floor) – Rs. {base_target:,.0f} (30x Base) | Extended Scarcity: Rs. {bull_target_high:,.0f} (40x)<br/>"
+                f"• <b>Secular Technical Floors:</b> Major Floor: Rs. {sma200:,.0f} (200 SMA / 30-Week Base) | Structural Base: Rs. {bear_floor_val:,.0f} ({bear_exit_mult:.0f}x Exit)<br/>"
+                f"• <b>Intrinsic Fair Value Band (PV Today):</b> Rs. {bear_floor_val:,.0f} ({bear_exit_mult:.0f}x Floor) – Rs. {base_target:,.0f} ({base_exit_mult:.1f}x Base) | Extended Scarcity: Rs. {bull_target_high:,.0f} ({bull_high_mult:.0f}x)<br/>"
                 f"• <b>Multi-Year Forward Targets:</b> 1Y: Rs. {fwd_1y:,.0f} ({((fwd_1y-cmp_val)/cmp_val*100):+.1f}% @ {pe_1y:.0f}x PE) | 3Y: Rs. {fwd_3y:,.0f} ({((fwd_3y-cmp_val)/cmp_val*100):+.1f}% @ {pe_3y:.0f}x PE) | 5Y: Rs. {fwd_5y:,.0f} ({((fwd_5y-cmp_val)/cmp_val*100):+.1f}% @ {pe_5y:.0f}x PE | Discounted PV: Rs. {fwd_5y_pv:,.0f})<br/>"
                 f"• <b>Hold Core Rationale:</b> {inv_rationale}<br/>"
                 f"• <b>Thesis Invalidation:</b> Operating Margins &lt; {opm_val*0.75:.1f}% (25% margin contraction from TTM {opm_val:.1f}%) or Debt/Equity &gt; {max(de_val*2.5, 0.25):.2f}x<br/>"
@@ -6703,9 +6744,9 @@ def generate_stock_tearsheet_pdf(
     # 4. Cycle Clock Verdict & Position-Sizing Strip
     verdict_html = (
         f"<b>CYCLE CLOCK REGIME &amp; POSITION-SIZING VERDICT:</b> "
-        f"<font color='{reg_col}'><b>{regime_lbl}</b></font> &nbsp;|&nbsp; <font color='#475569'>DCF Inputs: WACC {wacc:.1f}% • Term. Growth 4.5% • Base Exit 30x EV/EBITDA</font><br/>"
+        f"<font color='{reg_col}'><b>{regime_lbl}</b></font> &nbsp;|&nbsp; <font color='#475569'>DCF Inputs: WACC {wacc:.1f}% • Gordon 4.5% • Base Exit {dcf_targets.get('base_mult', 30.0):.1f}x EV/EBITDA</font><br/>"
         f"• <b>Portfolio Allocation:</b> <b>{wt_txt}</b> | Risk Budget: 0.50% max NAV risk per trade.<br/>"
-        f"• <b>Valuation Anchor &amp; Invalidation:</b> 28x DCF Floor (<b>Rs. {dcf_targets[28.0]:,.0f}</b>) &amp; 200 SMA (<b>Rs. {sma200:,.0f}</b>) | Invalidate if OPM &lt; {opm_val*0.75:.1f}% or D/E &gt; {max(de_val*2.5, 0.25):.2f}x."
+        f"• <b>Valuation Anchor &amp; Invalidation:</b> {dcf_targets.get('bear_mult', 28.0):.0f}x DCF Floor (<b>Rs. {dcf_targets.get('bear', dcf_targets[28.0]):,.0f}</b>) &amp; 200 SMA (<b>Rs. {sma200:,.0f}</b>) | Invalidate if OPM &lt; {opm_val*0.75:.1f}% or D/E &gt; {max(de_val*2.5, 0.25):.2f}x."
     )
     t_verdict = Table([[Paragraph(verdict_html, body_st)]], colWidths=[530])
     t_verdict.setStyle(TableStyle([

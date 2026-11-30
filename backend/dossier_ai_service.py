@@ -266,11 +266,14 @@ def get_dossier_capex_guidance(
             conn.close()
             if row and row[0] and (time.time() - row[1] < CACHE_TTL_SECS):
                 cached_obj = json.loads(row[0])
+                cached_str_l = str(cached_obj).lower()
                 if (
                     cached_obj.get("_v") == AI_CACHE_VERSION
                     and cached_obj.get("capacity_target")
                     and cached_obj.get("capex_outlay")
                     and "₹" not in str(cached_obj)
+                    and "lack specific" not in cached_str_l
+                    and "no data available" not in cached_str_l
                 ):
                     return _sanitize_ai_dict(cached_obj)
         except Exception:
