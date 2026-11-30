@@ -5970,7 +5970,7 @@ def generate_stock_research_dossier_pdf(
         except Exception:
             fwd_cagr_nom = 0.0
 
-    buf_dcf_heatmap = _generate_dcf_sensitivity_heatmap(pv_5y_val, term_op_val, net_cash_val, shares_count, wacc, cmp_val, compact=(cmp_val >= 5000), base_mult=base_exit_mult)
+    buf_dcf_heatmap = _generate_dcf_sensitivity_heatmap(pv_5y_val, term_op_val, net_cash_val, shares_count, wacc, cmp_val, compact=True, base_mult=base_exit_mult)
     story.append(Image(buf_dcf_heatmap, width=520, height=55))
     story.append(Spacer(1, 1.0))
 
