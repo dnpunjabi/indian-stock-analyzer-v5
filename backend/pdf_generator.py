@@ -2444,7 +2444,7 @@ def _generate_peer_bubble_scatter_chart(peers_data: List[Dict[str, Any]], target
 
     y_span = max(raw_max_roce - raw_min_roce, 10.0)
     y_min = max(-4.0, raw_min_roce - y_span * 0.28) if raw_min_roce >= 0 else (raw_min_roce - y_span * 0.28)
-    y_max = raw_max_roce + y_span * 0.30
+    y_max = raw_max_roce + y_span * 0.35
 
     ax.set_xlim(x_min, x_max)
     ax.set_ylim(y_min, y_max)
@@ -4190,7 +4190,7 @@ def _build_dcf_sensitivity_table(
 
     hdr_lbl = "WACC \\ EXIT" if compact_hdr else "WACC \\ EXIT EV/EBITDA"
     hdr_st = ParagraphStyle('SensH', parent=th_style, fontSize=max(font_size - 0.3, 5.0), leading=font_size + 1.2) if compact_hdr else th_style
-    base_tag = f"{mults_m[2]:.1f}x*" if compact_hdr else f"{mults_m[2]:.1f}x (Base)"
+    base_tag = f"{mults_m[2]:.1f}x (B)" if compact_hdr else f"{mults_m[2]:.1f}x (Base)"
     sens_rows = [[
         Paragraph(hdr_lbl, hdr_st),
         Paragraph(f"{mults_m[0]:.0f}x", hdr_st),
@@ -4211,7 +4211,7 @@ def _build_dcf_sensitivity_table(
     cell_st = ParagraphStyle('SensC', parent=td_num, alignment=1, fontSize=font_size, leading=font_size + 1.3)
     row_st = ParagraphStyle('SensR', parent=td_style, alignment=1, fontSize=font_size, leading=font_size + 1.3)
     for ri, w_m in enumerate(waccs_m, start=1):
-        w_tag = f"{w_m:.1f}%{'*' if (ri == 3 and compact_hdr) else (' (Base)' if ri == 3 else '')}"
+        w_tag = f"{w_m:.1f}%{' (B)' if (ri == 3 and compact_hdr) else (' (Base)' if ri == 3 else '')}"
         row_cells = [Paragraph(f"<b>{w_tag}</b>", row_st)]
         sens_styles.append(('BACKGROUND', (0, ri), (0, ri), colors.HexColor("#f1f5f9")))
         for ci, m_m in enumerate(mults_m, start=1):
@@ -6819,7 +6819,7 @@ def generate_stock_tearsheet_pdf(
     y_ocf_ts = y_ocf[-5:] if len(y_ocf) >= 5 else [1400.0]*5
     buf_ts_5y = _generate_annual_compounding_chart(y_lbl_ts, y_rev_ts, y_op_ts, y_pat_ts, y_ocf_ts)
     t_ts_dcf = _build_dcf_sensitivity_table(
-        pv_5y, term_op, net_cash, shares_count, wacc, cmp_val, float(info.get("base_exit_mult", 30.0)),
+        pv_5y, term_op, net_cash, shares_count, wacc, cmp_val, float(dcf_targets.get("base_mult", 30.0)),
         th_st, body_st, td_num, col_widths=[48, 54, 54, 56, 52], font_size=5.1, pad_v=1.2, compact_hdr=True
     )
 
