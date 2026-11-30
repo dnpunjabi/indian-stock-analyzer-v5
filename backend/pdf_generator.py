@@ -3851,7 +3851,7 @@ def _extract_dossier_intelligence(clean_sym: str) -> dict:
     if not peer_rows and prof.get("peers"):
         for pr in prof.get("peers", []):
             lbl = str(pr.get("Name", "")).strip()
-            if not lbl:
+            if not lbl or lbl.lower().startswith("sector peer") or lbl.lower() == "source":
                 continue
             p_pe = _safe_float(pr.get("P/E"), pe_val)
             p_mcap = _safe_float(pr.get("Mar Cap"), mcap_val)
@@ -6716,7 +6716,7 @@ def generate_stock_tearsheet_pdf(
         is_tgt = pr.get("is_target", False)
         peer_ts_data.append([
             Paragraph(f"<b>{p_lbl}</b>" if is_tgt else p_lbl, body_st),
-            Paragraph(f"{pr.get('cmp', 0):,.0f}", td_num),
+            Paragraph(f"{pr.get('cmp', 0):,.0f}" if _safe_float(pr.get("cmp"), 0.0) > 0 else "—", td_num),
             Paragraph(f"{pr.get('pe', 0):.1f}x", td_num),
             Paragraph(f"{pr.get('roce', 0):.1f}%", td_num),
             Paragraph(f"{pr.get('sales_3y', 0):+.0f}%", td_num),
