@@ -2420,24 +2420,24 @@ def _generate_peer_bubble_scatter_chart(peers_data: List[Dict[str, Any]], target
             ax.scatter(x, y, s=sz * 0.55, color='#0369a1', alpha=0.95, edgecolors='#ffffff', linewidth=1.2, zorder=6)
 
             if y >= med_roce:
-                tgt_xytext = (0, -26)
+                tgt_xytext = (0, -18)
                 tgt_va = 'top'
             else:
-                tgt_xytext = (0, 22)
+                tgt_xytext = (0, 16)
                 tgt_va = 'bottom'
 
             tgt_ha = 'center'
             if x < x_min + x_span * 0.25:
                 tgt_ha = 'left'
-                tgt_xytext = (10, tgt_xytext[1])
+                tgt_xytext = (8, tgt_xytext[1])
             elif x > x_max - x_span * 0.25:
                 tgt_ha = 'right'
-                tgt_xytext = (-10, tgt_xytext[1])
+                tgt_xytext = (-8, tgt_xytext[1])
 
             ax.annotate(
-                f"TARGET: {target_symbol.upper()}\n{x:.1f}x P/E | {y:.1f}% ROCE | Rs. {m:,.0f} Cr",
+                f"TARGET: {target_symbol.upper()}\n{x:.1f}x | {y:.1f}%",
                 xy=(x, y), xytext=tgt_xytext, textcoords="offset points",
-                ha=tgt_ha, va=tgt_va, fontsize=6.0, fontweight='bold', color='#0284c7',
+                ha=tgt_ha, va=tgt_va, fontsize=5.8, fontweight='bold', color='#0284c7',
                 bbox=dict(boxstyle="round,pad=0.30,rounding_size=3", fc="#ffffff", ec="#0284c7", lw=1.2, alpha=0.95),
                 arrowprops=dict(arrowstyle="->", color="#0284c7", lw=0.8, shrinkA=3, shrinkB=3),
                 zorder=8
@@ -5970,9 +5970,55 @@ def generate_stock_research_dossier_pdf(
         except Exception:
             fwd_cagr_nom = 0.0
 
-    buf_dcf_heatmap = _generate_dcf_sensitivity_heatmap(pv_5y_val, term_op_val, net_cash_val, shares_count, wacc, cmp_val, compact=True, base_mult=base_exit_mult)
-    story.append(Image(buf_dcf_heatmap, width=520, height=55))
-    story.append(Spacer(1, 1.0))
+    # Native Vector ReportLab 2D DCF Sensitivity Matrix (zero OCR scrambling / zero clipping)
+    waccs_m = [round(max(wacc - 2.0, 9.0), 1), round(max(wacc - 1.0, 10.0), 1), wacc, round(wacc + 1.0, 1)]
+    bm = round(min(max(base_exit_mult, 14.0), 36.0), 1)
+    mults_m = [round(max(bm - 4.0, 10.0), 1), round(max(bm - 2.0, 12.0), 1), bm, round(bm + 4.0, 1)]
+    safe_sh_m = max(shares_count, 1.0)
+    safe_cmp_m = max(cmp_val, 1.0)
+
+    sens_rows = [[
+        Paragraph("WACC \\ EXIT EV/EBITDA", th_style),
+        Paragraph(f"{mults_m[0]:.0f}x", th_style),
+        Paragraph(f"{mults_m[1]:.0f}x", th_style),
+        Paragraph(f"{mults_m[2]:.1f}x (Base)", th_style),
+        Paragraph(f"{mults_m[3]:.0f}x", th_style),
+    ]]
+    sens_styles = [
+        ('BACKGROUND', (0,0), (-1,0), colors.HexColor("#0f172a")),
+        ('GRID', (0,0), (-1,-1), 0.5, colors.HexColor("#cbd5e1")),
+        ('TOPPADDING', (0,0), (-1,-1), 1.4),
+        ('BOTTOMPADDING', (0,0), (-1,-1), 1.4),
+        ('LEFTPADDING', (0,0), (-1,-1), 3),
+        ('RIGHTPADDING', (0,0), (-1,-1), 3),
+        ('ALIGN', (0,0), (-1,-1), 'CENTER'),
+        ('VALIGN', (0,0), (-1,-1), 'MIDDLE'),
+    ]
+    cell_st = ParagraphStyle('SensC', parent=td_num, alignment=1, fontSize=6.2, leading=7.5)
+    for ri, w_m in enumerate(waccs_m, start=1):
+        row_cells = [Paragraph(f"<b>{w_m:.1f}%{' (Base)' if ri == 3 else ''}</b>", ParagraphStyle('SensR', parent=td_style, alignment=1, fontSize=6.2, leading=7.5))]
+        sens_styles.append(('BACKGROUND', (0, ri), (0, ri), colors.HexColor("#f1f5f9")))
+        for ci, m_m in enumerate(mults_m, start=1):
+            tv_m = term_op_val * m_m
+            pv_tv_m = tv_m / ((1.0 + w_m / 100.0) ** 5)
+            adj_pv5y_m = pv_5y_val if ri == 3 else pv_5y_val * ((wacc / max(w_m, 1.0)) ** 0.35)
+            eq_m = max(adj_pv5y_m + pv_tv_m + net_cash_val, safe_sh_m * 10.0)
+            val_m = round(eq_m / safe_sh_m)
+            pct_m = (val_m - safe_cmp_m) / safe_cmp_m * 100.0
+            is_base_c = (ri == 3 and ci == 3)
+            bg_c = "#dcfce7" if pct_m >= 10 else ("#fef9c3" if pct_m >= -5 else "#fee2e2")
+            fg_c = "#14532d" if pct_m >= 10 else ("#854d0e" if pct_m >= -5 else "#991b1b")
+            sens_styles.append(('BACKGROUND', (ci, ri), (ci, ri), colors.HexColor(bg_c)))
+            if is_base_c:
+                sens_styles.append(('BOX', (ci, ri), (ci, ri), 1.4, colors.HexColor("#0284c7")))
+            b_open, b_close = ("<b>", "</b>") if is_base_c else ("", "")
+            row_cells.append(Paragraph(f"<font color='{fg_c}'>{b_open}Rs. {val_m:,.0f} ({pct_m:+.0f}%){b_close}</font>", cell_st))
+        sens_rows.append(row_cells)
+
+    t_dcf_heatmap = Table(sens_rows, colWidths=[96, 106, 106, 106, 106])
+    t_dcf_heatmap.setStyle(TableStyle(sens_styles))
+    story.append(t_dcf_heatmap)
+    story.append(Spacer(1, 1.5))
 
     sens_html = (
         "<b>DUAL-TERMINAL DCF EXPECTATIONS INVESTING NARRATIVE:</b><br/>"
