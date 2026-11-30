@@ -22,7 +22,29 @@ load_dotenv()
 DATABASE_DIR = os.environ.get("DATABASE_DIR", os.path.join(os.path.dirname(__file__), "data"))
 DATABASE_PATH = os.path.join(DATABASE_DIR, "watchlist_database.db")
 CACHE_TTL_SECS = 7 * 86400  # 7 days cache
-AI_CACHE_VERSION = 2
+AI_CACHE_VERSION = 3
+
+
+def _filter_entity_snippets(snippets: List[str], comp_name: str, symbol: str) -> List[str]:
+    """Filters out foreign/unrelated ticker collisions (e.g., North American oil & gas tickers)."""
+    if not snippets:
+        return []
+    clean_sym = symbol.strip().upper().replace(".NS", "").replace(".BO", "")
+    # Keep distinctive words >= 3 chars from company name (excluding generic legal suffixes)
+    base_name = re.sub(r"\b(?:Ltd\.?|Limited|Pvt\.?|Private)\b", "", comp_name or "", flags=re.IGNORECASE).strip()
+    tokens = [t.lower() for t in re.findall(r"[A-Za-z0-9]{3,}", base_name) if t.lower() not in {"india", "limited", "ltd", "corp", "corporation", "company"}]
+    if clean_sym and len(clean_sym) >= 3:
+        tokens.append(clean_sym.lower())
+    foreign_noise = ("boe/day", "barrels of oil", "tsx:", "nyse:", "nasdaq:", "kolibri", "shale", "drilling rig")
+    india_anchors = ("india", "nse", "bse", "rs.", "₹", "crore", "sebi", "nifty", "sensex")
+    filtered = []
+    for s in snippets:
+        s_low = s.lower()
+        if any(fn in s_low for fn in foreign_noise) and not any(ia in s_low for ia in india_anchors):
+            continue
+        if not tokens or any(tok in s_low for tok in tokens):
+            filtered.append(s)
+    return filtered
 
 
 def _sanitize_ai_text(text: Any) -> str:
@@ -177,8 +199,9 @@ def get_dossier_moat_intelligence(
 
     # 2. Query SerpApi for Moat & Market Share
     peer_str = " ".join(peers[:2]) if peers else ""
-    query = f"{comp_name} {clean_sym} market share competitive advantage pricing power moat vs {peer_str}"
-    snippets = _query_serpapi_snippets(query, max_results=4)
+    legal_co = re.sub(r"\b(?:Ltd\.?|Limited)\b", "", comp_name, flags=re.IGNORECASE).strip(" .,") or comp_name
+    query = f'"{legal_co}" {clean_sym} India market share competitive advantage pricing power moat {peer_str}'
+    snippets = _filter_entity_snippets(_query_serpapi_snippets(query, max_results=4), comp_name, clean_sym)
 
     # 3. LLM Synthesis
     result = None
@@ -215,10 +238,11 @@ Output only valid JSON. No markdown ticks, no preamble."""
 
     # 4. Deterministic Fallback if SERPAPI/LLM not available
     if not result:
+        sector_lbl = sector or "core"
         result = {
             "_v": AI_CACHE_VERSION,
-            "market_share_scale": f"{comp_name} holds an established tier-1 market footprint within the domestic {sector or 'core'} industry with competitive scale advantages.",
-            "moat_pricing_power": f"Moat anchored by high customer switching costs, strategic operating concessions, and entrenched long-term client relationships."
+            "market_share_scale": f"{comp_name} holds an established tier-1 market footprint within the domestic {sector_lbl} industry with competitive scale advantages.",
+            "moat_pricing_power": f"Moat anchored by high customer switching costs, entrenched {sector_lbl} distribution and brand equity, and long-term client relationships."
         }
 
     # 5. Save to Cache
@@ -326,7 +350,7 @@ Output only valid JSON. No markdown ticks, no preamble."""
         result = {
             "_v": AI_CACHE_VERSION,
             "capacity_target": f"Operational strategy focuses on systematic capacity expansion across key domestic and export infrastructure corridors.",
-            "capex_outlay": f"Multi-year capital expenditure directed toward greenfield concessions, brownfield debottlenecking, and technology automation.",
+            "capex_outlay": f"Multi-year capital expenditure directed toward capacity additions, brownfield debottlenecking, and technology automation.",
             "funding_margin": f"Capex structured to be predominantly funded through internal operating cash flows, maintaining healthy balance sheet leverage."
         }
 
@@ -389,14 +413,14 @@ def get_dossier_recent_catalysts(
             pass
 
     # 2. Query SerpApi Google News (Past Month: tbm=nws&tbs=qdr:m) anchored to NSE/Indian listed stock
-    clean_co = re.sub(r"\b(?:Ltd\.?|Limited|India|Industries|Corporation)\b", "", comp_name, flags=re.IGNORECASE).strip(" .,")
+    clean_co = re.sub(r"\b(?:Ltd\.?|Limited)\b", "", comp_name, flags=re.IGNORECASE).strip(" .,")
     if not clean_co:
         clean_co = comp_name
-    query = f'"{clean_co}" (NSE OR BSE OR {clean_sym} OR shares OR quarterly results)'
-    snippets = _query_serpapi_snippets(query, max_results=5, tbm="nws", tbs="qdr:m")
+    query = f'"{clean_co}" (NSE OR BSE OR {clean_sym} OR quarterly results OR India)'
+    snippets = _filter_entity_snippets(_query_serpapi_snippets(query, max_results=5, tbm="nws", tbs="qdr:m"), comp_name, clean_sym)
     if not snippets:
         # Fallback to Web Search Past Month if Google News has no hits for small caps
-        snippets = _query_serpapi_snippets(f"{clean_co} {clean_sym} NSE stock news", max_results=5, tbs="qdr:m")
+        snippets = _filter_entity_snippets(_query_serpapi_snippets(f'"{clean_co}" {clean_sym} NSE India stock news', max_results=5, tbs="qdr:m"), comp_name, clean_sym)
 
     # 3. LLM Synthesis
     result = None

@@ -2209,7 +2209,7 @@ def _generate_shareholding_flow_chart(
     ax2.bar(x2 + w2/2, fii_chg, width=w2, color='#16a34a', label='FII QoQ %')
     ax2.axhline(0, color='#64748b', linewidth=0.7)
     mx2 = max([abs(v) for v in (dii_chg + fii_chg)] + [1.0])
-    ax2.set_ylim(-mx2 * 1.45, mx2 * 1.45)
+    ax2.set_ylim(-mx2 * 1.45, mx2 * 1.65)
     for xi, dv, fv in zip(x2, dii_chg, fii_chg):
         ax2.text(xi - w2/2, dv + (mx2*0.07 if dv >= 0 else -mx2*0.07), f"{dv:+.1f}%", ha='center', va=('bottom' if dv >= 0 else 'top'), fontsize=4.9, fontweight='bold', color='#0369a1')
         ax2.text(xi + w2/2, fv + (mx2*0.07 if fv >= 0 else -mx2*0.07), f"{fv:+.1f}%", ha='center', va=('bottom' if fv >= 0 else 'top'), fontsize=4.9, fontweight='bold', color='#15803d')
@@ -2443,8 +2443,8 @@ def _generate_peer_bubble_scatter_chart(peers_data: List[Dict[str, Any]], target
     x_max = raw_max_pe + x_span * 0.22
 
     y_span = max(raw_max_roce - raw_min_roce, 10.0)
-    y_min = max(0.0, raw_min_roce - y_span * 0.22)
-    y_max = raw_max_roce + y_span * 0.25
+    y_min = max(-4.0, raw_min_roce - y_span * 0.28) if raw_min_roce >= 0 else (raw_min_roce - y_span * 0.28)
+    y_max = raw_max_roce + y_span * 0.30
 
     ax.set_xlim(x_min, x_max)
     ax.set_ylim(y_min, y_max)
@@ -2520,10 +2520,10 @@ def _generate_peer_bubble_scatter_chart(peers_data: List[Dict[str, Any]], target
             ax.scatter(x, y, s=sz * 0.55, color='#0369a1', alpha=0.95, edgecolors='#ffffff', linewidth=1.2, zorder=6)
 
             if y >= med_roce:
-                tgt_xytext = (0, -18)
+                tgt_xytext = (0, -16)
                 tgt_va = 'top'
             else:
-                tgt_xytext = (0, 16)
+                tgt_xytext = (0, 14)
                 tgt_va = 'bottom'
 
             tgt_ha = 'center'
@@ -2753,7 +2753,7 @@ def _generate_shareholding_flow_chart(
     ax2.bar(x2 + w2/2, fii_chg, width=w2, color='#16a34a', label='FII QoQ %')
     ax2.axhline(0, color='#64748b', linewidth=0.7)
     mx2 = max([abs(v) for v in (dii_chg + fii_chg)] + [1.0])
-    ax2.set_ylim(-mx2 * 1.45, mx2 * 1.45)
+    ax2.set_ylim(-mx2 * 1.45, mx2 * 1.65)
     for xi, dv, fv in zip(x2, dii_chg, fii_chg):
         ax2.text(xi - w2/2, dv + (mx2*0.07 if dv >= 0 else -mx2*0.07), f"{dv:+.1f}%", ha='center', va=('bottom' if dv >= 0 else 'top'), fontsize=4.9, fontweight='bold', color='#0369a1')
         ax2.text(xi + w2/2, fv + (mx2*0.07 if fv >= 0 else -mx2*0.07), f"{fv:+.1f}%", ha='center', va=('bottom' if fv >= 0 else 'top'), fontsize=4.9, fontweight='bold', color='#15803d')
@@ -3000,13 +3000,13 @@ def _generate_composite_score_gauge(score: float, tier_label: str) -> io.BytesIO
     ax.text(-0.95, -0.05, "0", ha='center', va='top', fontsize=5.5, color='#94a3b8', fontweight='bold', fontname=fn)
     ax.text(0.95, -0.05, "100", ha='center', va='top', fontsize=5.5, color='#94a3b8', fontweight='bold', fontname=fn)
 
-    ax.set_xlim(-1.12, 1.12)
-    ax.set_ylim(-0.54, 1.05)
+    ax.set_xlim(-1.15, 1.15)
+    ax.set_ylim(-0.62, 1.05)
     ax.axis('off')
 
     plt.subplots_adjust(left=0.01, right=0.99, top=0.98, bottom=0.02)
     buf = io.BytesIO()
-    fig.savefig(buf, format='png', dpi=150, bbox_inches='tight', pad_inches=0.02)
+    fig.savefig(buf, format='png', dpi=150, bbox_inches='tight', pad_inches=0.04)
     buf.seek(0)
     plt.close(fig)
     return buf
@@ -3115,7 +3115,7 @@ def _generate_shareholding_flow_chart(
     ax2.bar(x2 + w2/2, fii_chg, width=w2, color='#16a34a', label='FII QoQ %')
     ax2.axhline(0, color='#64748b', linewidth=0.7)
     mx2 = max([abs(v) for v in (dii_chg + fii_chg)] + [1.0])
-    ax2.set_ylim(-mx2 * 1.45, mx2 * 1.45)
+    ax2.set_ylim(-mx2 * 1.45, mx2 * 1.65)
     for xi, dv, fv in zip(x2, dii_chg, fii_chg):
         ax2.text(xi - w2/2, dv + (mx2*0.07 if dv >= 0 else -mx2*0.07), f"{dv:+.1f}%", ha='center', va=('bottom' if dv >= 0 else 'top'), fontsize=4.9, fontweight='bold', color='#0369a1')
         ax2.text(xi + w2/2, fv + (mx2*0.07 if fv >= 0 else -mx2*0.07), f"{fv:+.1f}%", ha='center', va=('bottom' if fv >= 0 else 'top'), fontsize=4.9, fontweight='bold', color='#15803d')
@@ -4163,6 +4163,78 @@ def cleanup_stale_reports(reports_dir: str, max_age_secs: int = 86400) -> int:
     except Exception:
         pass
     return purged
+
+
+def _build_dcf_sensitivity_table(
+    pv_5y_val: float,
+    term_op_val: float,
+    net_cash_val: float,
+    shares_count: float,
+    wacc: float,
+    cmp_val: float,
+    base_exit_mult: float,
+    th_style: Any,
+    td_style: Any,
+    td_num: Any,
+    col_widths: List[int],
+    font_size: float = 6.2,
+    pad_v: float = 1.4,
+    compact_hdr: bool = False,
+) -> Table:
+    """Builds a native vector ReportLab 4-column 2D DCF sensitivity matrix (WACC vs Exit EV/EBITDA)."""
+    waccs_m = [round(max(wacc - 2.0, 9.0), 1), round(max(wacc - 1.0, 10.0), 1), wacc, round(wacc + 1.0, 1)]
+    bm = round(min(max(base_exit_mult, 14.0), 36.0), 1)
+    mults_m = [round(max(bm - 4.0, 10.0), 1), round(max(bm - 2.0, 12.0), 1), bm, round(bm + 4.0, 1)]
+    safe_sh_m = max(shares_count, 1.0)
+    safe_cmp_m = max(cmp_val, 1.0)
+
+    hdr_lbl = "WACC \\ EXIT" if compact_hdr else "WACC \\ EXIT EV/EBITDA"
+    hdr_st = ParagraphStyle('SensH', parent=th_style, fontSize=max(font_size - 0.3, 5.0), leading=font_size + 1.2) if compact_hdr else th_style
+    base_tag = f"{mults_m[2]:.1f}x*" if compact_hdr else f"{mults_m[2]:.1f}x (Base)"
+    sens_rows = [[
+        Paragraph(hdr_lbl, hdr_st),
+        Paragraph(f"{mults_m[0]:.0f}x", hdr_st),
+        Paragraph(f"{mults_m[1]:.0f}x", hdr_st),
+        Paragraph(base_tag, hdr_st),
+        Paragraph(f"{mults_m[3]:.0f}x", hdr_st),
+    ]]
+    sens_styles = [
+        ('BACKGROUND', (0,0), (-1,0), colors.HexColor("#0f172a")),
+        ('GRID', (0,0), (-1,-1), 0.5, colors.HexColor("#cbd5e1")),
+        ('TOPPADDING', (0,0), (-1,-1), pad_v),
+        ('BOTTOMPADDING', (0,0), (-1,-1), pad_v),
+        ('LEFTPADDING', (0,0), (-1,-1), 2 if compact_hdr else 3),
+        ('RIGHTPADDING', (0,0), (-1,-1), 2 if compact_hdr else 3),
+        ('ALIGN', (0,0), (-1,-1), 'CENTER'),
+        ('VALIGN', (0,0), (-1,-1), 'MIDDLE'),
+    ]
+    cell_st = ParagraphStyle('SensC', parent=td_num, alignment=1, fontSize=font_size, leading=font_size + 1.3)
+    row_st = ParagraphStyle('SensR', parent=td_style, alignment=1, fontSize=font_size, leading=font_size + 1.3)
+    for ri, w_m in enumerate(waccs_m, start=1):
+        w_tag = f"{w_m:.1f}%{'*' if (ri == 3 and compact_hdr) else (' (Base)' if ri == 3 else '')}"
+        row_cells = [Paragraph(f"<b>{w_tag}</b>", row_st)]
+        sens_styles.append(('BACKGROUND', (0, ri), (0, ri), colors.HexColor("#f1f5f9")))
+        for ci, m_m in enumerate(mults_m, start=1):
+            tv_m = term_op_val * m_m
+            pv_tv_m = tv_m / ((1.0 + w_m / 100.0) ** 5)
+            adj_pv5y_m = pv_5y_val if ri == 3 else pv_5y_val * ((wacc / max(w_m, 1.0)) ** 0.35)
+            eq_m = max(adj_pv5y_m + pv_tv_m + net_cash_val, safe_sh_m * 10.0)
+            val_m = round(eq_m / safe_sh_m)
+            pct_m = (val_m - safe_cmp_m) / safe_cmp_m * 100.0
+            is_base_c = (ri == 3 and ci == 3)
+            bg_c = "#dcfce7" if pct_m >= 10 else ("#fef9c3" if pct_m >= -5 else "#fee2e2")
+            fg_c = "#14532d" if pct_m >= 10 else ("#854d0e" if pct_m >= -5 else "#991b1b")
+            sens_styles.append(('BACKGROUND', (ci, ri), (ci, ri), colors.HexColor(bg_c)))
+            if is_base_c:
+                sens_styles.append(('BOX', (ci, ri), (ci, ri), 1.4, colors.HexColor("#0284c7")))
+            b_open, b_close = ("<b>", "</b>") if is_base_c else ("", "")
+            txt_c = f"Rs.{val_m:,.0f} ({pct_m:+.0f}%)" if compact_hdr else f"Rs. {val_m:,.0f} ({pct_m:+.0f}%)"
+            row_cells.append(Paragraph(f"<font color='{fg_c}'>{b_open}{txt_c}{b_close}</font>", cell_st))
+        sens_rows.append(row_cells)
+
+    tbl = Table(sens_rows, colWidths=col_widths)
+    tbl.setStyle(TableStyle(sens_styles))
+    return tbl
 
 
 def generate_stock_research_dossier_pdf(
@@ -5379,7 +5451,7 @@ def generate_stock_research_dossier_pdf(
 
     # Page 3 Visual: 4-Quarter Ownership Structure & FII/DII Flow Rotation Chart
     buf_sh_flow = _generate_shareholding_flow_chart(q_cols, prom_v, dii_v, fii_v, pub_v)
-    story.append(Image(buf_sh_flow, width=520, height=86))
+    story.append(Image(buf_sh_flow, width=520, height=78))
 
     # ══════════════════════════════════════════════════════════════════════════
     # PAGE 4: SECTION 7 - 8-QUARTER FINANCIAL PERFORMANCE & HEATMAP
@@ -5811,7 +5883,7 @@ def generate_stock_research_dossier_pdf(
             Paragraph(f"<font color='{'#b91c1c' if prem_peer > 10 else ('#15803d' if prem_peer < -10 else '#0284c7')}'><b>{prem_peer:+.1f}%</b></font>", td_num)
         ],
         [
-            Paragraph(f"<b>Verdict:</b> <font color='{pe_verdict_col}'><b>{pe_verdict}</b></font> &nbsp;|&nbsp; <b>{_ordinal_suffix(pct_3y)} %tile</b> &nbsp;|&nbsp; PEG: <b>{peg_val:.2f}x</b>", ParagraphStyle('PV', parent=meta_style, fontSize=5.6, leading=7.2)),
+            Paragraph(f"<b>Verdict:</b> <font color='{pe_verdict_col}'><b>{pe_verdict}</b></font> &nbsp;|&nbsp; <b>{_ordinal_suffix(max(1, int(round(pct_3y))))} %tile</b> &nbsp;|&nbsp; PEG: <b>{peg_val:.2f}x</b>", ParagraphStyle('PV', parent=meta_style, fontSize=5.6, leading=7.2)),
             "", "", ""
         ]
     ]
@@ -6074,52 +6146,10 @@ def generate_stock_research_dossier_pdf(
             fwd_cagr_nom = 0.0
 
     # Native Vector ReportLab 2D DCF Sensitivity Matrix (zero OCR scrambling / zero clipping)
-    waccs_m = [round(max(wacc - 2.0, 9.0), 1), round(max(wacc - 1.0, 10.0), 1), wacc, round(wacc + 1.0, 1)]
-    bm = round(min(max(base_exit_mult, 14.0), 36.0), 1)
-    mults_m = [round(max(bm - 4.0, 10.0), 1), round(max(bm - 2.0, 12.0), 1), bm, round(bm + 4.0, 1)]
-    safe_sh_m = max(shares_count, 1.0)
-    safe_cmp_m = max(cmp_val, 1.0)
-
-    sens_rows = [[
-        Paragraph("WACC \\ EXIT EV/EBITDA", th_style),
-        Paragraph(f"{mults_m[0]:.0f}x", th_style),
-        Paragraph(f"{mults_m[1]:.0f}x", th_style),
-        Paragraph(f"{mults_m[2]:.1f}x (Base)", th_style),
-        Paragraph(f"{mults_m[3]:.0f}x", th_style),
-    ]]
-    sens_styles = [
-        ('BACKGROUND', (0,0), (-1,0), colors.HexColor("#0f172a")),
-        ('GRID', (0,0), (-1,-1), 0.5, colors.HexColor("#cbd5e1")),
-        ('TOPPADDING', (0,0), (-1,-1), 1.4),
-        ('BOTTOMPADDING', (0,0), (-1,-1), 1.4),
-        ('LEFTPADDING', (0,0), (-1,-1), 3),
-        ('RIGHTPADDING', (0,0), (-1,-1), 3),
-        ('ALIGN', (0,0), (-1,-1), 'CENTER'),
-        ('VALIGN', (0,0), (-1,-1), 'MIDDLE'),
-    ]
-    cell_st = ParagraphStyle('SensC', parent=td_num, alignment=1, fontSize=6.2, leading=7.5)
-    for ri, w_m in enumerate(waccs_m, start=1):
-        row_cells = [Paragraph(f"<b>{w_m:.1f}%{' (Base)' if ri == 3 else ''}</b>", ParagraphStyle('SensR', parent=td_style, alignment=1, fontSize=6.2, leading=7.5))]
-        sens_styles.append(('BACKGROUND', (0, ri), (0, ri), colors.HexColor("#f1f5f9")))
-        for ci, m_m in enumerate(mults_m, start=1):
-            tv_m = term_op_val * m_m
-            pv_tv_m = tv_m / ((1.0 + w_m / 100.0) ** 5)
-            adj_pv5y_m = pv_5y_val if ri == 3 else pv_5y_val * ((wacc / max(w_m, 1.0)) ** 0.35)
-            eq_m = max(adj_pv5y_m + pv_tv_m + net_cash_val, safe_sh_m * 10.0)
-            val_m = round(eq_m / safe_sh_m)
-            pct_m = (val_m - safe_cmp_m) / safe_cmp_m * 100.0
-            is_base_c = (ri == 3 and ci == 3)
-            bg_c = "#dcfce7" if pct_m >= 10 else ("#fef9c3" if pct_m >= -5 else "#fee2e2")
-            fg_c = "#14532d" if pct_m >= 10 else ("#854d0e" if pct_m >= -5 else "#991b1b")
-            sens_styles.append(('BACKGROUND', (ci, ri), (ci, ri), colors.HexColor(bg_c)))
-            if is_base_c:
-                sens_styles.append(('BOX', (ci, ri), (ci, ri), 1.4, colors.HexColor("#0284c7")))
-            b_open, b_close = ("<b>", "</b>") if is_base_c else ("", "")
-            row_cells.append(Paragraph(f"<font color='{fg_c}'>{b_open}Rs. {val_m:,.0f} ({pct_m:+.0f}%){b_close}</font>", cell_st))
-        sens_rows.append(row_cells)
-
-    t_dcf_heatmap = Table(sens_rows, colWidths=[96, 106, 106, 106, 106])
-    t_dcf_heatmap.setStyle(TableStyle(sens_styles))
+    t_dcf_heatmap = _build_dcf_sensitivity_table(
+        pv_5y_val, term_op_val, net_cash_val, shares_count, wacc, cmp_val, base_exit_mult,
+        th_style, td_style, td_num, col_widths=[96, 106, 106, 106, 106], font_size=6.2, pad_v=1.4, compact_hdr=False
+    )
     story.append(t_dcf_heatmap)
     story.append(Spacer(1, 1.5))
 
@@ -6450,11 +6480,16 @@ def generate_stock_tearsheet_pdf(
     td_num = ParagraphStyle('TSTDNum', parent=styles['Normal'], fontName='Helvetica', fontSize=7.1, leading=9.0, textColor=colors.HexColor("#0f172a"), alignment=1)
 
     def _clip_ts(txt: Any, limit: int = 210) -> str:
-        """Caps raw AI blurb at a word boundary before XML escaping so Tear Sheet stays strictly 1 page."""
+        """Caps AI blurb cleanly at a sentence boundary (fallback word boundary) so Tear Sheet stays 1 page."""
         raw = re.sub(r"\s+", " ", str(txt or "")).strip()
         if len(raw) > limit:
-            cut = raw[:limit - 3].rsplit(" ", 1)[0].rstrip(" ,;:-")
-            raw = f"{cut}..."
+            window = raw[:limit]
+            sent_end = max(window.rfind(". "), window.rfind("; "))
+            if sent_end >= int(limit * 0.45):
+                raw = window[:sent_end + 1].strip()
+            else:
+                cut = window[:limit - 1].rsplit(" ", 1)[0].rstrip(" ,;:-")
+                raw = f"{cut}."
         return _sanitize_pdf_text(raw)
 
     story = []
@@ -6783,14 +6818,15 @@ def generate_stock_tearsheet_pdf(
     y_pat_ts = y_pat[-5:] if len(y_pat) >= 5 else [1500.0]*5
     y_ocf_ts = y_ocf[-5:] if len(y_ocf) >= 5 else [1400.0]*5
     buf_ts_5y = _generate_annual_compounding_chart(y_lbl_ts, y_rev_ts, y_op_ts, y_pat_ts, y_ocf_ts)
-    buf_ts_dcf = _generate_dcf_sensitivity_heatmap(
-        pv_5y, term_op, net_cash, shares_count, wacc, cmp_val, figsize=(5.5, 1.55), compact=True
+    t_ts_dcf = _build_dcf_sensitivity_table(
+        pv_5y, term_op, net_cash, shares_count, wacc, cmp_val, float(info.get("base_exit_mult", 30.0)),
+        th_st, body_st, td_num, col_widths=[48, 54, 54, 56, 52], font_size=5.1, pad_v=1.2, compact_hdr=True
     )
 
     t_vis_strip = Table(
         [
-            [Paragraph("5-YEAR COMPOUNDING &amp; OCF/PAT % CASH CONVERSION", th_st), Paragraph("2D DCF SENSITIVITY MATRIX (WACC vs. EXIT MULTIPLE)", th_st)],
-            [Image(buf_ts_5y, width=256, height=68), Image(buf_ts_dcf, width=262, height=68, kind='proportional')]
+            [Paragraph("5-YEAR COMPOUNDING &amp; OCF/PAT % CASH CONVERSION", th_st), Paragraph("2D DCF SENSITIVITY (WACC vs. EXIT EV/EBITDA | *BASE)", th_st)],
+            [Image(buf_ts_5y, width=256, height=66), t_ts_dcf]
         ],
         colWidths=[262, 268]
     )
