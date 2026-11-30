@@ -1453,19 +1453,21 @@ def _generate_dcf_sensitivity_heatmap(
     cmp_val: float,
     figsize: Tuple[float, float] = (7.2, 1.45),
     compact: bool = False,
+    base_mult: float = 30.0
 ) -> io.BytesIO:
     """Renders 2D DCF Sensitivity Heatmap across WACC steps and Terminal EV/EBITDA Exit Multiples."""
     from matplotlib.colors import LinearSegmentedColormap
     import matplotlib.patches as patches
 
-    # Preserve exact unrounded base_wacc at index 2 so the (Base, 30x) cell matches base_target exactly.
+    # Preserve exact unrounded base_wacc at index 2 so the (Base, Base) cell matches base_target exactly.
     waccs = [
         round(max(base_wacc - 2.0, 9.0), 1),
         round(max(base_wacc - 1.0, 10.0), 1),
         base_wacc,
         round(base_wacc + 1.0, 1),
     ]
-    mults = [25.0, 28.0, 30.0, 35.0, 38.0]
+    bm = round(min(max(base_mult, 14.0), 36.0), 1)
+    mults = [round(max(bm - 5.0, 10.0), 1), round(max(bm - 2.0, 12.0), 1), bm, round(bm + 4.0, 1), round(bm + 6.0, 1)]
     safe_shares = max(shares_count, 1.0)
     safe_cmp = max(cmp_val, 1.0)
 
@@ -1494,7 +1496,7 @@ def _generate_dcf_sensitivity_heatmap(
     cell_fs = (5.8 if max_cell_val >= 10000 else 6.0) if compact else (5.7 if max_cell_val >= 10000 else 6.3)
 
     ax.set_xticks(range(len(mults)))
-    ax.set_xticklabels([f"{m:.0f}x EV/EBITDA" for m in mults], fontsize=lbl_fs, fontweight='bold', color='#0f172a')
+    ax.set_xticklabels([f"{m:.0f}x{' (Base)' if abs(m - bm) < 0.05 else ''}" for m in mults], fontsize=lbl_fs, fontweight='bold', color='#0f172a')
     ax.set_yticks(range(len(waccs)))
     ax.set_yticklabels([f"{w:.1f}%{' (Base)' if i == 2 else ''}" for i, w in enumerate(waccs)], fontsize=lbl_fs, fontweight='bold', color='#0f172a')
     ax.xaxis.tick_top()
@@ -1503,7 +1505,7 @@ def _generate_dcf_sensitivity_heatmap(
         for j in range(len(mults)):
             val = grid[i, j]
             pct = pct_grid[i, j]
-            is_base = (i == 2 and mults[j] == 30.0)
+            is_base = (i == 2 and abs(mults[j] - bm) < 0.05)
             txt_color = '#14532d' if pct >= 10 else ('#854d0e' if pct >= -5 else '#991b1b')
             cell_txt = f"Rs. {val:,.0f}\n({pct:+.0f}%)" if compact else f"Rs. {val:,.0f} ({pct:+.0f}%)"
             ax.text(j, i, cell_txt, ha='center', va='center',
@@ -2022,7 +2024,14 @@ def _generate_rs_nifty_chart(
         ax1.plot(xs, stk_norm, color='#0f172a', linewidth=1.35, label=sym_name)
         ax1.fill_between(xs, nfy_norm, stk_norm, where=[s >= n for s, n in zip(stk_norm, nfy_norm)], color='#16a34a', alpha=0.12)
         ax1.fill_between(xs, nfy_norm, stk_norm, where=[s < n for s, n in zip(stk_norm, nfy_norm)], color='#dc2626', alpha=0.10)
-    status_lbl = f"LEADING ({rs_pct:.0f}th %ile)" if rs_pct >= 80 else (f"LAGGING ({rs_pct:.0f}th %ile)" if rs_pct <= 25 else f"IN-LINE ({rs_pct:.0f}th %ile)")
+    def _ord_pct(v: float) -> str:
+        n = int(round(v))
+        if 11 <= (n % 100) <= 13:
+            sfx = "th"
+        else:
+            sfx = {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
+        return f"{n}{sfx} %ile"
+    status_lbl = f"LEADING ({_ord_pct(rs_pct)})" if rs_pct >= 80 else (f"LAGGING ({_ord_pct(rs_pct)})" if rs_pct <= 25 else f"IN-LINE ({_ord_pct(rs_pct)})")
     st_col = '#15803d' if rs_pct >= 80 else ('#b91c1c' if rs_pct <= 25 else '#0284c7')
     ax1.set_title(f"1Y Relative Strength vs. Nifty 50  [{status_lbl}]", fontsize=6.4, fontweight='bold', color=st_col, loc='left', pad=3)
     ax1.tick_params(axis='both', labelsize=5.2, labelcolor='#475569', length=2)
@@ -2559,7 +2568,14 @@ def _generate_rs_nifty_chart(
         ax1.plot(xs, stk_norm, color='#0f172a', linewidth=1.35, label=sym_name)
         ax1.fill_between(xs, nfy_norm, stk_norm, where=[s >= n for s, n in zip(stk_norm, nfy_norm)], color='#16a34a', alpha=0.12)
         ax1.fill_between(xs, nfy_norm, stk_norm, where=[s < n for s, n in zip(stk_norm, nfy_norm)], color='#dc2626', alpha=0.10)
-    status_lbl = f"LEADING ({rs_pct:.0f}th %ile)" if rs_pct >= 80 else (f"LAGGING ({rs_pct:.0f}th %ile)" if rs_pct <= 25 else f"IN-LINE ({rs_pct:.0f}th %ile)")
+    def _ord_pct(v: float) -> str:
+        n = int(round(v))
+        if 11 <= (n % 100) <= 13:
+            sfx = "th"
+        else:
+            sfx = {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
+        return f"{n}{sfx} %ile"
+    status_lbl = f"LEADING ({_ord_pct(rs_pct)})" if rs_pct >= 80 else (f"LAGGING ({_ord_pct(rs_pct)})" if rs_pct <= 25 else f"IN-LINE ({_ord_pct(rs_pct)})")
     st_col = '#15803d' if rs_pct >= 80 else ('#b91c1c' if rs_pct <= 25 else '#0284c7')
     ax1.set_title(f"1Y Relative Strength vs. Nifty 50  [{status_lbl}]", fontsize=6.4, fontweight='bold', color=st_col, loc='left', pad=3)
     ax1.tick_params(axis='both', labelsize=5.2, labelcolor='#475569', length=2)
@@ -2914,7 +2930,14 @@ def _generate_rs_nifty_chart(
         ax1.plot(xs, stk_norm, color='#0f172a', linewidth=1.35, label=sym_name)
         ax1.fill_between(xs, nfy_norm, stk_norm, where=[s >= n for s, n in zip(stk_norm, nfy_norm)], color='#16a34a', alpha=0.12)
         ax1.fill_between(xs, nfy_norm, stk_norm, where=[s < n for s, n in zip(stk_norm, nfy_norm)], color='#dc2626', alpha=0.10)
-    status_lbl = f"LEADING ({rs_pct:.0f}th %ile)" if rs_pct >= 80 else (f"LAGGING ({rs_pct:.0f}th %ile)" if rs_pct <= 25 else f"IN-LINE ({rs_pct:.0f}th %ile)")
+    def _ord_pct(v: float) -> str:
+        n = int(round(v))
+        if 11 <= (n % 100) <= 13:
+            sfx = "th"
+        else:
+            sfx = {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
+        return f"{n}{sfx} %ile"
+    status_lbl = f"LEADING ({_ord_pct(rs_pct)})" if rs_pct >= 80 else (f"LAGGING ({_ord_pct(rs_pct)})" if rs_pct <= 25 else f"IN-LINE ({_ord_pct(rs_pct)})")
     st_col = '#15803d' if rs_pct >= 80 else ('#b91c1c' if rs_pct <= 25 else '#0284c7')
     ax1.set_title(f"1Y Relative Strength vs. Nifty 50  [{status_lbl}]", fontsize=6.4, fontweight='bold', color=st_col, loc='left', pad=3)
     ax1.tick_params(axis='both', labelsize=5.2, labelcolor='#475569', length=2)
@@ -3211,16 +3234,22 @@ def _extract_dossier_intelligence(clean_sym: str) -> dict:
     fs = json.loads(r_fs[0]) if r_fs else {}
     cached_view = r_fs[1] if r_fs and len(r_fs) > 1 else ""
 
+<<<<<<< HEAD
     # If the cached statement is not consolidated, missing ratios, or missing peers, fetch consolidated live
     has_cached_peers = bool((fs.get("peers") or {}).get("rows"))
     if not fs or cached_view != "consolidated" or not fs.get("is_consolidated") or not fs.get("ratios") or not has_cached_peers:
+=======
+    # If the cached statement is not consolidated, missing, or lacks #ratios/#peers headers, fetch consolidated live
+    if not fs or cached_view != "consolidated" or not fs.get("is_consolidated") or not fs.get("ratios") or not fs.get("peers", {}).get("headers"):
+>>>>>>> 6f3dcbf (Refactor DCF exit multiple, Capex-adjusted FCFF, Bear Case downside, and Peer fallback)
         try:
+            old_peers = fs.get("peers") if isinstance(fs, dict) else None
             from backend.financial_statements_scraper import scrape_financial_statements
             live_fs = scrape_financial_statements(clean_sym, view="consolidated")
             if live_fs and not live_fs.get("error") and live_fs.get("quarters", {}).get("rows"):
                 # Preserve existing non-empty ratios/peers if live missed them
-                if not (live_fs.get("peers") or {}).get("rows") and has_cached_peers:
-                    live_fs["peers"] = fs.get("peers")
+                if not (live_fs.get("peers") or {}).get("rows") and (has_cached_peers or (old_peers and old_peers.get("rows"))):
+                    live_fs["peers"] = old_peers or fs.get("peers")
                 fs = live_fs
                 actual_view = "consolidated" if live_fs.get("is_consolidated") else "standalone"
                 try:
@@ -3501,7 +3530,7 @@ def _extract_dossier_intelligence(clean_sym: str) -> dict:
     max_dd = _safe_float(prof.get("drawdown_metrics", {}).get("max_drawdown_pct"), -27.1)
     recovery_days = int(_safe_float(prof.get("drawdown_metrics", {}).get("worst_drawdown_duration_days"), 162))
 
-    # DCF Framework (normalize starting FCFF against multi-year OCF margin to prevent working-capital anomalies)
+    # DCF Framework (Working-capital normalized + Capex-Adjusted FCFF + Dynamic Stock-Specific Exit Multiple)
     c_sales_f = cagr_sales.real if isinstance(cagr_sales, complex) else float(cagr_sales)
     growth_rate = min(max(c_sales_f / 100.0, 0.08), 0.16)
     pos_ocf_pairs = [(o, r) for o, r in zip(y_ocf, y_rev) if o > 0 and r > 0]
@@ -3510,9 +3539,12 @@ def _extract_dossier_intelligence(clean_sym: str) -> dict:
     raw_last_ocf = y_ocf[-1] if (y_ocf and y_ocf[-1] > 0) else (ttm_pat * max(cfo_pat, 0.5))
     ebitda_anchor = (y_op[-1] if y_op else ttm_op) * 0.55
     if raw_last_ocf < max(norm_ocf_from_margin * 0.45, ebitda_anchor * 0.35):
-        start_fcf = round(max(norm_ocf_from_margin * 0.85, ebitda_anchor * 0.65), 0)
+        raw_ocf_base = max(norm_ocf_from_margin * 0.85, ebitda_anchor * 0.65)
     else:
-        start_fcf = round(raw_last_ocf * 0.9885, 0)
+        raw_ocf_base = raw_last_ocf
+    capex_hist = [_safe_float(v, 0.0) for v in (cf_rows.get("Fixed assets purchased") or cf_rows.get("Purchase of fixed assets") or [])[-3:]]
+    maint_capex = abs(sum(capex_hist) / len(capex_hist)) if capex_hist else (raw_ocf_base * 0.12)
+    start_fcf = round(max(raw_ocf_base - maint_capex, raw_ocf_base * 0.55), 0)
     fcf_proj = [round(start_fcf * ((1.0 + growth_rate)**(yr - 1)), 0) for yr in range(1, 6)]
     c_op_f = cagr_op.real if isinstance(cagr_op, complex) else float(cagr_op)
     op_growth = min(max(c_op_f / 100.0, growth_rate), 0.1628)
@@ -3522,7 +3554,13 @@ def _extract_dossier_intelligence(clean_sym: str) -> dict:
     pv_proj = [f / ((1.0 + wacc/100.0)**(i+1)) for i, f in enumerate(fcf_proj)]
     pv_5y = sum(pv_proj)
 
-    multiples = [25.0, 28.0, 30.0, 38.0, 40.0]
+    # Dynamic Exit Multiple anchored to stock's 5Y median P/E (converted to EV/EBITDA proxy, clamped 18x-32x)
+    base_exit_mult = round(min(max(med_5y * 0.68, 18.0), 32.0), 1)
+    bear_exit_mult = round(max(base_exit_mult - 4.0, 14.0), 1)
+    bull_low_mult = round(base_exit_mult + 6.0, 1)
+    bull_high_mult = round(base_exit_mult + 8.0, 1)
+
+    multiples = sorted(set([25.0, 28.0, 30.0, 38.0, 40.0, bear_exit_mult, base_exit_mult, bull_low_mult, bull_high_mult]))
     dcf_targets = {}
     for m in multiples:
         tv = term_op * m
@@ -3530,16 +3568,24 @@ def _extract_dossier_intelligence(clean_sym: str) -> dict:
         ev = pv_5y + pv_tv
         eq_val = max(ev + net_cash_dcf, shares_count * 10.0)
         dcf_targets[m] = round(eq_val / shares_count, 0)
+    dcf_targets["base_mult"] = base_exit_mult
+    dcf_targets["bear_mult"] = bear_exit_mult
+    dcf_targets["bull_low_mult"] = bull_low_mult
+    dcf_targets["bull_high_mult"] = bull_high_mult
+    dcf_targets["base"] = dcf_targets[base_exit_mult]
+    dcf_targets["bear"] = dcf_targets[bear_exit_mult]
+    dcf_targets["bull_low"] = dcf_targets[bull_low_mult]
+    dcf_targets["bull_high"] = dcf_targets[bull_high_mult]
 
     g_perp = 0.045
-    tv_gordon = (fcf_proj[-1] * (1.0 + g_perp)) / (wacc/100.0 - g_perp)
+    tv_gordon = (fcf_proj[-1] * (1.0 + g_perp)) / max(wacc/100.0 - g_perp, 0.03)
     pv_tv_gordon = tv_gordon / ((1.0 + wacc/100.0) ** 5)
     gordon_target = max(round((pv_5y + pv_tv_gordon + net_cash_dcf) / shares_count, 0), 10.0)
 
-    # Target Price Consensus & Asymmetric Risk-Reward Triad
-    base_target = dcf_targets[30.0]
-    bear_target = max(low_52w, dcf_targets[28.0] * 0.90, cmp_val * 0.82)
-    bull_target = max(dcf_targets[40.0], cmp_val * 1.35)
+    # Target Price Consensus & Asymmetric Risk-Reward Triad (Bear Case strictly reflects downside below CMP)
+    base_target = dcf_targets["base"]
+    bear_target = round(min(cmp_val * 0.88, max(low_52w, dcf_targets["bear"] * 0.90, cmp_val * 0.72)), 0)
+    bull_target = max(dcf_targets["bull_high"], cmp_val * 1.35)
     bear_pct = ((bear_target - cmp_val) / cmp_val * 100.0) if cmp_val > 0 else -15.0
     base_pct = ((base_target - cmp_val) / cmp_val * 100.0) if cmp_val > 0 else 18.0
     bull_pct = ((bull_target - cmp_val) / cmp_val * 100.0) if cmp_val > 0 else 38.0
@@ -3632,14 +3678,18 @@ def _extract_dossier_intelligence(clean_sym: str) -> dict:
             if any(h in val_strs for h in ("company", "name", "cmp", "p/e", "mar cap")):
                 continue
 
-            val_map = dict(zip(p_headers[1:], vals)) if len(p_headers) > 1 else {}
+            if len(p_headers) > 1:
+                hdr_slice = p_headers[1:] if p_headers[0].lower() in ("name", "company", "s.no.", "s.no", "") else p_headers
+                val_map = dict(zip(hdr_slice, vals))
+            else:
+                val_map = {}
 
-            p_cmp = _safe_float(val_map.get("CMP Rs."), _safe_float(vals[0] if len(vals) > 0 else 0, cmp_val))
-            p_pe = _safe_float(val_map.get("P/E"), _safe_float(vals[1] if len(vals) > 1 else 0, pe_val))
-            p_mcap = _safe_float(val_map.get("Mar Cap Rs.Cr."), _safe_float(vals[2] if len(vals) > 2 else (vals[12] if len(vals) > 12 else 0), mcap_val))
-            p_roce = _safe_float(val_map.get("ROCE %"), _safe_float(vals[8] if len(vals) > 8 else (vals[13] if len(vals) > 13 else 0), roce_val))
-            p_sales3 = _safe_float(val_map.get("Profit Var 3Yrs %") or val_map.get("Qtr Sales Var %"), _safe_float(vals[7] if len(vals) > 7 else 0, 12.0))
-            p_de = _safe_float(val_map.get("Debt / Eq"), _safe_float(vals[14] if len(vals) > 14 else 0, 0.05))
+            p_cmp = _safe_float(val_map.get("CMP Rs.") or val_map.get("CMP"), _safe_float(vals[0] if len(vals) > 0 else 0, 0.0))
+            p_pe = _safe_float(val_map.get("P/E"), _safe_float(vals[1] if len(vals) > 1 else 0, 0.0))
+            p_mcap = _safe_float(val_map.get("Mar Cap Rs.Cr.") or val_map.get("Mar Cap"), _safe_float(vals[2] if len(vals) > 2 else 0, 0.0))
+            p_roce = _safe_float(val_map.get("ROCE %") or val_map.get("ROCE"), _safe_float(vals[8] if len(vals) > 8 else 0, 0.0))
+            p_sales3 = _safe_float(val_map.get("Profit Var 3Yrs %") or val_map.get("Qtr Profit Var %") or val_map.get("Qtr Sales Var %"), _safe_float(vals[6] if len(vals) > 6 else 0, 12.0))
+            p_de = _safe_float(val_map.get("Debt / Eq"), 0.15)
 
             def _norm_co(name: str) -> str:
                 return re.sub(r'[^A-Z0-9]', '', str(name).upper().replace("LIMITED", "").replace("LTD", "").replace(".NS", "").replace(".BO", ""))
@@ -3660,6 +3710,9 @@ def _extract_dossier_intelligence(clean_sym: str) -> dict:
                 p_mcap = mcap_val
                 p_roce = roce_val
                 p_de = de_val
+
+            if not is_target and (p_cmp <= 0.0 or p_mcap < 50.0):
+                continue
 
             peer_rows.append({
                 "label": f"{comp_name} (Target)" if is_target else lbl,
@@ -3753,6 +3806,29 @@ def _extract_dossier_intelligence(clean_sym: str) -> dict:
             pass
 
     has_target = any(pr["is_target"] for pr in peer_rows)
+    if len([pr for pr in peer_rows if not pr["is_target"]]) == 0 and isinstance(prof.get("peers"), list):
+        for pr_p in prof.get("peers", []):
+            p_name = str(pr_p.get("Name") or pr_p.get("name") or "").strip()
+            if not p_name or "(Target)" in p_name or p_name.lower().startswith("sector peer"):
+                continue
+            p_mcap_v = _safe_float(pr_p.get("Mar Cap") or pr_p.get("Mar Cap Rs.Cr."), 0.0)
+            p_pe_v = _safe_float(pr_p.get("P/E"), 0.0)
+            p_roce_v = _safe_float(pr_p.get("ROCE %") or pr_p.get("ROCE"), 0.0)
+            if p_mcap_v < 50.0 and p_pe_v <= 0.0:
+                continue
+            peer_rows.append({
+                "label": p_name,
+                "cmp": _safe_float(pr_p.get("CMP Rs.") or pr_p.get("CMP"), 0.0),
+                "pe": p_pe_v,
+                "mcap": p_mcap_v,
+                "roce": p_roce_v,
+                "sales_3y": _safe_float(pr_p.get("Profit Qtr YoY %") or pr_p.get("Sales Qtr YoY %"), 12.0),
+                "de": _safe_float(pr_p.get("Debt to Equity") or pr_p.get("Debt / Eq"), 0.15),
+                "is_target": False
+            })
+            if len(peer_rows) >= 8:
+                break
+
     if not has_target:
         peer_rows.insert(0, {
             "label": f"{comp_name} (Target)",
@@ -5038,7 +5114,7 @@ def generate_stock_research_dossier_pdf(
         })
         peer_data.append([
             Paragraph(f"<b>{lbl}</b>" if is_tgt else lbl, td_style),
-            Paragraph(f"Rs. {pr['cmp']:,.1f}", td_num),
+            Paragraph(f"Rs. {pr['cmp']:,.1f}" if pr['cmp'] > 0 else "—", td_num),
             Paragraph(f"{pr['pe']:.1f}x", td_num),
             Paragraph(f"Rs. {pr['mcap']:,.0f}", td_num),
             Paragraph(f"{pr['roce']:.1f}%", td_num),
@@ -5048,7 +5124,7 @@ def generate_stock_research_dossier_pdf(
         ])
 
     buf_peer_scatter = _generate_peer_bubble_scatter_chart(peers_scatter_list, clean_sym)
-    story.append(Image(buf_peer_scatter, width=520, height=126))
+    story.append(Image(buf_peer_scatter, width=520, height=114))
     story.append(Spacer(1, 2))
 
     t_peers = Table(peer_data, colWidths=[110, 60, 45, 75, 52, 53, 55, 70])
@@ -5165,7 +5241,7 @@ def generate_stock_research_dossier_pdf(
 
     # Page 3 Visual: 4-Quarter Ownership Structure & FII/DII Flow Rotation Chart
     buf_sh_flow = _generate_shareholding_flow_chart(q_cols, prom_v, dii_v, fii_v, pub_v)
-    story.append(Image(buf_sh_flow, width=520, height=102))
+    story.append(Image(buf_sh_flow, width=520, height=86))
 
     # ══════════════════════════════════════════════════════════════════════════
     # PAGE 4: SECTION 7 - 8-QUARTER FINANCIAL PERFORMANCE & HEATMAP
@@ -5203,7 +5279,7 @@ def generate_stock_research_dossier_pdf(
         q_mom_note = f"Predictable operational cadence: PAT growth ({yoy_p:+.1f}%) closely tracking trailing average ({yoy_p_prev:+.1f}%)."
 
     q_scorecard_text = (
-        f"<b>LATEST QUARTER SCORECARD: {q_headers_plot[-1]} (vs YoY: {q_headers_plot[-5] if len(q_headers_plot) >= 5 else 'YoY'}, QoQ: {q_headers_plot[-2] if len(q_headers_plot) >= 2 else 'QoQ'} • Audited Consolidated)</b><br/>"
+        f"<b>LATEST QUARTER SCORECARD: {q_headers_plot[-1]} (vs YoY: {q_headers_plot[-5] if len(q_headers_plot) >= 5 else 'YoY'}, QoQ: {q_headers_plot[-2] if len(q_headers_plot) >= 2 else 'QoQ'} • Unaudited Consolidated — Limited Review)</b><br/>"
         f"• <b>Top-Line Revenue:</b> <b>Rs. {q_sales_plot[-1]:,.0f} Cr</b> &nbsp;|&nbsp; <b>YoY Growth:</b> <font color='#15803d'><b>{yoy_s:+.1f}%</b></font> (vs Rs. {q_sales_plot[-5]:,.0f} Cr YoY) &nbsp;|&nbsp; <b>QoQ Growth:</b> <b>{qoq_s:+.1f}%</b> (vs Rs. {q_sales_plot[-2]:,.0f} Cr QoQ)<br/>"
         f"• <b>Operating Profit &amp; Margin:</b> <b>Rs. {q_op_plot[-1]:,.0f} Cr</b> &nbsp;|&nbsp; <b>OPM %:</b> <b>{q_opm_plot[-1]:.1f}%</b> &nbsp;|&nbsp; <b>Reported PAT:</b> <b>Rs. {q_pat_plot[-1]:,.0f} Cr ({yoy_p:+.1f}% YoY)</b><br/>"
         f"• <b>Quarterly Momentum Flag:</b> <font color='{q_mom_col}'><b>{q_mom_status}</b></font> &nbsp;|&nbsp; <i>{q_mom_note}</i>"
@@ -5238,7 +5314,7 @@ def generate_stock_research_dossier_pdf(
     story.append(Image(buf_waterfall, width=520, height=118))
     story.append(Spacer(1, 2))
 
-    story.append(Paragraph(f"<b>8-QUARTER PERFORMANCE HEATMAP TABLE ({q_headers_plot[0].upper()} – {q_headers_plot[-1].upper()} AUDITED CONSOLIDATED)</b>", sec_header_style))
+    story.append(Paragraph(f"<b>8-QUARTER PERFORMANCE HEATMAP TABLE ({q_headers_plot[0].upper()} – {q_headers_plot[-1].upper()} UNAUDITED CONSOLIDATED)</b>", sec_header_style))
     story.append(Spacer(1, 2))
 
     opm_bps_yoy = (q_opm_plot[-1] - q_opm_plot[-5]) * 100.0 if len(q_opm_plot) >= 5 else 0.0
@@ -5545,10 +5621,15 @@ def generate_stock_research_dossier_pdf(
     pe_band_high = pe_b_max * base_eps
     pe_band_mid = pe_b_med * base_eps
 
+    base_exit_mult = float(dcf_targets.get("base_mult", 30.0))
+    bear_exit_mult = float(dcf_targets.get("bear_mult", 28.0))
+    bull_low_mult = float(dcf_targets.get("bull_low_mult", 38.0))
+    bull_high_mult = float(dcf_targets.get("bull_high_mult", 40.0))
+
     ff_cats = ['52W Range', '5Y P/E Band', 'DCF Fair Value', 'Reverse DCF']
-    ff_lows = [low_52w, pe_band_low, dcf_targets[28.0], cmp_val * 0.95]
-    ff_highs = [high_52w, pe_band_high, dcf_targets[40.0], cmp_val * 1.25]
-    ff_mids = [(low_52w + high_52w)/2, pe_band_mid, dcf_targets[30.0], cmp_val * 1.10]
+    ff_lows = [low_52w, pe_band_low, dcf_targets.get("bear", dcf_targets[28.0]), cmp_val * 0.95]
+    ff_highs = [high_52w, pe_band_high, dcf_targets.get("bull_high", dcf_targets[40.0]), cmp_val * 1.25]
+    ff_mids = [(low_52w + high_52w)/2, pe_band_mid, dcf_targets.get("base", dcf_targets[30.0]), cmp_val * 1.10]
 
     buf_football = _generate_valuation_football_field(ff_cats, ff_lows, ff_highs, ff_mids, cmp_val)
     buf_pe_gauge = _generate_pe_band_gauge(pe_val, pe_b_min, med_3y, pe_b_max)
@@ -5687,16 +5768,16 @@ def generate_stock_research_dossier_pdf(
             Paragraph(f"<b>{beta:.2f}x</b>", td_num),
             Paragraph("<b>6.85%</b>", td_num),
             Paragraph("<b>6.50%</b>", td_num),
-            Paragraph("<b>30.0x EV/EBITDA</b>", td_num)
+            Paragraph(f"<b>{base_exit_mult:.1f}x EV/EBITDA</b>", td_num)
         ],
         [
             Paragraph(f"Ke {ke_val:.1f}% + Kd Low", meta_style),
-            Paragraph("Long-term GDP tie", meta_style),
+            Paragraph("Gordon Cross-Check", meta_style),
             Paragraph(ke_note, meta_style),
             Paragraph(beta_note, meta_style),
             Paragraph("10Y Indian G-Sec", meta_style),
             Paragraph("Market Risk Prem", meta_style),
-            Paragraph("Institutional Exit", meta_style)
+            Paragraph("5Y Med P/E Anchored", meta_style)
         ]
     ]
     t_dcf_assump = Table(dcf_assump_data, colWidths=[75, 75, 75, 70, 75, 75, 75])
@@ -5723,12 +5804,12 @@ def generate_stock_research_dossier_pdf(
     while len(pv_fcf_vals) < 5:
         pv_fcf_vals.append(pv_fcf_vals[-1] if pv_fcf_vals else 80.0)
 
-    base_target = dcf_targets[30.0]
-    bull_target_low = dcf_targets[38.0]
-    bull_target_high = dcf_targets[40.0]
+    base_target = dcf_targets.get("base", dcf_targets[30.0])
+    bull_target_low = dcf_targets.get("bull_low", dcf_targets[38.0])
+    bull_target_high = dcf_targets.get("bull_high", dcf_targets[40.0])
 
     term_op_val = float(info.get("term_op") or (y_op[-1] * ((1.0 + growth_rate)**5) if y_op else (ttm_op * ((1.0 + growth_rate)**5))))
-    tv_30x = term_op_val * 30.0
+    tv_30x = term_op_val * base_exit_mult
     pv_tv_30x = tv_30x / ((1.0 + wacc/100.0)**5)
     pv_5y_val = pv_5y
     ev_val = pv_5y_val + pv_tv_30x
@@ -5737,16 +5818,16 @@ def generate_stock_research_dossier_pdf(
         net_debt_cr = borrowings - investments
         eq_val_30x = max(ev_val - net_debt_cr, shares_count * 10.0)
         bridge_label = f"<b>Less Net Debt:</b> Rs. {net_debt_cr:,.0f} Cr (Debt Rs. {borrowings:,.0f} Cr less Cash &amp; Inv Rs. {investments:,.0f} Cr)"
-        recon_38x = pv_5y_val + tv_30x * 38.0 / 30.0 / ((1.0 + wacc/100.0)**5) - net_debt_cr
-        recon_40x = pv_5y_val + tv_30x * 40.0 / 30.0 / ((1.0 + wacc/100.0)**5) - net_debt_cr
+        recon_38x = pv_5y_val + term_op_val * bull_low_mult / ((1.0 + wacc/100.0)**5) - net_debt_cr
+        recon_40x = pv_5y_val + term_op_val * bull_high_mult / ((1.0 + wacc/100.0)**5) - net_debt_cr
     else:
         net_surplus_cr = investments - borrowings
         eq_val_30x = ev_val + net_surplus_cr
         bridge_label = f"<b>Add Net Cash:</b> Rs. {net_surplus_cr:,.0f} Cr (Cash &amp; Inv Rs. {investments:,.0f} Cr less Debt Rs. {borrowings:,.0f} Cr)"
-        recon_38x = pv_5y_val + tv_30x * 38.0 / 30.0 / ((1.0 + wacc/100.0)**5) + net_surplus_cr
-        recon_40x = pv_5y_val + tv_30x * 40.0 / 30.0 / ((1.0 + wacc/100.0)**5) + net_surplus_cr
+        recon_38x = pv_5y_val + term_op_val * bull_low_mult / ((1.0 + wacc/100.0)**5) + net_surplus_cr
+        recon_40x = pv_5y_val + term_op_val * bull_high_mult / ((1.0 + wacc/100.0)**5) + net_surplus_cr
 
-    recon_text = f"<i>[Reconciliation: Rs. {eq_val_30x:,.0f} Cr / {shares_count:,.4f} Cr = Rs. {base_target:,.0f}/sh (30x Base) | Rs. {recon_38x:,.0f} Cr / {shares_count:,.4f} Cr = Rs. {bull_target_low:,.0f}/sh (38x) | Rs. {recon_40x:,.0f} Cr / {shares_count:,.4f} Cr = Rs. {bull_target_high:,.0f}/sh (40x)]</i>"
+    recon_text = f"<i>[Reconciliation: Rs. {eq_val_30x:,.0f} Cr / {shares_count:,.4f} Cr = Rs. {base_target:,.0f}/sh ({base_exit_mult:.1f}x Base) | Gordon 4.5% Cross-Check: Rs. {gordon_target:,.0f}/sh | Bull ({bull_low_mult:.0f}x–{bull_high_mult:.0f}x): Rs. {bull_target_low:,.0f}–{bull_target_high:,.0f}/sh]</i>"
 
     dcf_forecast_data = [
         [
@@ -5788,13 +5869,13 @@ def generate_stock_research_dossier_pdf(
         [
             Paragraph(
                 f"<b>PV of 5Y Cash Flows:</b> Rs. {pv_5y_val:,.0f} Cr &nbsp;|&nbsp; "
-                f"<b>PV of Terminal Value (30x Exit):</b> Rs. {pv_tv_30x:,.0f} Cr &nbsp;|&nbsp; "
+                f"<b>PV of Terminal Value ({base_exit_mult:.1f}x Exit):</b> Rs. {pv_tv_30x:,.0f} Cr &nbsp;|&nbsp; "
                 f"<b>Enterprise Value (EV):</b> Rs. {ev_val:,.0f} Cr<br/>"
                 f"{bridge_label} &nbsp;|&nbsp; "
                 f"<b>Implied Equity Value:</b> Rs. {eq_val_30x:,.0f} Cr &nbsp;|&nbsp; "
                 f"<b>Diluted Shares:</b> {shares_count:,.2f} Cr<br/>"
-                f"<b>Institutional Base Fair Value (30.0x Exit):</b> <font color='#0284c7'><b>Rs. {base_target:,.0f}</b></font> &nbsp;|&nbsp; "
-                f"<b>Bull Longevity Target (38x–40x Exit):</b> <font color='#15803d'><b>Rs. {bull_target_low:,.0f} – Rs. {bull_target_high:,.0f}</b></font><br/>"
+                f"<b>Institutional Base Fair Value ({base_exit_mult:.1f}x Exit):</b> <font color='#0284c7'><b>Rs. {base_target:,.0f}</b></font> &nbsp;|&nbsp; "
+                f"<b>Bull Longevity Target ({bull_low_mult:.0f}x–{bull_high_mult:.0f}x Exit):</b> <font color='#15803d'><b>Rs. {bull_target_low:,.0f} – Rs. {bull_target_high:,.0f}</b></font><br/>"
                 f"{recon_text}",
                 body_style
             ),
@@ -5854,7 +5935,7 @@ def generate_stock_research_dossier_pdf(
         except Exception:
             fwd_cagr_nom = 0.0
 
-    buf_dcf_heatmap = _generate_dcf_sensitivity_heatmap(pv_5y_val, term_op_val, net_cash_val, shares_count, wacc, cmp_val)
+    buf_dcf_heatmap = _generate_dcf_sensitivity_heatmap(pv_5y_val, term_op_val, net_cash_val, shares_count, wacc, cmp_val, base_mult=base_exit_mult)
     story.append(Image(buf_dcf_heatmap, width=520, height=55))
     story.append(Spacer(1, 1.0))
 
@@ -5959,9 +6040,14 @@ def generate_stock_research_dossier_pdf(
         inv_buy_zone = f"Rs. {dcf_targets[25.0]:,.0f} – Rs. {dcf_targets[28.0]:,.0f} (Anchored at 25x–28x DCF Exit Floor; {abs(prem_to_dcf):.1f}% margin of safety to Rs. {base_target:,.0f} Base Fair Value)"
         inv_rationale = f"At CMP (Rs. {cmp_val:,.0f}), trading above DCF Fair Value (Rs. {base_target:,.0f}). Accumulating on pullbacks below Rs. {dcf_targets[28.0]:,.0f} restores attractive 5Y risk-adjusted compounding."
     elif prem_to_dcf < -15.0:
-        inv_title = "UNDERVALUED / STRONG BUY (ACCUMULATE CORE)"
-        inv_action_badge = f"<font color='#15803d'><b>{inv_title}</b></font>"
-        inv_buy_zone = f"Current CMP (Rs. {cmp_val:,.0f}) up to Rs. {base_target*0.95:,.0f} (Offers {abs(prem_to_dcf):.1f}% margin of safety to Rs. {base_target:,.0f} Base Fair Value)"
+        if cmp_val < sma200:
+            inv_title = "UNDERVALUED (LONG-TERM VALUE — WAIT FOR 200 SMA RECLAIM)"
+            inv_action_badge = f"<font color='#0284c7'><b>{inv_title}</b></font>"
+            inv_buy_zone = f"Staggered Value Zone: Rs. {cmp_val:,.0f} – Rs. {sma200:,.0f} (Discount {abs(prem_to_dcf):.1f}% to Rs. {base_target:,.0f} DCF; confirm Stage 2 reclaim above 200 SMA)"
+        else:
+            inv_title = "UNDERVALUED / STRONG BUY (ACCUMULATE CORE)"
+            inv_action_badge = f"<font color='#15803d'><b>{inv_title}</b></font>"
+            inv_buy_zone = f"Current CMP (Rs. {cmp_val:,.0f}) up to Rs. {base_target*0.95:,.0f} (Offers {abs(prem_to_dcf):.1f}% margin of safety to Rs. {base_target:,.0f} Base Fair Value)"
         inv_rationale = f"Substantial upside potential clearing the {wacc:.1f}% hurdle as market prices converge toward institutional intrinsic valuation."
     else:
         inv_title = "ACCUMULATE ON INSTITUTIONAL DIPS"
