@@ -622,6 +622,11 @@ def fetch_screener_data(symbol: str) -> dict:
                 a_tag = row.find("a")
                 if a_tag and len(cells) > 2:
                     company_name = a_tag.text.strip()
+                    peer_symbol = ""
+                    href = a_tag.get("href", "") or ""
+                    m_sym = re.search(r"/company/([^/]+)/", href)
+                    if m_sym:
+                        peer_symbol = m_sym.group(1).strip().upper()
                     company_name = re.sub(r'^\d+\.\s*', '', company_name) # remove number
                     # Clean spacing inside abbreviation names (e.g. "A B B" -> "ABB", "B H E L" -> "BHEL")
                     if re.match(r'^([a-zA-Z]\s)+[a-zA-Z]$', company_name):
@@ -692,6 +697,7 @@ def fetch_screener_data(symbol: str) -> dict:
                             
                     result["peers"].append({
                         "Name": company_name,
+                        "Symbol": peer_symbol,
                         "P/E": pe_val,
                         "Mar Cap": mcap_val,
                         "ROCE %": roce_val,

@@ -177,6 +177,106 @@ def _compute_swing_setup(
     }
 
 
+def _enrich_peer_rows(peer_rows: List[Dict[str, Any]]) -> None:
+    """Enrich non-target peers with cached_profiles metadata and batch yfinance CMP."""
+    if not peer_rows:
+        return
+
+    def _norm_name(txt: str) -> str:
+        return re.sub(r'[^A-Z0-9]', '', str(txt or "").upper().replace("LIMITED", "").replace("LTD", ""))
+
+    needs_enrich = [
+        pr for pr in peer_rows
+        if not pr.get("is_target") and (_safe_float(pr.get("cmp"), 0.0) <= 0.0 or not pr.get("symbol"))
+    ]
+    if not needs_enrich:
+        return
+
+    # 1. Zero-network lookup from cached_profiles SQLite table
+    by_sym, by_name = {}, {}
+    try:
+        conn_p = sqlite3.connect("backend/data/watchlist_database.db")
+        cur_p = conn_p.cursor()
+        cur_p.execute("SELECT symbol, profile_json FROM cached_profiles LIMIT 1000")
+        for p_sym, p_json in cur_p.fetchall():
+            if not p_json:
+                continue
+            try:
+                po = json.loads(p_json)
+            except Exception:
+                continue
+            base_s = str(p_sym or "").upper().replace(".NS", "").replace(".BO", "").strip()
+            if base_s:
+                by_sym[base_s] = po
+            c_n = _norm_name(po.get("company_name") or "")
+            if c_n:
+                by_name[c_n] = (base_s, po)
+        conn_p.close()
+    except Exception:
+        pass
+
+    for pr in peer_rows:
+        if pr.get("is_target"):
+            continue
+        sym = str(pr.get("symbol") or "").upper().replace(".NS", "").replace(".BO", "").strip()
+        po = by_sym.get(sym) if sym else None
+        if not po:
+            n_lbl = _norm_name(pr.get("label", ""))
+            if n_lbl in by_name:
+                sym, po = by_name[n_lbl]
+            else:
+                for k_name, (k_sym, k_po) in by_name.items():
+                    if len(n_lbl) >= 6 and (k_name.startswith(n_lbl[:6]) or n_lbl.startswith(k_name[:6])):
+                        sym, po = k_sym, k_po
+                        break
+        if sym and not pr.get("symbol"):
+            pr["symbol"] = sym
+        if po:
+            pf = po.get("fundamentals", {}) or {}
+            if _safe_float(pr.get("cmp"), 0.0) <= 0.0:
+                c_cmp = _safe_float(pf.get("current_price") or pf.get("cmp"), 0.0)
+                if c_cmp > 0.0:
+                    pr["cmp"] = c_cmp
+            c_de = pf.get("debt_to_equity")
+            if c_de is not None and _safe_float(c_de, -1.0) >= 0.0:
+                pr["de"] = _safe_float(c_de, pr.get("de", 0.05))
+
+    # 2. Single batch yfinance download for any peer still missing CMP
+    yf_map = {}
+    for pr in peer_rows:
+        if pr.get("is_target") or _safe_float(pr.get("cmp"), 0.0) > 0.0:
+            continue
+        sym = str(pr.get("symbol") or "").upper().replace(".NS", "").replace(".BO", "").strip()
+        if not sym:
+            continue
+        yf_ticker = f"{sym}.BO" if sym.isdigit() else f"{sym}.NS"
+        yf_map[yf_ticker] = pr
+
+    if yf_map:
+        try:
+            import yfinance as yf
+            tickers_list = list(yf_map.keys())
+            df_px = yf.download(tickers_list, period="5d", progress=False, threads=True)
+            if df_px is not None and not df_px.empty:
+                close_df = df_px["Close"] if "Close" in df_px else df_px
+                if len(tickers_list) == 1:
+                    s_px = close_df.dropna()
+                    if not s_px.empty:
+                        val = float(s_px.iloc[-1].iloc[0] if hasattr(s_px.iloc[-1], "iloc") else s_px.iloc[-1])
+                        if val > 0.0:
+                            yf_map[tickers_list[0]]["cmp"] = val
+                else:
+                    for yf_t, pr in yf_map.items():
+                        if yf_t in close_df.columns:
+                            s_px = close_df[yf_t].dropna()
+                            if not s_px.empty:
+                                val = float(s_px.iloc[-1])
+                                if val > 0.0:
+                                    pr["cmp"] = val
+        except Exception:
+            pass
+
+
 def _evaluate_trend_and_screeners(
     cmp_val: float,
     sma20: float,
@@ -3765,6 +3865,7 @@ def _extract_dossier_intelligence(clean_sym: str) -> dict:
             is_target = (norm_sym in norm_lbl or norm_lbl in norm_sym or (len(norm_comp) >= 4 and norm_lbl.startswith(norm_comp[:4])))
             peer_rows.append({
                 "label": f"{comp_name} (Target)" if is_target else lbl,
+                "symbol": str(pr.get("Symbol") or "").strip().upper(),
                 "cmp": cmp_val if is_target else p_cmp,
                 "pe": pe_val if is_target else p_pe,
                 "mcap": mcap_val if is_target else p_mcap,
@@ -3838,6 +3939,7 @@ def _extract_dossier_intelligence(clean_sym: str) -> dict:
                 continue
             peer_rows.append({
                 "label": p_name,
+                "symbol": str(pr_p.get("Symbol") or "").strip().upper(),
                 "cmp": _safe_float(pr_p.get("CMP Rs.") or pr_p.get("CMP"), 0.0),
                 "pe": p_pe_v,
                 "mcap": p_mcap_v,
@@ -3880,6 +3982,7 @@ def _extract_dossier_intelligence(clean_sym: str) -> dict:
         dedup_peers.append(pr)
 
     peer_rows = dedup_peers[:5]
+    _enrich_peer_rows(peer_rows)
 
     # Extract Shareholding dynamically (never fall back to bogus 70.0% for 0%-promoter or uncached stocks)
     sh_quarters = sh.get("quarters", [])[-4:] if sh.get("quarters") else ["Sep 25", "Dec 25", "Mar 26", "Jun 26"]
