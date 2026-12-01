@@ -7125,7 +7125,7 @@ def _generate_battle_1y_rs_chart(sym1: str, sym2: str, close_df=None) -> io.Byte
     t2 = f"{sym2}.NS" if not sym2.endswith((".NS", ".BO")) else sym2
     if close_df is None:
         close_df = _fetch_battle_1y_df(sym1, sym2)
-    fig, (ax, ax_r) = plt.subplots(2, 1, figsize=(3.7, 2.08), dpi=150, sharex=True, gridspec_kw={"height_ratios": [2.25, 1.0], "hspace": 0.14})
+    fig, (ax, ax_r) = plt.subplots(2, 1, figsize=(3.7, 2.08), dpi=150, sharex=True, gridspec_kw={"height_ratios": [2.2, 1.0], "hspace": 0.24})
     fig.patch.set_facecolor("#ffffff")
     ax.set_facecolor("#f8fafc")
     ax_r.set_facecolor("#f8fafc")
@@ -7151,10 +7151,10 @@ def _generate_battle_1y_rs_chart(sym1: str, sym2: str, close_df=None) -> io.Byte
                 if len(pair) >= 5 and float(pair[t1].iloc[0]) > 0 and float(pair[t2].iloc[0]) > 0:
                     ratio = (pair[t1] / pair[t2])
                     ratio_norm = (ratio / float(ratio.iloc[0])) * 100.0
-                    ax_r.plot(ratio_norm.index, ratio_norm.values, color="#7c3aed", linewidth=1.2)
-                    ax_r.fill_between(ratio_norm.index, ratio_norm.values, 100.0, where=(ratio_norm.values >= 100.0), interpolate=True, color="#0284c7", alpha=0.14)
-                    ax_r.fill_between(ratio_norm.index, ratio_norm.values, 100.0, where=(ratio_norm.values < 100.0), interpolate=True, color="#16a34a", alpha=0.14)
-                    ax_r.text(0.02, 0.78, f"{sym1}/{sym2} Ratio: {ratio_norm.iloc[-1]:.1f} ({ratio_norm.iloc[-1]-100:+.1f}%)", transform=ax_r.transAxes, fontsize=4.9, fontweight="bold", color="#5b21b6")
+                    ax_r.plot(ratio_norm.index, ratio_norm.values, color="#1e293b", linewidth=1.15)
+                    ax_r.fill_between(ratio_norm.index, ratio_norm.values, 100.0, where=(ratio_norm.values >= 100.0), interpolate=True, color="#0ea5e9", alpha=0.35)
+                    ax_r.fill_between(ratio_norm.index, ratio_norm.values, 100.0, where=(ratio_norm.values < 100.0), interpolate=True, color="#22c55e", alpha=0.35)
+                    ax_r.set_title(f"{sym1}/{sym2}: {ratio_norm.iloc[-1]:.1f} ({ratio_norm.iloc[-1]-100:+.1f}%)  |  Blue: {sym1}  •  Green: {sym2}", loc="left", fontsize=4.8, fontweight="bold", color="#1e293b", pad=1.5)
     except Exception:
         pass
     if not plotted:
