@@ -7988,6 +7988,37 @@ def generate_stock_battle_card_pdf(
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
     ]))
     story.append(t_trig)
+    story.append(Spacer(1, 5))
+
+    # Page 2 Bottom: 4-Quarter Revenue & PAT Trajectory
+    qh1 = (i1.get("q_headers") or [])[-4:]
+    qh2 = (i2.get("q_headers") or [])[-4:]
+    q_hdr_4 = qh1 if len(qh1) == 4 else (qh2 if len(qh2) == 4 else ["Q-3", "Q-2", "Q-1", "Latest"])
+
+    def _q_row(label: str, vals: list) -> list:
+        arr = [float(v) for v in (vals or [])[-4:]]
+        while len(arr) < 4:
+            arr.insert(0, 0.0)
+        chg = ((arr[-1] / arr[0]) - 1.0) * 100.0 if arr[0] > 0 else 0.0
+        return [Paragraph(label, td_lbl)] + [Paragraph(f"Rs. {v:,.0f}", td_num) for v in arr] + [Paragraph(f"{chg:+.1f}%", td_num)]
+
+    q4_rows = [
+        [Paragraph("4-QUARTER TRAJECTORY (RS. CR)", th_st)] + [Paragraph(str(h), th_st) for h in q_hdr_4] + [Paragraph("4Q DELTA", th_st)],
+        _q_row(f"{s1} Sales", i1.get("q_sales", [])),
+        _q_row(f"{s2} Sales", i2.get("q_sales", [])),
+        _q_row(f"{s1} PAT", i1.get("q_pat", [])),
+        _q_row(f"{s2} PAT", i2.get("q_pat", [])),
+    ]
+    t_q4 = Table(q4_rows, colWidths=[149, 78, 78, 78, 78, 78])
+    t_q4.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#0f172a")),
+        ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#cbd5e1")),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.HexColor("#ffffff"), colors.HexColor("#f8fafc")]),
+        ("TOPPADDING", (0, 0), (-1, -1), 2.3),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 2.3),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+    ]))
+    story.append(t_q4)
 
     # ══════════════════════════════════════════════════════════════════════════
     # PAGE 3: DEEP-DIVE QUANT VISUALS (RETURNS, OPM, VALUATION & SMART MONEY)
@@ -8097,7 +8128,31 @@ def generate_stock_battle_card_pdf(
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
     ]))
     story.append(t_qual)
-    story.append(Spacer(1, 6))
+    story.append(Spacer(1, 5))
+
+    # Page 3 Bottom: Pair-Trade Allocation & Flip-Trigger Matrix
+    lt_lose = s2 if lt_win == s1 else s1
+    lt_lose_c = c2 if lt_win == s1 else c1
+    score_gap = abs(c1["score"] - c2["score"])
+    w_hi, w_lo = (70, 30) if score_gap >= 6.0 else ((60, 40) if score_gap >= 2.0 else (55, 45))
+    vol_win = s1 if (abs(c1["max_dd"]) + c1["beta"] * 10.0) <= (abs(c2["max_dd"]) + c2["beta"] * 10.0) else s2
+    alloc_rows = [
+        [Paragraph("PAIR-TRADE ALLOCATION &amp; FLIP TRIGGERS", th_st), Paragraph("RECOMMENDATION / THRESHOLD", th_st)],
+        [Paragraph("Suggested Core Capital Split", td_lbl), Paragraph(f"<b>{w_hi}% {lt_win}</b> / <b>{w_lo}% {lt_lose}</b> (Composite gap: {score_gap:.1f} pts; Val edge: {val_win})", td_num)],
+        [Paragraph("Volatility / Drawdown Sizing", td_lbl), Paragraph(f"<b>{vol_win}</b> tolerates larger core tranche (Beta {c1['beta']:.2f}x vs {c2['beta']:.2f}x | MaxDD {c1['max_dd']:.1f}% vs {c2['max_dd']:.1f}%)", td_num)],
+        [Paragraph(f"What Flips Verdict to {lt_lose}", td_lbl), Paragraph(f"Close {score_gap:.1f}-pt score gap via RSI &gt; 55 (now {lt_lose_c['rsi']:.1f}), ROCE &gt; {max(c1['roce'], c2['roce']):.1f}%, or DCF upside &gt; {dcf_hi:+.1f}%", td_num)],
+    ]
+    t_alloc = Table(alloc_rows, colWidths=[165, 374])
+    t_alloc.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1e293b")),
+        ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#cbd5e1")),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.HexColor("#ffffff"), colors.HexColor("#f8fafc")]),
+        ("TOPPADDING", (0, 0), (-1, -1), 2.5),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 2.5),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+    ]))
+    story.append(t_alloc)
+    story.append(Spacer(1, 5))
     story.append(Paragraph(
         "<i>REGULATORY NOTICE: Synthesized via quantitative models and audited filings for institutional research &amp; personal portfolio analysis only; not SEBI-registered investment advice.</i>",
         ParagraphStyle("BCFoot2", parent=sub_st, fontSize=6.2, textColor=colors.HexColor("#64748b"), alignment=1),
