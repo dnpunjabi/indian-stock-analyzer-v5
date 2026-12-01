@@ -7088,6 +7088,87 @@ def _generate_battle_radar_chart(
     return buf
 
 
+def _generate_battle_1y_rs_chart(sym1: str, sym2: str) -> io.BytesIO:
+    """Renders 1-Year normalized relative performance (S1 vs S2 vs Nifty 50, Base = 100)."""
+    import yfinance as yf
+    t1 = f"{sym1}.NS" if not sym1.endswith((".NS", ".BO")) else sym1
+    t2 = f"{sym2}.NS" if not sym2.endswith((".NS", ".BO")) else sym2
+    fig, ax = plt.subplots(figsize=(3.7, 2.05), dpi=150)
+    fig.patch.set_facecolor("#ffffff")
+    ax.set_facecolor("#f8fafc")
+    plotted = False
+    try:
+        df_px = yf.download([t1, t2, "^NSEI"], period="1y", progress=False, threads=True)
+        if df_px is not None and not df_px.empty:
+            close_df = df_px["Close"] if "Close" in df_px else df_px
+            for tk, lbl, col, ls, lw in [
+                (t1, sym1, "#0284c7", "-", 1.6),
+                (t2, sym2, "#16a34a", "-", 1.6),
+                ("^NSEI", "Nifty 50", "#64748b", "--", 1.1),
+            ]:
+                if tk in close_df.columns:
+                    s = close_df[tk].dropna()
+                    if len(s) >= 5 and float(s.iloc[0]) > 0:
+                        norm = (s / float(s.iloc[0])) * 100.0
+                        ax.plot(norm.index, norm.values, color=col, linestyle=ls, linewidth=lw, label=f"{lbl} ({norm.iloc[-1]-100:+.1f}%)")
+                        plotted = True
+    except Exception:
+        pass
+    if not plotted:
+        ax.plot([0, 1], [100, 100], color="#94a3b8", linestyle="--", label="Benchmark (100)")
+    ax.axhline(100.0, color="#cbd5e1", linewidth=0.7, linestyle=":")
+    ax.set_title("1Y Relative Performance (Base = 100)", fontsize=7.0, fontweight="bold", color="#0f172a", loc="left", pad=4)
+    ax.tick_params(axis="both", labelsize=5.5, labelcolor="#475569", length=2)
+    ax.xaxis.set_major_locator(plt.MaxNLocator(5))
+    ax.grid(axis="y", linestyle=":", linewidth=0.5, color="#e2e8f0")
+    ax.legend(loc="upper left", fontsize=5.5, frameon=True, facecolor="#ffffff", edgecolor="#cbd5e1", borderpad=0.25)
+    for sp in ("top", "right", "left", "bottom"):
+        ax.spines[sp].set_color("#cbd5e1")
+        ax.spines[sp].set_linewidth(0.6)
+    plt.tight_layout()
+    buf = io.BytesIO()
+    fig.savefig(buf, format="png", dpi=150, bbox_inches="tight", pad_inches=0.04)
+    buf.seek(0)
+    plt.close(fig)
+    return buf
+
+
+def _generate_battle_growth_chart(sym1: str, c1: dict, sym2: str, c2: dict) -> io.BytesIO:
+    """Renders grouped bar chart comparing 4Y Sales/PAT CAGR and Latest Qtr YoY %."""
+    labels = ["4Y Sales\nCAGR", "4Y PAT\nCAGR", "Qtr Sales\nYoY", "Qtr PAT\nYoY"]
+    v1 = [c1["cagr_sales"], c1["cagr_pat"], c1["q_yoy_s"], c1["q_yoy_p"]]
+    v2 = [c2["cagr_sales"], c2["cagr_pat"], c2["q_yoy_s"], c2["q_yoy_p"]]
+    x = np.arange(len(labels))
+    w = 0.34
+    fig, ax = plt.subplots(figsize=(3.7, 2.05), dpi=150)
+    fig.patch.set_facecolor("#ffffff")
+    ax.set_facecolor("#f8fafc")
+    ax.bar(x - w / 2, v1, width=w, color="#0284c7", label=sym1)
+    ax.bar(x + w / 2, v2, width=w, color="#16a34a", label=sym2)
+    ax.axhline(0, color="#64748b", linewidth=0.7)
+    mx = max([abs(v) for v in (v1 + v2)] + [10.0])
+    mn = min([0.0] + v1 + v2)
+    ax.set_ylim(mn * 1.25 - 4.0, mx * 1.28 + 4.0)
+    for xi, a, b in zip(x, v1, v2):
+        ax.text(xi - w / 2, a + (mx * 0.04 if a >= 0 else -mx * 0.06), f"{a:+.0f}%", ha="center", va=("bottom" if a >= 0 else "top"), fontsize=5.3, fontweight="bold", color="#0369a1")
+        ax.text(xi + w / 2, b + (mx * 0.04 if b >= 0 else -mx * 0.06), f"{b:+.0f}%", ha="center", va=("bottom" if b >= 0 else "top"), fontsize=5.3, fontweight="bold", color="#15803d")
+    ax.set_xticks(x)
+    ax.set_xticklabels(labels, fontsize=5.6, fontweight="bold", color="#334155")
+    ax.set_title("Growth & Earnings Velocity (%)", fontsize=7.0, fontweight="bold", color="#0f172a", loc="left", pad=4)
+    ax.tick_params(axis="y", labelsize=5.4, labelcolor="#475569", length=2)
+    ax.grid(axis="y", linestyle=":", linewidth=0.5, color="#e2e8f0")
+    ax.legend(loc="upper right", fontsize=5.6, ncol=2, frameon=False)
+    for sp in ("top", "right", "left", "bottom"):
+        ax.spines[sp].set_color("#cbd5e1")
+        ax.spines[sp].set_linewidth(0.6)
+    plt.tight_layout()
+    buf = io.BytesIO()
+    fig.savefig(buf, format="png", dpi=150, bbox_inches="tight", pad_inches=0.04)
+    buf.seek(0)
+    plt.close(fig)
+    return buf
+
+
 def generate_stock_battle_card_pdf(
     symbol1: str,
     symbol2: str,
@@ -7182,6 +7263,21 @@ def generate_stock_battle_card_pdf(
             alpha_1y=float(info.get("alpha_1y") or 0.0),
             rsi_val=float(info.get("rsi_val") or 50.0),
         )
+        qual_names = []
+        if "CONFIRMED" in str(gate_v.get("min_stat", "")):
+            qual_names.append("Minervini")
+        if "CONFIRMED" in str(gate_v.get("weinstein_stat", "")):
+            qual_names.append("Weinstein")
+        if "QUALIFIED" in str(gate_v.get("moat_stat", "")):
+            qual_names.append("Moat")
+        if "OUTPERFORMER" in str(gate_v.get("rsc_stat", "")):
+            qual_names.append("RSC")
+        if "BULLISH" in str(gate_v.get("kell_stat", "")):
+            qual_names.append("Kell 10/20")
+        if "ACTIVE" in str(gate_v.get("brk_stat", "")):
+            qual_names.append("Breakout")
+        if "TIGHTENING" in str(gate_v.get("vcp_stat", "")):
+            qual_names.append("VCP")
         return {
             "sym": sym,
             "name": _sanitize_pdf_text(str(info.get("comp_name") or sym)),
@@ -7238,6 +7334,8 @@ def generate_stock_battle_card_pdf(
             "fwd_5y": fwd_5y_v,
             "f_act": int(gate_v.get("foundational_count", 0)),
             "m_act": int(gate_v.get("momentum_count", 0)),
+            "gate": gate_v,
+            "qual_names": qual_names,
         }
 
     c1 = _unpack_card(i1, s1)
@@ -7248,7 +7346,7 @@ def generate_stock_battle_card_pdf(
     hdr_t = Table(
         [[
             Paragraph(
-                f"<b>{s1} vs. {s2} — 1-PAGE INSTITUTIONAL BATTLE CARD</b><br/>"
+                f"<b>{s1} vs. {s2} — 2-PAGE INSTITUTIONAL BATTLE DOSSIER</b><br/>"
                 f"<font color='#0284c7' size='7.8'><b>{c1['name']}</b> ({c1['sector']}) &nbsp;vs.&nbsp; <b>{c2['name']}</b> ({c2['sector']})</font>",
                 title_st,
             ),
@@ -7414,12 +7512,14 @@ def generate_stock_battle_card_pdf(
 
     # 5. Tactical Swing Comparison (2-8 Weeks)
     sw1, sw2 = c1["sw"], c2["sw"]
+    q1_str = f"<br/><font size='5.8' color='#15803d'>{' • '.join(c1['qual_names'][:5])}</font>" if c1["qual_names"] else ""
+    q2_str = f"<br/><font size='5.8' color='#15803d'>{' • '.join(c2['qual_names'][:5])}</font>" if c2["qual_names"] else ""
     sw_rows = [
         [Paragraph("TACTICAL SWING (2–8W)", th_st), Paragraph(f"{s1} ({sw1['mode']})", th_st), Paragraph(f"{s2} ({sw2['mode']})", th_st), Paragraph("EDGE", th_st)],
         [Paragraph("Entry / Trigger Zone | Stop Loss", td_lbl), Paragraph(f"Rs. {sw1['entry_low']:,.0f}–{sw1['entry_high']:,.0f} | SL Rs. {sw1['stop_loss']:,.0f}", td_num), Paragraph(f"Rs. {sw2['entry_low']:,.0f}–{sw2['entry_high']:,.0f} | SL Rs. {sw2['stop_loss']:,.0f}", td_num), Paragraph("—", td_num)],
         [Paragraph("Targets (T1 / T2) &amp; R:R", td_lbl), Paragraph(f"Rs. {sw1['t1']:,.0f} / {sw1['t2']:,.0f} (<b>1:{sw1['rr_avg']:.1f}</b>)", td_num), Paragraph(f"Rs. {sw2['t1']:,.0f} / {sw2['t2']:,.0f} (<b>1:{sw2['rr_avg']:.1f}</b>)", td_num), _w_txt(sw1["rr_avg"], sw2["rr_avg"], True)],
         [Paragraph("RSI (14) | vs 200 SMA", td_lbl), Paragraph(f"{c1['rsi']:.1f} | {((c1['cmp']-c1['sma200'])/c1['sma200']*100 if c1['sma200']>0 else 0):+.1f}%", td_num), Paragraph(f"{c2['rsi']:.1f} | {((c2['cmp']-c2['sma200'])/c2['sma200']*100 if c2['sma200']>0 else 0):+.1f}%", td_num), _w_txt(c1["rsi"], c2["rsi"], True)],
-        [Paragraph("11-Screener Quant Pass", td_lbl), Paragraph(f"Found: {c1['f_act']}/4 | Mom: {c1['m_act']}/3", td_num), Paragraph(f"Found: {c2['f_act']}/4 | Mom: {c2['m_act']}/3", td_num), _w_txt(c1["f_act"] + c1["m_act"], c2["f_act"] + c2["m_act"], True)],
+        [Paragraph("11-Screener Quant Pass", td_lbl), Paragraph(f"Found: {c1['f_act']}/4 | Mom: {c1['m_act']}/3{q1_str}", td_num), Paragraph(f"Found: {c2['f_act']}/4 | Mom: {c2['m_act']}/3{q2_str}", td_num), _w_txt(c1["f_act"] + c1["m_act"], c2["f_act"] + c2["m_act"], True)],
     ]
     t_sw = Table(sw_rows, colWidths=[159, 145, 145, 90])
     t_sw.setStyle(TableStyle([
@@ -7451,8 +7551,137 @@ def generate_stock_battle_card_pdf(
     story.append(verdict_t)
     story.append(Spacer(1, 4))
     story.append(Paragraph(
-        "<i>REGULATORY NOTICE: Synthesized via quantitative models and audited filings for institutional research &amp; personal portfolio analysis only; not SEBI-registered investment advice.</i>",
+        "<i>Page 1 of 2 • See Page 2 for 1Y Relative Price Chart, Growth Velocity &amp; Full 11-Screener Matrix.</i>",
         ParagraphStyle("BCFoot", parent=sub_st, fontSize=6.2, textColor=colors.HexColor("#64748b"), alignment=1),
+    ))
+
+    # ══════════════════════════════════════════════════════════════════════════
+    # PAGE 2: COMPARISON CHARTS & FULL 11-SCREENER HEAD-TO-HEAD MATRIX
+    # ══════════════════════════════════════════════════════════════════════════
+    story.append(PageBreak())
+
+    p2_hdr = Table([[
+        Paragraph(f"<b>{s1} vs. {s2} — QUANT CHARTS &amp; 11-SCREENER MATRIX</b><br/><font color='#0284c7' size='7.5'>Relative Price Action, Growth Velocity &amp; Screener Qualification Audit</font>", title_st),
+        Paragraph(f"<b>PAGE 2 OF 2</b><br/>{now_display}", ParagraphStyle("BCR2", parent=sub_st, alignment=2)),
+    ]], colWidths=[390, 149])
+    p2_hdr.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#f8fafc")),
+        ("BOX", (0, 0), (-1, -1), 0.75, colors.HexColor("#cbd5e1")),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("TOPPADDING", (0, 0), (-1, -1), 5),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+        ("LEFTPADDING", (0, 0), (-1, -1), 8),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 8),
+    ]))
+    story.append(p2_hdr)
+    story.append(Spacer(1, 6))
+
+    buf_rs_bc = _generate_battle_1y_rs_chart(s1, s2)
+    buf_gr_bc = _generate_battle_growth_chart(s1, c1, s2, c2)
+    charts_strip = Table(
+        [[Image(buf_rs_bc, width=262, height=145), Image(buf_gr_bc, width=262, height=145)]],
+        colWidths=[269, 270],
+    )
+    charts_strip.setStyle(TableStyle([
+        ("BOX", (0, 0), (0, 0), 0.5, colors.HexColor("#cbd5e1")),
+        ("BOX", (1, 0), (1, 0), 0.5, colors.HexColor("#cbd5e1")),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+        ("TOPPADDING", (0, 0), (-1, -1), 4),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+    ]))
+    story.append(charts_strip)
+    story.append(Spacer(1, 6))
+
+    # Full 11-Screener Head-to-Head Matrix
+    g1, g2 = c1["gate"], c2["gate"]
+    def _sc_status_tuple(g: dict, c_d: dict) -> list:
+        pp_stat = ("ACTIVE", "#15803d") if (g.get("above_20") and g.get("above_50")) else ("PENDING", "#b45309")
+        vol_stat = ("ACCUMULATION", "#15803d") if c_d["alpha_1y"] > 0 and g.get("above_50") else ("OBSERVED", "#0284c7")
+        return [
+            ("Mark Minervini Trend Template", "Daily / Wkly", g["min_stat"], g["min_col"]),
+            ("Stan Weinstein Stage 2", "Weekly", g["weinstein_stat"], g["weinstein_col"]),
+            ("Mark Minervini VCP", "Daily", g["vcp_stat"], g["vcp_col"]),
+            ("Pocket Pivot (Gil Morales)", "Daily", pp_stat[0], pp_stat[1]),
+            ("Oliver Kell 10/20 EMA", "Daily", g["kell_stat"], g["kell_col"]),
+            ("High ROCE Buffett Moat", "Annual", g["moat_stat"], g["moat_col"]),
+            ("High Relative Strength (RSC)", "Daily", g["rsc_stat"], g["rsc_col"]),
+            ("Volume Shockers / Dry-Up", "Daily", vol_stat[0], vol_stat[1]),
+            ("Cup with Handle", "Weekly", g["cup_stat"], g["cup_col"]),
+            ("Darvas Box Breakout", "Daily", g["darvas_stat"], g["darvas_col"]),
+            ("Multi-Year High Breakout", "Weekly", g["brk_stat"], g["brk_col"]),
+        ]
+
+    s1_list = _sc_status_tuple(g1, c1)
+    s2_list = _sc_status_tuple(g2, c2)
+    pass_kw = ("CONFIRMED", "ACTIVE", "QUALIFIED", "OUTPERFORMER", "BULLISH", "TIGHTENING", "ACCUMULATION", "INSIDE")
+
+    def _sc_rank(st_str: str) -> int:
+        if any(k in st_str for k in ("CONFIRMED", "ACTIVE", "QUALIFIED", "OUTPERFORMER", "BULLISH", "ACCUMULATION")):
+            return 3
+        if any(k in st_str for k in ("TIGHTENING", "INSIDE", "PARTIAL", "MODERATE", "BASING", "IN-LINE")):
+            return 2
+        if any(k in st_str for k in ("PENDING", "WATCHLIST", "CONSOLIDATING", "FORMING", "OBSERVED")):
+            return 1
+        return 0
+
+    scr_rows = [[
+        Paragraph("ALGORITHMIC SCREENER (11-SCREEN MATRIX)", th_st),
+        Paragraph("TF", th_st),
+        Paragraph(s1, th_st),
+        Paragraph(s2, th_st),
+        Paragraph("EDGE", th_st),
+    ]]
+    p_cnt1 = p_cnt2 = 0
+    for (nm, tf, st1, col1), (_, _, st2, col2) in zip(s1_list, s2_list):
+        r1, r2 = _sc_rank(st1), _sc_rank(st2)
+        if r1 >= 3:
+            p_cnt1 += 1
+        if r2 >= 3:
+            p_cnt2 += 1
+        ed = s1 if r1 > r2 else (s2 if r2 > r1 else "Tie")
+        ec = "#0284c7" if ed == s1 else ("#16a34a" if ed == s2 else "#64748b")
+        scr_rows.append([
+            Paragraph(nm, td_lbl),
+            Paragraph(tf, td_num),
+            Paragraph(f"<font color='{col1}'><b>{st1}</b></font>", td_num),
+            Paragraph(f"<font color='{col2}'><b>{st2}</b></font>", td_num),
+            Paragraph(f"<font color='{ec}'><b>{ed}</b></font>", td_num),
+        ])
+
+    t_scr = Table(scr_rows, colWidths=[165, 54, 128, 128, 64])
+    t_scr.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#0f172a")),
+        ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#cbd5e1")),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.HexColor("#ffffff"), colors.HexColor("#f8fafc")]),
+        ("TOPPADDING", (0, 0), (-1, -1), 3.0),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 3.0),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+    ]))
+    story.append(t_scr)
+    story.append(Spacer(1, 6))
+
+    # Bottom Execution & Allocation Takeaway Strip
+    scr_win = s1 if p_cnt1 > p_cnt2 else (s2 if p_cnt2 > p_cnt1 else lt_win)
+    takeaway_t = Table([[Paragraph(
+        f"<b>EXECUTION &amp; ALLOCATION TAKEAWAY (11-SCREENER AUDIT):</b><br/>"
+        f"• <b>Quant Screener Score:</b> <b>{s1}</b> passes <b>{p_cnt1}/11</b> active institutional triggers vs <b>{s2}</b> passing <b>{p_cnt2}/11</b> (Screener Leader: <font color='#0284c7'><b>{scr_win}</b></font>).<br/>"
+        f"• <b>Pair-Trade / Allocation Tilt:</b> Favor <font color='#15803d'><b>{lt_win}</b></font> for core 3–5Y compounding ({c1['score']:.1f} vs {c2['score']:.1f}) and <font color='#0284c7'><b>{sw_win}</b></font> for 2–8W tactical swing setups (<b>1:{max(sw1['rr_avg'], sw2['rr_avg']):.1f}</b> R:R).",
+        body_st,
+    )]], colWidths=[539])
+    takeaway_t.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#f0fdf4")),
+        ("BOX", (0, 0), (-1, -1), 0.6, colors.HexColor("#86efac")),
+        ("TOPPADDING", (0, 0), (-1, -1), 5),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+        ("LEFTPADDING", (0, 0), (-1, -1), 8),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 8),
+    ]))
+    story.append(takeaway_t)
+    story.append(Spacer(1, 5))
+    story.append(Paragraph(
+        "<i>REGULATORY NOTICE: Synthesized via quantitative models and audited filings for institutional research &amp; personal portfolio analysis only; not SEBI-registered investment advice.</i>",
+        ParagraphStyle("BCFoot2", parent=sub_st, fontSize=6.2, textColor=colors.HexColor("#64748b"), alignment=1),
     ))
 
     doc.build(story)

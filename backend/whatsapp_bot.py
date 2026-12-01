@@ -8441,7 +8441,7 @@ def handle_battle_card_pdf(sym1: str, sym2: str, recipient: Optional[str] = None
     s1 = sym1.strip().upper().replace(".NS", "").replace(".BO", "")
     s2 = sym2.strip().upper().replace(".NS", "").replace(".BO", "")
     try:
-        send_whatsapp_text(f"⏳ Compiling 1-Page Visual Battle Card for *{s1} vs {s2}*...", recipient=recipient)
+        send_whatsapp_text(f"⏳ Compiling 2-Page Institutional Battle Dossier for *{s1} vs {s2}*...", recipient=recipient)
         from backend.pdf_generator import generate_stock_battle_card_pdf, cleanup_stale_reports, _is_nse_market_hours
         reports_dir = os.path.join("data", "reports", "stocks")
         os.makedirs(reports_dir, exist_ok=True)
@@ -8453,7 +8453,7 @@ def handle_battle_card_pdf(sym1: str, sym2: str, recipient: Optional[str] = None
 
         send_whatsapp_document(
             file_path=pdf_path,
-            caption=f"⚔️ *APEXQUANT • {s1} vs {s2} 1-PAGE BATTLE CARD*\nSide-by-Side Quant Radar, DCF Upside & Tactical Swing R:R.",
+            caption=f"⚔️ *APEXQUANT • {s1} vs {s2} 2-PAGE BATTLE DOSSIER*\nSide-by-Side Quant Radar, 1Y Relative Chart, 11-Screener Matrix, DCF Upside & Swing R:R.",
             filename=f"{s1}_vs_{s2}_Battle_Card.pdf",
             recipient=recipient,
         )
