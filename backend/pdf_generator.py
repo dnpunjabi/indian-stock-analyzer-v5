@@ -3669,37 +3669,53 @@ def _extract_dossier_intelligence(clean_sym: str) -> dict:
         raw_ocf_base = max(norm_ocf_from_margin * 0.85, ebitda_anchor * 0.65)
     else:
         raw_ocf_base = raw_last_ocf
-    capex_hist = [_safe_float(v, 0.0) for v in (cf_rows.get("Fixed assets purchased") or cf_rows.get("Purchase of fixed assets") or [])[-3:]]
-    maint_capex = abs(sum(capex_hist) / len(capex_hist)) if capex_hist else (raw_ocf_base * 0.12)
-    capex_ratio = (maint_capex / raw_ocf_base) if raw_ocf_base > 0 else 0.0
-    if capex_ratio > 0.45:
-        start_fcf = round(max(raw_ocf_base - min(maint_capex, raw_ocf_base * 0.85), raw_ocf_base * 0.15), 0)
-    else:
-        start_fcf = round(max(raw_ocf_base - maint_capex, raw_ocf_base * 0.45), 0)
-    # Guard against exchange/clearing-float OCF > revenue outliers (e.g., MCX)
-    if ttm_sales > 0 and start_fcf > ttm_sales * 0.55:
-        start_fcf = round(min(start_fcf, ttm_sales * 0.55), 0)
-    fcf_proj = [round(start_fcf * ((1.0 + growth_rate)**(yr - 1)), 0) for yr in range(1, 6)]
-    c_op_f = cagr_op.real if isinstance(cagr_op, complex) else float(cagr_op)
-    op_growth = min(max(c_op_f / 100.0, growth_rate), 0.1628)
-    term_op = round((y_op[-1] if y_op else ttm_op) * ((1.0 + op_growth)**5), 0)
-    net_cash_dcf = net_cash
-
-    pv_proj = [f / ((1.0 + wacc/100.0)**(i+1)) for i, f in enumerate(fcf_proj)]
-    pv_5y = sum(pv_proj)
-
-    # Dynamic Exit Multiple: anchor capital-intensive/leveraged businesses to EV/EBITDA rather than P/E
     sec_ind_low = f"{sector} {industry}".lower()
-    is_cap_heavy = (de_val >= 1.0) or any(
-        k in sec_ind_low for k in ("utilit", "power", "energy", "metal", "infra", "telecom", "steel", "cement", "real estate")
-    )
-    if is_cap_heavy:
-        base_exit_mult = round(min(max(ev_ebitda_val * 0.95, 10.0), 16.0), 1) if ev_ebitda_val > 0 else 13.5
-    elif de_val < 0.8 and roce_val >= 18.0:
-        pe_proxy = min(max(med_5y * 0.68, 18.0), 32.0)
-        base_exit_mult = round(min(pe_proxy, max(ev_ebitda_val * 1.25, 22.0)), 1) if ev_ebitda_val > 0 else round(pe_proxy, 1)
+    is_lending_fin = any(
+        k in sec_ind_low for k in ("bank", "nbfc", "housing finance", "microfinance", "lending")
+    ) or (de_val >= 0.8 and "financial" in sec_ind_low)
+    if is_lending_fin:
+        pat_base = y_pat[-1] if (y_pat and y_pat[-1] > 0) else max(ttm_pat, 100.0)
+        payout_ratio = max(min(1.0 - (growth_rate / max(roe_val / 100.0, 0.12)), 0.65), 0.25)
+        start_fcf = round(pat_base * payout_ratio, 0)
+        fcf_proj = [round(start_fcf * ((1.0 + growth_rate)**(yr - 1)), 0) for yr in range(1, 6)]
+        c_pat_f = cagr_pat.real if isinstance(cagr_pat, complex) else float(cagr_pat)
+        op_growth = min(max(c_pat_f / 100.0, growth_rate), 0.1628)
+        term_op = round(pat_base * ((1.0 + op_growth)**5), 0)
+        net_cash_dcf = 0.0
+        pv_proj = [f / ((1.0 + wacc/100.0)**(i+1)) for i, f in enumerate(fcf_proj)]
+        pv_5y = sum(pv_proj)
+        base_exit_mult = round(min(max(med_5y * 0.90, 14.0), 28.0), 1)
     else:
-        base_exit_mult = round(min(max(ev_ebitda_val * 0.95, 14.0), 24.0), 1) if ev_ebitda_val > 0 else round(min(max(med_5y * 0.55, 14.0), 24.0), 1)
+        capex_hist = [_safe_float(v, 0.0) for v in (cf_rows.get("Fixed assets purchased") or cf_rows.get("Purchase of fixed assets") or [])[-3:]]
+        maint_capex = abs(sum(capex_hist) / len(capex_hist)) if capex_hist else (raw_ocf_base * 0.12)
+        capex_ratio = (maint_capex / raw_ocf_base) if raw_ocf_base > 0 else 0.0
+        if capex_ratio > 0.45:
+            start_fcf = round(max(raw_ocf_base - min(maint_capex, raw_ocf_base * 0.85), raw_ocf_base * 0.15), 0)
+        else:
+            start_fcf = round(max(raw_ocf_base - maint_capex, raw_ocf_base * 0.45), 0)
+        # Guard against exchange/clearing-float OCF > revenue outliers (e.g., MCX)
+        if ttm_sales > 0 and start_fcf > ttm_sales * 0.55:
+            start_fcf = round(min(start_fcf, ttm_sales * 0.55), 0)
+        fcf_proj = [round(start_fcf * ((1.0 + growth_rate)**(yr - 1)), 0) for yr in range(1, 6)]
+        c_op_f = cagr_op.real if isinstance(cagr_op, complex) else float(cagr_op)
+        op_growth = min(max(c_op_f / 100.0, growth_rate), 0.1628)
+        term_op = round((y_op[-1] if y_op else ttm_op) * ((1.0 + op_growth)**5), 0)
+        net_cash_dcf = net_cash
+
+        pv_proj = [f / ((1.0 + wacc/100.0)**(i+1)) for i, f in enumerate(fcf_proj)]
+        pv_5y = sum(pv_proj)
+
+        # Dynamic Exit Multiple: anchor capital-intensive/leveraged businesses to EV/EBITDA rather than P/E
+        is_cap_heavy = (de_val >= 1.0) or any(
+            k in sec_ind_low for k in ("utilit", "power", "energy", "metal", "infra", "telecom", "steel", "cement", "real estate")
+        )
+        if is_cap_heavy:
+            base_exit_mult = round(min(max(ev_ebitda_val * 0.95, 10.0), 16.0), 1) if ev_ebitda_val > 0 else 13.5
+        elif de_val < 0.8 and roce_val >= 18.0:
+            pe_proxy = min(max(med_5y * 0.68, 18.0), 32.0)
+            base_exit_mult = round(min(pe_proxy, max(ev_ebitda_val * 1.25, 22.0)), 1) if ev_ebitda_val > 0 else round(pe_proxy, 1)
+        else:
+            base_exit_mult = round(min(max(ev_ebitda_val * 0.95, 14.0), 24.0), 1) if ev_ebitda_val > 0 else round(min(max(med_5y * 0.55, 14.0), 24.0), 1)
 
     bear_exit_mult = round(max(base_exit_mult - (3.0 if base_exit_mult <= 16.0 else 4.0), 8.0), 1)
     bull_low_mult = round(base_exit_mult + (3.0 if base_exit_mult <= 16.0 else 6.0), 1)
@@ -3717,6 +3733,7 @@ def _extract_dossier_intelligence(clean_sym: str) -> dict:
     dcf_targets["bear_mult"] = bear_exit_mult
     dcf_targets["bull_low_mult"] = bull_low_mult
     dcf_targets["bull_high_mult"] = bull_high_mult
+    dcf_targets["is_lending_fin"] = is_lending_fin
     dcf_targets["base"] = dcf_targets[base_exit_mult]
     dcf_targets["bear"] = dcf_targets[bear_exit_mult]
     dcf_targets["bull_low"] = dcf_targets[bull_low_mult]
@@ -4205,15 +4222,16 @@ def _build_dcf_sensitivity_table(
     font_size: float = 6.2,
     pad_v: float = 1.4,
     compact_hdr: bool = False,
+    exit_metric_lbl: str = "EV/EBITDA",
 ) -> Table:
-    """Builds a native vector ReportLab 4-column 2D DCF sensitivity matrix (WACC vs Exit EV/EBITDA)."""
+    """Builds a native vector ReportLab 4-column 2D DCF sensitivity matrix (WACC vs Exit Multiple)."""
     waccs_m = [round(max(wacc - 2.0, 9.0), 1), round(max(wacc - 1.0, 10.0), 1), wacc, round(wacc + 1.0, 1)]
     bm = round(min(max(base_exit_mult, 10.0), 36.0), 1)
     mults_m = [round(max(bm - (3.0 if bm <= 16.0 else 4.0), 8.0), 1), round(max(bm - (1.5 if bm <= 16.0 else 2.0), 9.0), 1), bm, round(bm + (3.0 if bm <= 16.0 else 4.0), 1)]
     safe_sh_m = max(shares_count, 1.0)
     safe_cmp_m = max(cmp_val, 1.0)
 
-    hdr_lbl = "WACC \\ EXIT" if compact_hdr else "WACC \\ EXIT EV/EBITDA"
+    hdr_lbl = "WACC \\ EXIT" if compact_hdr else f"WACC \\ EXIT {exit_metric_lbl}"
     hdr_st = ParagraphStyle('SensH', parent=th_style, fontSize=max(font_size - 0.3, 5.0), leading=font_size + 1.2) if compact_hdr else th_style
     base_tag = f"{mults_m[2]:.1f}x (B)" if compact_hdr else f"{mults_m[2]:.1f}x (Base)"
     sens_rows = [[
@@ -4724,7 +4742,10 @@ def generate_stock_research_dossier_pdf(
     else:
         val_text = f"<b>Valuation Stance: FAIRLY VALUED / ACCUMULATE ON DIPS.</b> Trading within fair value range around Base DCF target (Rs. {base_dcf_target:,.0f}), balancing disciplined compounding with reasonable valuation multiples [See Section 8: 5Y DCF Bridge]."
 
-    if de_val < 0.1:
+    is_lending_fin_p1 = bool(dcf_targets.get("is_lending_fin", False))
+    if is_lending_fin_p1:
+        gear_phrase = "a well-capitalized lending balance sheet"
+    elif de_val < 0.1:
         gear_phrase = "virtually zero debt gearing"
     elif de_val <= 0.65:
         gear_phrase = "prudent debt gearing"
@@ -5995,6 +6016,8 @@ def generate_stock_research_dossier_pdf(
     ke_note = f"Rf 6.85% + ({beta:.2f}x6.5%)"
     beta_note = "Defensive (< 1.0x)" if beta < 0.9 else ("Market Tracking" if beta <= 1.15 else "High Sensitivity")
 
+    is_lending_fin_p6 = bool(dcf_targets.get("is_lending_fin", False))
+    exit_metric_p6 = "P/E" if is_lending_fin_p6 else "EV/EBITDA"
     dcf_assump_data = [
         [
             Paragraph("DISCOUNT RATE (WACC)", th_style),
@@ -6012,7 +6035,7 @@ def generate_stock_research_dossier_pdf(
             Paragraph(f"<b>{beta:.2f}x</b>", td_num),
             Paragraph("<b>6.85%</b>", td_num),
             Paragraph("<b>6.50%</b>", td_num),
-            Paragraph(f"<b>{base_exit_mult:.1f}x EV/EBITDA</b>", td_num)
+            Paragraph(f"<b>{base_exit_mult:.1f}x {exit_metric_p6}</b>", td_num)
         ],
         [
             Paragraph(f"Ke {ke_val:.1f}% + Kd Low", meta_style),
@@ -6057,8 +6080,13 @@ def generate_stock_research_dossier_pdf(
     pv_tv_30x = tv_30x / ((1.0 + wacc/100.0)**5)
     pv_5y_val = pv_5y
     ev_val = pv_5y_val + pv_tv_30x
-    net_cash_val = net_cash
-    if borrowings > investments:
+    net_cash_val = 0.0 if is_lending_fin_p6 else net_cash
+    if is_lending_fin_p6:
+        eq_val_30x = max(ev_val, shares_count * 10.0)
+        bridge_label = "<b>Capital Basis:</b> Equity-Valued Lender (Deposits/Borrowings Excluded)"
+        recon_38x = pv_5y_val + term_op_val * bull_low_mult / ((1.0 + wacc/100.0)**5)
+        recon_40x = pv_5y_val + term_op_val * bull_high_mult / ((1.0 + wacc/100.0)**5)
+    elif borrowings > investments:
         net_debt_cr = borrowings - investments
         eq_val_30x = max(ev_val - net_debt_cr, shares_count * 10.0)
         bridge_label = f"<b>Less Net Debt:</b> Rs. {net_debt_cr:,.0f} Cr (Debt Rs. {borrowings:,.0f} Cr less Cash &amp; Inv Rs. {investments:,.0f} Cr)"
@@ -6093,7 +6121,7 @@ def generate_stock_research_dossier_pdf(
             Paragraph("—", ParagraphStyle('TCen', parent=td_style, alignment=1))
         ],
         [
-            Paragraph("<b>Free Cash Flow to Firm (FCFF)</b>", td_style),
+            Paragraph("<b>Distributable Earnings (FCFE)</b>" if is_lending_fin_p6 else "<b>Free Cash Flow to Firm (FCFF)</b>", td_style),
             Paragraph(f"Rs. {fcf_vals[0]:,.0f}", td_num),
             Paragraph(f"Rs. {fcf_vals[1]:,.0f}", td_num),
             Paragraph(f"Rs. {fcf_vals[2]:,.0f}", td_num),
@@ -6182,7 +6210,7 @@ def generate_stock_research_dossier_pdf(
     # Native Vector ReportLab 2D DCF Sensitivity Matrix (zero OCR scrambling / zero clipping)
     t_dcf_heatmap = _build_dcf_sensitivity_table(
         pv_5y_val, term_op_val, net_cash_val, shares_count, wacc, cmp_val, base_exit_mult,
-        th_style, td_style, td_num, col_widths=[96, 106, 106, 106, 106], font_size=6.2, pad_v=1.4, compact_hdr=False
+        th_style, td_style, td_num, col_widths=[96, 106, 106, 106, 106], font_size=6.2, pad_v=1.4, compact_hdr=False, exit_metric_lbl=exit_metric_p6
     )
     story.append(t_dcf_heatmap)
     story.append(Spacer(1, 1.5))
@@ -6346,7 +6374,7 @@ def generate_stock_research_dossier_pdf(
                 f"• <b>Intrinsic Fair Value Band (PV Today):</b> Rs. {bear_floor_val:,.0f} ({bear_exit_mult:.0f}x Floor) – Rs. {base_target:,.0f} ({base_exit_mult:.1f}x Base) | Extended Scarcity: Rs. {bull_target_high:,.0f} ({bull_high_mult:.0f}x)<br/>"
                 f"• <b>Multi-Year Forward Targets:</b> 1Y: Rs. {fwd_1y:,.0f} ({((fwd_1y-cmp_val)/cmp_val*100):+.1f}% @ {pe_1y:.0f}x PE) | 3Y: Rs. {fwd_3y:,.0f} ({((fwd_3y-cmp_val)/cmp_val*100):+.1f}% @ {pe_3y:.0f}x PE) | 5Y: Rs. {fwd_5y:,.0f} ({((fwd_5y-cmp_val)/cmp_val*100):+.1f}% @ {pe_5y:.0f}x PE | Discounted PV: Rs. {fwd_5y_pv:,.0f})<br/>"
                 f"• <b>Hold Core Rationale:</b> {inv_rationale}<br/>"
-                f"• <b>Thesis Invalidation:</b> Operating Margins &lt; {opm_val*0.75:.1f}% (25% margin contraction from TTM {opm_val:.1f}%) or Debt/Equity &gt; {(max(de_val*2.5, 0.25) if de_val <= 0.80 else min(de_val*1.5, 3.50)):.2f}x<br/>"
+                f"• <b>Thesis Invalidation:</b> {'ROE &lt; ' + f'{max(roe_val*0.70, 10.0):.1f}% or P/B &lt; {max(pb_val*0.65, 1.0):.2f}x' if is_lending_fin_p6 else f'Operating Margins &lt; {opm_val*0.75:.1f}% (25% margin contraction from TTM {opm_val:.1f}%) or Debt/Equity &gt; {(max(de_val*2.5, 0.25) if de_val <= 0.80 else min(de_val*1.5, 3.50)):.2f}x'}<br/>"
                 f"• <b>Balance Sheet Quality:</b> {bs_quality_text}",
                 body_style
             )
