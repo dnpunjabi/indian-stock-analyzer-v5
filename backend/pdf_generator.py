@@ -7103,19 +7103,34 @@ def _generate_battle_radar_chart(
     return buf
 
 
-def _generate_battle_1y_rs_chart(sym1: str, sym2: str) -> io.BytesIO:
-    """Renders 1-Year normalized relative performance (S1 vs S2 vs Nifty 50, Base = 100)."""
+def _fetch_battle_1y_df(sym1: str, sym2: str):
+    """Fetches 1Y daily close DataFrame once for both Relative Performance and Drawdown charts."""
     import yfinance as yf
     t1 = f"{sym1}.NS" if not sym1.endswith((".NS", ".BO")) else sym1
     t2 = f"{sym2}.NS" if not sym2.endswith((".NS", ".BO")) else sym2
+    try:
+        df_px = yf.download([t1, t2, "^NSEI"], period="1y", progress=False, threads=True)
+        if df_px is not None and not df_px.empty:
+            return df_px["Close"] if "Close" in df_px else df_px
+    except Exception:
+        pass
+    return None
+
+
+def _generate_battle_1y_rs_chart(sym1: str, sym2: str, close_df=None) -> io.BytesIO:
+    """Renders 1-Year normalized relative performance (S1 vs S2 vs Nifty 50, Base = 100)."""
+    import matplotlib.dates as mdates
+    t1 = f"{sym1}.NS" if not sym1.endswith((".NS", ".BO")) else sym1
+    t2 = f"{sym2}.NS" if not sym2.endswith((".NS", ".BO")) else sym2
+    if close_df is None:
+        close_df = _fetch_battle_1y_df(sym1, sym2)
     fig, ax = plt.subplots(figsize=(3.7, 2.05), dpi=150)
     fig.patch.set_facecolor("#ffffff")
     ax.set_facecolor("#f8fafc")
     plotted = False
+    min_dt, max_dt = None, None
     try:
-        df_px = yf.download([t1, t2, "^NSEI"], period="1y", progress=False, threads=True)
-        if df_px is not None and not df_px.empty:
-            close_df = df_px["Close"] if "Close" in df_px else df_px
+        if close_df is not None and not close_df.empty:
             for tk, lbl, col, ls, lw in [
                 (t1, sym1, "#0284c7", "-", 1.6),
                 (t2, sym2, "#16a34a", "-", 1.6),
@@ -7126,15 +7141,20 @@ def _generate_battle_1y_rs_chart(sym1: str, sym2: str) -> io.BytesIO:
                     if len(s) >= 5 and float(s.iloc[0]) > 0:
                         norm = (s / float(s.iloc[0])) * 100.0
                         ax.plot(norm.index, norm.values, color=col, linestyle=ls, linewidth=lw, label=f"{lbl} ({norm.iloc[-1]-100:+.1f}%)")
+                        min_dt = s.index[0] if min_dt is None else min(min_dt, s.index[0])
+                        max_dt = s.index[-1] if max_dt is None else max(max_dt, s.index[-1])
                         plotted = True
     except Exception:
         pass
     if not plotted:
         ax.plot([0, 1], [100, 100], color="#94a3b8", linestyle="--", label="Benchmark (100)")
+    else:
+        ax.set_xlim(min_dt, max_dt)
+        ax.xaxis.set_major_locator(mdates.MonthLocator(interval=2))
+        ax.xaxis.set_major_formatter(mdates.DateFormatter("%b '%y"))
     ax.axhline(100.0, color="#cbd5e1", linewidth=0.7, linestyle=":")
     ax.set_title("1Y Relative Performance (Base = 100)", fontsize=7.0, fontweight="bold", color="#0f172a", loc="left", pad=4)
     ax.tick_params(axis="both", labelsize=5.5, labelcolor="#475569", length=2)
-    ax.xaxis.set_major_locator(plt.MaxNLocator(5))
     ax.grid(axis="y", linestyle=":", linewidth=0.5, color="#e2e8f0")
     ax.legend(loc="upper left", fontsize=5.5, frameon=True, facecolor="#ffffff", edgecolor="#cbd5e1", borderpad=0.25)
     for sp in ("top", "right", "left", "bottom"):
@@ -7143,6 +7163,233 @@ def _generate_battle_1y_rs_chart(sym1: str, sym2: str) -> io.BytesIO:
     plt.tight_layout()
     buf = io.BytesIO()
     fig.savefig(buf, format="png", dpi=150, bbox_inches="tight", pad_inches=0.04)
+    buf.seek(0)
+    plt.close(fig)
+    return buf
+
+
+def _generate_battle_drawdown_chart(sym1: str, sym2: str, close_df=None) -> io.BytesIO:
+    """Renders 1-Year underwater drawdown curves (% off rolling 1Y peak) for S1 vs S2 vs Nifty 50."""
+    import matplotlib.dates as mdates
+    t1 = f"{sym1}.NS" if not sym1.endswith((".NS", ".BO")) else sym1
+    t2 = f"{sym2}.NS" if not sym2.endswith((".NS", ".BO")) else sym2
+    if close_df is None:
+        close_df = _fetch_battle_1y_df(sym1, sym2)
+    fig, ax = plt.subplots(figsize=(3.7, 2.05), dpi=150)
+    fig.patch.set_facecolor("#ffffff")
+    ax.set_facecolor("#f8fafc")
+    plotted = False
+    min_dt, max_dt = None, None
+    try:
+        if close_df is not None and not close_df.empty:
+            for tk, lbl, col, ls, lw in [
+                (t1, sym1, "#0284c7", "-", 1.4),
+                (t2, sym2, "#16a34a", "-", 1.4),
+                ("^NSEI", "Nifty 50", "#64748b", "--", 1.0),
+            ]:
+                if tk in close_df.columns:
+                    s = close_df[tk].dropna()
+                    if len(s) >= 5 and float(s.max()) > 0:
+                        dd = (s / s.cummax() - 1.0) * 100.0
+                        ax.plot(dd.index, dd.values, color=col, linestyle=ls, linewidth=lw, label=f"{lbl} (Max {dd.min():.1f}%)")
+                        if ls == "-":
+                            ax.fill_between(dd.index, dd.values, 0, color=col, alpha=0.08)
+                        min_dt = s.index[0] if min_dt is None else min(min_dt, s.index[0])
+                        max_dt = s.index[-1] if max_dt is None else max(max_dt, s.index[-1])
+                        plotted = True
+    except Exception:
+        pass
+    if not plotted:
+        ax.plot([0, 1], [0, 0], color="#94a3b8", linestyle="--", label="No Data")
+    else:
+        ax.set_xlim(min_dt, max_dt)
+        ax.xaxis.set_major_locator(mdates.MonthLocator(interval=2))
+        ax.xaxis.set_major_formatter(mdates.DateFormatter("%b '%y"))
+    ax.axhline(0.0, color="#64748b", linewidth=0.7)
+    ax.set_title("1Y Drawdown Curve (% Off Peak)", fontsize=7.0, fontweight="bold", color="#0f172a", loc="left", pad=4)
+    ax.tick_params(axis="both", labelsize=5.5, labelcolor="#475569", length=2)
+    ax.grid(axis="y", linestyle=":", linewidth=0.5, color="#e2e8f0")
+    ax.legend(loc="lower left", fontsize=5.3, frameon=True, facecolor="#ffffff", edgecolor="#cbd5e1", borderpad=0.25)
+    for sp in ("top", "right", "left", "bottom"):
+        ax.spines[sp].set_color("#cbd5e1")
+        ax.spines[sp].set_linewidth(0.6)
+    plt.tight_layout()
+    buf = io.BytesIO()
+    fig.savefig(buf, format="png", dpi=150, bbox_inches="tight", pad_inches=0.04)
+    buf.seek(0)
+    plt.close(fig)
+    return buf
+
+
+def _generate_battle_opm_pat_chart(sym1: str, i1: dict, sym2: str, i2: dict) -> io.BytesIO:
+    """Renders 6-quarter OPM % trajectory (lines) comparing operating margin consistency."""
+    h1 = i1.get("q_headers", []) or []
+    h2 = i2.get("q_headers", []) or []
+    opm1 = i1.get("q_opm", []) or []
+    opm2 = i2.get("q_opm", []) or []
+    n = min(6, len(h1) if h1 else 6, len(opm1) if opm1 else 0, len(opm2) if opm2 else 0)
+    fig, ax = plt.subplots(figsize=(3.7, 2.05), dpi=150)
+    fig.patch.set_facecolor("#ffffff")
+    ax.set_facecolor("#f8fafc")
+    if n >= 2:
+        labels = (h1 if len(h1) >= n else h2)[-n:]
+        y1 = [float(v) for v in opm1[-n:]]
+        y2 = [float(v) for v in opm2[-n:]]
+        x = np.arange(n)
+        ax.plot(x, y1, marker="o", markersize=3.2, linewidth=1.6, color="#0284c7", label=f"{sym1} ({y1[-1]:.1f}%)")
+        ax.plot(x, y2, marker="s", markersize=3.2, linewidth=1.6, color="#16a34a", label=f"{sym2} ({y2[-1]:.1f}%)")
+        for xi, a, b in zip(x, y1, y2):
+            off_a, off_b = (4, -9) if a >= b else (-9, 4)
+            ax.annotate(f"{a:.0f}%", (xi, a), textcoords="offset points", xytext=(0, off_a), ha="center", fontsize=5.0, fontweight="bold", color="#0369a1")
+            ax.annotate(f"{b:.0f}%", (xi, b), textcoords="offset points", xytext=(0, off_b), ha="center", fontsize=5.0, fontweight="bold", color="#15803d")
+        mn, mx = min(y1 + y2), max(y1 + y2)
+        pad = max((mx - mn) * 0.35, 3.0)
+        ax.set_ylim(mn - pad, mx + pad)
+        ax.set_xticks(x)
+        ax.set_xticklabels(labels, fontsize=5.3, fontweight="bold", color="#334155")
+    else:
+        ax.text(0.5, 0.5, "Insufficient Quarterly OPM Data", ha="center", va="center", fontsize=6.5, color="#64748b", transform=ax.transAxes)
+    ax.set_title("Quarterly Operating Margin (OPM % Trend)", fontsize=7.0, fontweight="bold", color="#0f172a", loc="left", pad=4)
+    ax.tick_params(axis="y", labelsize=5.4, labelcolor="#475569", length=2)
+    ax.grid(axis="y", linestyle=":", linewidth=0.5, color="#e2e8f0")
+    ax.legend(loc="upper left", fontsize=5.4, ncol=2, frameon=True, facecolor="#ffffff", edgecolor="#cbd5e1", borderpad=0.2)
+    for sp in ("top", "right", "left", "bottom"):
+        ax.spines[sp].set_color("#cbd5e1")
+        ax.spines[sp].set_linewidth(0.6)
+    plt.tight_layout()
+    buf = io.BytesIO()
+    fig.savefig(buf, format="png", dpi=150, bbox_inches="tight", pad_inches=0.04)
+    buf.seek(0)
+    plt.close(fig)
+    return buf
+
+
+def _generate_battle_valuation_bullet_chart(sym1: str, c1: dict, sym2: str, c2: dict) -> io.BytesIO:
+    """Renders valuation & DCF margin-of-safety comparison (P/E vs 3Y Median & DCF Upside/Downside)."""
+    fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(3.7, 2.05), dpi=150, gridspec_kw={"height_ratios": [1, 1]})
+    fig.patch.set_facecolor("#ffffff")
+    for ax in (ax1, ax2):
+        ax.set_facecolor("#f8fafc")
+        for sp in ("top", "right", "left", "bottom"):
+            ax.spines[sp].set_color("#cbd5e1")
+            ax.spines[sp].set_linewidth(0.6)
+
+    # Top subplot: Current P/E vs 3Y Median P/E
+    y = np.arange(2)
+    pe_vals = [c1["pe"], c2["pe"]]
+    med_vals = [c1["med_3y"], c2["med_3y"]]
+    ax1.barh(y - 0.16, pe_vals, height=0.28, color=["#0284c7", "#16a34a"], label="Current P/E")
+    ax1.barh(y + 0.16, med_vals, height=0.28, color="#94a3b8", label="3Y Median P/E")
+    mx_pe = max(pe_vals + med_vals + [20.0])
+    ax1.set_xlim(0, mx_pe * 1.25)
+    for yi, pv, mv in zip(y, pe_vals, med_vals):
+        ax1.text(pv + mx_pe * 0.02, yi - 0.16, f"{pv:.1f}x", va="center", fontsize=5.1, fontweight="bold", color="#0f172a")
+        ax1.text(mv + mx_pe * 0.02, yi + 0.16, f"{mv:.1f}x", va="center", fontsize=5.1, color="#475569")
+    ax1.set_yticks(y)
+    ax1.set_yticklabels([sym1, sym2], fontsize=5.4, fontweight="bold", color="#334155")
+    ax1.set_title("Valuation: Current P/E vs 3Y Median", fontsize=6.6, fontweight="bold", color="#0f172a", loc="left", pad=12)
+    ax1.tick_params(axis="x", labelsize=5.0, labelcolor="#475569", length=2)
+    ax1.legend(loc="upper right", bbox_to_anchor=(1.0, 1.32), fontsize=4.8, ncol=2, frameon=False)
+
+    # Bottom subplot: Bear / Base / Bull DCF Upside % vs CMP
+    def _dcf_rng(c_d: dict):
+        cmp_v = max(c_d["cmp"], 1.0)
+        return (
+            (c_d["bear_dcf"] - cmp_v) / cmp_v * 100.0,
+            (c_d["base_dcf"] - cmp_v) / cmp_v * 100.0,
+            (c_d["bull_dcf"] - cmp_v) / cmp_v * 100.0,
+        )
+
+    b1, m1, u1 = _dcf_rng(c1)
+    b2, m2, u2 = _dcf_rng(c2)
+    ax2.axvline(0.0, color="#64748b", linewidth=0.8, linestyle="--")
+    for yi, (bv, mv, uv), col in zip(y, [(b1, m1, u1), (b2, m2, u2)], ["#0284c7", "#16a34a"]):
+        ax2.plot([bv, uv], [yi, yi], color=col, linewidth=3.2, alpha=0.45)
+        ax2.scatter([mv], [yi], color=col, s=26, zorder=4)
+        ax2.text(mv, yi + 0.22, f"Base {mv:+.0f}%", ha="center", fontsize=5.0, fontweight="bold", color=col)
+    mn_d = min(b1, b2, -10.0)
+    mx_d = max(u1, u2, 10.0)
+    ax2.set_xlim(mn_d - 12.0, mx_d + 15.0)
+    ax2.set_ylim(-0.5, 1.65)
+    ax2.set_yticks(y)
+    ax2.set_yticklabels([sym1, sym2], fontsize=5.4, fontweight="bold", color="#334155")
+    ax2.set_title("DCF Margin of Safety (Bear–Bull % vs CMP)", fontsize=6.6, fontweight="bold", color="#0f172a", loc="left", pad=2)
+    ax2.tick_params(axis="x", labelsize=5.0, labelcolor="#475569", length=2)
+    plt.tight_layout(h_pad=0.7)
+    buf = io.BytesIO()
+    fig.savefig(buf, format="png", dpi=150, bbox_inches="tight", pad_inches=0.04)
+    buf.seek(0)
+    plt.close(fig)
+    return buf
+
+
+def _generate_battle_shareholding_chart(sym1: str, i1: dict, sym2: str, i2: dict) -> io.BytesIO:
+    """Renders 4-quarter Institutional Holding (FII + DII %) trend for both peers."""
+    q_lbls = i1.get("sh_quarters", []) or i2.get("sh_quarters", []) or ["Q-3", "Q-2", "Q-1", "Latest"]
+    c1_cats = i1.get("sh_cats", {}) or {}
+    c2_cats = i2.get("sh_cats", {}) or {}
+    f1 = [float(a) + float(b) for a, b in zip(c1_cats.get("FIIs", [0]*4), c1_cats.get("DIIs", [0]*4))]
+    f2 = [float(a) + float(b) for a, b in zip(c2_cats.get("FIIs", [0]*4), c2_cats.get("DIIs", [0]*4))]
+    fig, ax = plt.subplots(figsize=(3.7, 2.05), dpi=150)
+    fig.patch.set_facecolor("#ffffff")
+    ax.set_facecolor("#f8fafc")
+    x = np.arange(min(len(q_lbls), len(f1), len(f2)))
+    if len(x) >= 2:
+        w = 0.34
+        ax.bar(x - w / 2, f1[-len(x):], width=w, color="#0284c7", label=f"{sym1} Inst. ({f1[-1]:.1f}%)")
+        ax.bar(x + w / 2, f2[-len(x):], width=w, color="#16a34a", label=f"{sym2} Inst. ({f2[-1]:.1f}%)")
+        mx = max(f1 + f2 + [10.0])
+        ax.set_ylim(0, mx * 1.25)
+        for xi, a, b in zip(x, f1[-len(x):], f2[-len(x):]):
+            ax.text(xi - w / 2, a + mx * 0.02, f"{a:.1f}%", ha="center", va="bottom", fontsize=5.0, fontweight="bold", color="#0369a1")
+            ax.text(xi + w / 2, b + mx * 0.02, f"{b:.1f}%", ha="center", va="bottom", fontsize=5.0, fontweight="bold", color="#15803d")
+        ax.set_xticks(x)
+        ax.set_xticklabels(q_lbls[-len(x):], fontsize=5.4, fontweight="bold", color="#334155")
+    ax.set_title("Institutional Ownership (FII + DII % Over 4Q)", fontsize=7.0, fontweight="bold", color="#0f172a", loc="left", pad=4)
+    ax.tick_params(axis="y", labelsize=5.4, labelcolor="#475569", length=2)
+    ax.grid(axis="y", linestyle=":", linewidth=0.5, color="#e2e8f0")
+    ax.legend(loc="upper right", fontsize=5.2, ncol=2, frameon=False)
+    for sp in ("top", "right", "left", "bottom"):
+        ax.spines[sp].set_color("#cbd5e1")
+        ax.spines[sp].set_linewidth(0.6)
+    plt.tight_layout()
+    buf = io.BytesIO()
+    fig.savefig(buf, format="png", dpi=150, bbox_inches="tight", pad_inches=0.04)
+    buf.seek(0)
+    plt.close(fig)
+    return buf
+
+
+def _generate_battle_screener_bar_chart(sym1: str, c1_counts: tuple, sym2: str, c2_counts: tuple) -> io.BytesIO:
+    """Renders compact horizontal stacked progress bar of 11-Screener status counts (Pass / Watch / Pending)."""
+    fig, ax = plt.subplots(figsize=(7.2, 0.92), dpi=150)
+    fig.patch.set_facecolor("#ffffff")
+    ax.set_facecolor("#ffffff")
+    y = np.arange(2)
+    for yi, sym, (p, w, f) in zip(y, [sym2, sym1], [c2_counts, c1_counts]):
+        ax.barh(yi, p, height=0.52, color="#16a34a")
+        ax.barh(yi, w, left=p, height=0.52, color="#0284c7")
+        ax.barh(yi, f, left=p + w, height=0.52, color="#cbd5e1")
+        if p > 0:
+            ax.text(p / 2, yi, f"{p}", ha="center", va="center", fontsize=6.2, fontweight="bold", color="#ffffff")
+        if w > 0:
+            ax.text(p + w / 2, yi, f"{w}", ha="center", va="center", fontsize=6.2, fontweight="bold", color="#ffffff")
+        if f > 0:
+            ax.text(p + w + f / 2, yi, f"{f}", ha="center", va="center", fontsize=6.2, fontweight="bold", color="#334155")
+        ax.text(11.2, yi, f"{p}/11 Confirmed", va="center", fontsize=6.0, fontweight="bold", color="#0f172a")
+    ax.set_xlim(0, 13.8)
+    ax.set_ylim(-0.45, 1.55)
+    ax.set_yticks(y)
+    ax.set_yticklabels([sym2, sym1], fontsize=6.5, fontweight="bold", color="#0f172a")
+    ax.set_xticks([])
+    for sp in ("top", "right", "bottom", "left"):
+        ax.spines[sp].set_visible(False)
+    from matplotlib.patches import Patch
+    handles = [Patch(color="#16a34a", label="Confirmed"), Patch(color="#0284c7", label="Forming/Tightening"), Patch(color="#cbd5e1", label="Pending")]
+    ax.legend(handles=handles, loc="upper center", bbox_to_anchor=(0.45, 1.25), ncol=3, fontsize=5.8, frameon=False)
+    plt.tight_layout()
+    buf = io.BytesIO()
+    fig.savefig(buf, format="png", dpi=150, bbox_inches="tight", pad_inches=0.03)
     buf.seek(0)
     plt.close(fig)
     return buf
@@ -7361,7 +7608,7 @@ def generate_stock_battle_card_pdf(
     hdr_t = Table(
         [[
             Paragraph(
-                f"<b>{s1} vs. {s2} — 2-PAGE INSTITUTIONAL BATTLE DOSSIER</b><br/>"
+                f"<b>{s1} vs. {s2} — 3-PAGE INSTITUTIONAL BATTLE DOSSIER</b><br/>"
                 f"<font color='#0284c7' size='7.8'><b>{c1['name']}</b> ({c1['sector']}) &nbsp;vs.&nbsp; <b>{c2['name']}</b> ({c2['sector']})</font>",
                 title_st,
             ),
@@ -7566,7 +7813,7 @@ def generate_stock_battle_card_pdf(
     story.append(verdict_t)
     story.append(Spacer(1, 4))
     story.append(Paragraph(
-        "<i>Page 1 of 2 • See Page 2 for 1Y Relative Price Chart, Growth Velocity &amp; Full 11-Screener Matrix.</i>",
+        "<i>Page 1 of 3 • See Page 2 for 1Y Relative Price, Growth Velocity &amp; 11-Screener Matrix, and Page 3 for Drawdown, OPM, Valuation &amp; Institutional Flow Charts.</i>",
         ParagraphStyle("BCFoot", parent=sub_st, fontSize=6.2, textColor=colors.HexColor("#64748b"), alignment=1),
     ))
 
@@ -7577,7 +7824,7 @@ def generate_stock_battle_card_pdf(
 
     p2_hdr = Table([[
         Paragraph(f"<b>{s1} vs. {s2} — QUANT CHARTS &amp; 11-SCREENER MATRIX</b><br/><font color='#0284c7' size='7.5'>Relative Price Action, Growth Velocity &amp; Screener Qualification Audit</font>", title_st),
-        Paragraph(f"<b>PAGE 2 OF 2</b><br/>{now_display}", ParagraphStyle("BCR2", parent=sub_st, alignment=2)),
+        Paragraph(f"<b>PAGE 2 OF 3</b><br/>{now_display}", ParagraphStyle("BCR2", parent=sub_st, alignment=2)),
     ]], colWidths=[390, 149])
     p2_hdr.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#f8fafc")),
@@ -7589,12 +7836,13 @@ def generate_stock_battle_card_pdf(
         ("RIGHTPADDING", (0, 0), (-1, -1), 8),
     ]))
     story.append(p2_hdr)
-    story.append(Spacer(1, 6))
+    story.append(Spacer(1, 5))
 
-    buf_rs_bc = _generate_battle_1y_rs_chart(s1, s2)
+    close_df_1y = _fetch_battle_1y_df(s1, s2)
+    buf_rs_bc = _generate_battle_1y_rs_chart(s1, s2, close_df=close_df_1y)
     buf_gr_bc = _generate_battle_growth_chart(s1, c1, s2, c2)
     charts_strip = Table(
-        [[Image(buf_rs_bc, width=262, height=145), Image(buf_gr_bc, width=262, height=145)]],
+        [[Image(buf_rs_bc, width=262, height=142), Image(buf_gr_bc, width=262, height=142)]],
         colWidths=[269, 270],
     )
     charts_strip.setStyle(TableStyle([
@@ -7602,11 +7850,11 @@ def generate_stock_battle_card_pdf(
         ("BOX", (1, 0), (1, 0), 0.5, colors.HexColor("#cbd5e1")),
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
         ("ALIGN", (0, 0), (-1, -1), "CENTER"),
-        ("TOPPADDING", (0, 0), (-1, -1), 4),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+        ("TOPPADDING", (0, 0), (-1, -1), 3),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
     ]))
     story.append(charts_strip)
-    story.append(Spacer(1, 6))
+    story.append(Spacer(1, 5))
 
     # Full 11-Screener Head-to-Head Matrix
     g1, g2 = c1["gate"], c2["gate"]
@@ -7629,7 +7877,6 @@ def generate_stock_battle_card_pdf(
 
     s1_list = _sc_status_tuple(g1, c1)
     s2_list = _sc_status_tuple(g2, c2)
-    pass_kw = ("CONFIRMED", "ACTIVE", "QUALIFIED", "OUTPERFORMER", "BULLISH", "TIGHTENING", "ACCUMULATION", "INSIDE")
 
     def _sc_rank(st_str: str) -> int:
         if any(k in st_str for k in ("CONFIRMED", "ACTIVE", "QUALIFIED", "OUTPERFORMER", "BULLISH", "ACCUM")):
@@ -7647,13 +7894,22 @@ def generate_stock_battle_card_pdf(
         Paragraph(s2, th_st),
         Paragraph("EDGE", th_st),
     ]]
-    p_cnt1 = p_cnt2 = 0
+    p_cnt1 = w_cnt1 = f_cnt1 = 0
+    p_cnt2 = w_cnt2 = f_cnt2 = 0
     for (nm, tf, st1, col1), (_, _, st2, col2) in zip(s1_list, s2_list):
         r1, r2 = _sc_rank(st1), _sc_rank(st2)
         if r1 >= 3:
             p_cnt1 += 1
+        elif r1 == 2:
+            w_cnt1 += 1
+        else:
+            f_cnt1 += 1
         if r2 >= 3:
             p_cnt2 += 1
+        elif r2 == 2:
+            w_cnt2 += 1
+        else:
+            f_cnt2 += 1
         ed = s1 if r1 > r2 else (s2 if r2 > r1 else "Tie")
         ec = "#0284c7" if ed == s1 else ("#16a34a" if ed == s2 else "#64748b")
         scr_rows.append([
@@ -7664,17 +7920,28 @@ def generate_stock_battle_card_pdf(
             Paragraph(f"<font color='{ec}'><b>{ed}</b></font>", td_num),
         ])
 
+    buf_scr_bar = _generate_battle_screener_bar_chart(s1, (p_cnt1, w_cnt1, f_cnt1), s2, (p_cnt2, w_cnt2, f_cnt2))
+    scr_bar_t = Table([[Image(buf_scr_bar, width=524, height=62)]], colWidths=[539])
+    scr_bar_t.setStyle(TableStyle([
+        ("BOX", (0, 0), (-1, -1), 0.5, colors.HexColor("#cbd5e1")),
+        ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+        ("TOPPADDING", (0, 0), (-1, -1), 2),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
+    ]))
+    story.append(scr_bar_t)
+    story.append(Spacer(1, 4))
+
     t_scr = Table(scr_rows, colWidths=[165, 54, 128, 128, 64])
     t_scr.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#0f172a")),
         ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#cbd5e1")),
         ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.HexColor("#ffffff"), colors.HexColor("#f8fafc")]),
-        ("TOPPADDING", (0, 0), (-1, -1), 3.0),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 3.0),
+        ("TOPPADDING", (0, 0), (-1, -1), 2.3),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 2.3),
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
     ]))
     story.append(t_scr)
-    story.append(Spacer(1, 6))
+    story.append(Spacer(1, 5))
 
     # Bottom Execution & Allocation Takeaway Strip
     scr_win = s1 if p_cnt1 > p_cnt2 else (s2 if p_cnt2 > p_cnt1 else lt_win)
@@ -7687,13 +7954,78 @@ def generate_stock_battle_card_pdf(
     takeaway_t.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#f0fdf4")),
         ("BOX", (0, 0), (-1, -1), 0.6, colors.HexColor("#86efac")),
+        ("TOPPADDING", (0, 0), (-1, -1), 4),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+        ("LEFTPADDING", (0, 0), (-1, -1), 8),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 8),
+    ]))
+    story.append(takeaway_t)
+
+    # ══════════════════════════════════════════════════════════════════════════
+    # PAGE 3: DEEP-DIVE QUANT VISUALS (DRAWDOWN, OPM, VALUATION & SMART MONEY)
+    # ══════════════════════════════════════════════════════════════════════════
+    story.append(PageBreak())
+
+    p3_hdr = Table([[
+        Paragraph(f"<b>{s1} vs. {s2} — RISK, MARGIN, VALUATION &amp; SMART MONEY CHARTS</b><br/><font color='#0284c7' size='7.5'>1Y Drawdown Resilience, Operating Margin Trajectory, DCF Margin of Safety &amp; Institutional Flow</font>", title_st),
+        Paragraph(f"<b>PAGE 3 OF 3</b><br/>{now_display}", ParagraphStyle("BCR3", parent=sub_st, alignment=2)),
+    ]], colWidths=[390, 149])
+    p3_hdr.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#f8fafc")),
+        ("BOX", (0, 0), (-1, -1), 0.75, colors.HexColor("#cbd5e1")),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
         ("TOPPADDING", (0, 0), (-1, -1), 5),
         ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
         ("LEFTPADDING", (0, 0), (-1, -1), 8),
         ("RIGHTPADDING", (0, 0), (-1, -1), 8),
     ]))
-    story.append(takeaway_t)
-    story.append(Spacer(1, 5))
+    story.append(p3_hdr)
+    story.append(Spacer(1, 8))
+
+    buf_dd_bc = _generate_battle_drawdown_chart(s1, s2, close_df=close_df_1y)
+    buf_opm_bc = _generate_battle_opm_pat_chart(s1, i1, s2, i2)
+    buf_val_bc = _generate_battle_valuation_bullet_chart(s1, c1, s2, c2)
+    buf_sh_bc = _generate_battle_shareholding_chart(s1, i1, s2, i2)
+
+    p3_grid = Table(
+        [
+            [Image(buf_dd_bc, width=262, height=150), Image(buf_opm_bc, width=262, height=150)],
+            [Image(buf_val_bc, width=262, height=150), Image(buf_sh_bc, width=262, height=150)],
+        ],
+        colWidths=[269, 270],
+    )
+    p3_grid.setStyle(TableStyle([
+        ("BOX", (0, 0), (0, 0), 0.5, colors.HexColor("#cbd5e1")),
+        ("BOX", (1, 0), (1, 0), 0.5, colors.HexColor("#cbd5e1")),
+        ("BOX", (0, 1), (0, 1), 0.5, colors.HexColor("#cbd5e1")),
+        ("BOX", (1, 1), (1, 1), 0.5, colors.HexColor("#cbd5e1")),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+        ("TOPPADDING", (0, 0), (-1, -1), 6),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+    ]))
+    story.append(p3_grid)
+    story.append(Spacer(1, 8))
+
+    opm_win = s1 if c1["opm"] >= c2["opm"] else s2
+    dd_win = s1 if abs(c1["max_dd"]) <= abs(c2["max_dd"]) else s2
+    inst_win = s1 if (c1["fii"] + c1["dii"]) >= (c2["fii"] + c2["dii"]) else s2
+    p3_summary = Table([[Paragraph(
+        f"<b>QUANT CHART SYNTHESIS:</b><br/>"
+        f"• <b>Drawdown &amp; Margin Edge:</b> <font color='#0284c7'><b>{dd_win}</b></font> exhibits shallower historical peak-to-trough drawdown ({c1['max_dd']:.1f}% vs {c2['max_dd']:.1f}%), while <font color='#15803d'><b>{opm_win}</b></font> sustains superior operating margins ({c1['opm']:.1f}% vs {c2['opm']:.1f}%).<br/>"
+        f"• <b>Valuation &amp; Smart Money:</b> <font color='#0284c7'><b>{val_win}</b></font> carries higher Base DCF margin of safety ({c1['dcf_up']:+.1f}% vs {c2['dcf_up']:+.1f}%), while <font color='#15803d'><b>{inst_win}</b></font> holds heavier institutional sponsorship ({c1['fii']+c1['dii']:.1f}% vs {c2['fii']+c2['dii']:.1f}%).",
+        body_st,
+    )]], colWidths=[539])
+    p3_summary.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#f0f9ff")),
+        ("BOX", (0, 0), (-1, -1), 0.6, colors.HexColor("#7dd3fc")),
+        ("TOPPADDING", (0, 0), (-1, -1), 6),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+        ("LEFTPADDING", (0, 0), (-1, -1), 8),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 8),
+    ]))
+    story.append(p3_summary)
+    story.append(Spacer(1, 8))
     story.append(Paragraph(
         "<i>REGULATORY NOTICE: Synthesized via quantitative models and audited filings for institutional research &amp; personal portfolio analysis only; not SEBI-registered investment advice.</i>",
         ParagraphStyle("BCFoot2", parent=sub_st, fontSize=6.2, textColor=colors.HexColor("#64748b"), alignment=1),
