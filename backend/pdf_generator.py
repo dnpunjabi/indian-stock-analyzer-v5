@@ -7276,8 +7276,8 @@ def generate_stock_battle_card_pdf(
             qual_names.append("Kell 10/20")
         if "ACTIVE" in str(gate_v.get("brk_stat", "")):
             qual_names.append("Breakout")
-        if "TIGHTENING" in str(gate_v.get("vcp_stat", "")):
-            qual_names.append("VCP")
+        if float(info.get("rsi_val") or 50.0) >= 55.0 and gate_v.get("above_50"):
+            qual_names.append("RSI Mom")
         return {
             "sym": sym,
             "name": _sanitize_pdf_text(str(info.get("comp_name") or sym)),
@@ -7597,7 +7597,7 @@ def generate_stock_battle_card_pdf(
     g1, g2 = c1["gate"], c2["gate"]
     def _sc_status_tuple(g: dict, c_d: dict) -> list:
         pp_stat = ("ACTIVE", "#15803d") if (g.get("above_20") and g.get("above_50")) else ("PENDING", "#b45309")
-        vol_stat = ("ACCUMULATION", "#15803d") if c_d["alpha_1y"] > 0 and g.get("above_50") else ("OBSERVED", "#0284c7")
+        vol_stat = ("ACCUM + RSI>55", "#15803d") if (c_d["rsi"] >= 55.0 and g.get("above_50")) else ("OBSERVED", "#0284c7")
         return [
             ("Mark Minervini Trend Template", "Daily / Wkly", g["min_stat"], g["min_col"]),
             ("Stan Weinstein Stage 2", "Weekly", g["weinstein_stat"], g["weinstein_col"]),
@@ -7617,7 +7617,7 @@ def generate_stock_battle_card_pdf(
     pass_kw = ("CONFIRMED", "ACTIVE", "QUALIFIED", "OUTPERFORMER", "BULLISH", "TIGHTENING", "ACCUMULATION", "INSIDE")
 
     def _sc_rank(st_str: str) -> int:
-        if any(k in st_str for k in ("CONFIRMED", "ACTIVE", "QUALIFIED", "OUTPERFORMER", "BULLISH", "ACCUMULATION")):
+        if any(k in st_str for k in ("CONFIRMED", "ACTIVE", "QUALIFIED", "OUTPERFORMER", "BULLISH", "ACCUM")):
             return 3
         if any(k in st_str for k in ("TIGHTENING", "INSIDE", "PARTIAL", "MODERATE", "BASING", "IN-LINE")):
             return 2
