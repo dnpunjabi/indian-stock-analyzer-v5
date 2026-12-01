@@ -7151,6 +7151,37 @@ def generate_stock_battle_card_pdf(
         peg_v = round(pe_v / cagr_p, 2) if (pe_v > 0 and cagr_p > 1.0) else 0.0
         high_52 = float(info.get("high_52w") or 0.0)
         dist_52h = ((cmp_v - high_52) / high_52 * 100.0) if high_52 > 0 else 0.0
+        q_s = info.get("q_sales", []) or []
+        q_p = info.get("q_pat", []) or []
+        q_yoy_s = ((float(q_s[-1]) - float(q_s[-5])) / float(q_s[-5]) * 100.0) if len(q_s) >= 5 and float(q_s[-5]) > 0 else 0.0
+        q_yoy_p = ((float(q_p[-1]) - float(q_p[-5])) / float(q_p[-5]) * 100.0) if len(q_p) >= 5 and float(q_p[-5]) > 0 else 0.0
+        r_rows = info.get("ratios_rows", {}) or {}
+        ccc_vals = r_rows.get("Cash Conversion Cycle") or []
+        ccc_now = int(_safe_float(ccc_vals[-1], 0)) if ccc_vals else 0
+        net_cash_v = float(info.get("net_cash") or 0.0)
+        wacc_v = float(info.get("wacc") or 13.0)
+        base_eps_v = float(info.get("base_eps") or 10.0)
+        term_pe_v = min(max(round(base_v / max(base_eps_v, 0.1) * 0.65, 1), 28.0), 35.0)
+        proj_g = max(min(max(cagr_p / 100.0, cagr_s / 100.0), 0.16), -0.9)
+        fwd_5y_v = round(base_eps_v * ((1.0 + proj_g) ** 5) * term_pe_v)
+        try:
+            from backend.valuation_expectations import solve_implied_eps_growth
+            hurdle_v = solve_implied_eps_growth(cmp_v, base_eps_v, discount_rate=max(wacc_v / 100.0, 0.08), exit_pe=term_pe_v, years=5)
+        except Exception:
+            hurdle_v = 12.0
+        gate_v = _evaluate_trend_and_screeners(
+            cmp_val=cmp_v,
+            sma20=float(info.get("sma20") or 0.0),
+            sma50=float(info.get("sma50") or 0.0),
+            sma150=float(info.get("sma150") or 0.0),
+            sma200=float(info.get("sma200") or 0.0),
+            low_52w=float(info.get("low_52w") or 0.0),
+            high_52w=high_52,
+            roce_val=float(info.get("roce_val") or 0.0),
+            de_val=float(info.get("de_val") or 0.0),
+            alpha_1y=float(info.get("alpha_1y") or 0.0),
+            rsi_val=float(info.get("rsi_val") or 50.0),
+        )
         return {
             "sym": sym,
             "name": _sanitize_pdf_text(str(info.get("comp_name") or sym)),
@@ -7197,6 +7228,16 @@ def generate_stock_battle_card_pdf(
             "sw": sw,
             "is_lender": bool(dcf_t.get("is_lending_fin", False)),
             "exit_mult": float(dcf_t.get("base_mult", 30.0)),
+            "net_cash": net_cash_v,
+            "curr_rat": float(info.get("curr_rat") or 1.0),
+            "q_yoy_s": q_yoy_s,
+            "q_yoy_p": q_yoy_p,
+            "ccc_now": ccc_now,
+            "pledge": float(info.get("promoter_pledge_pct") or 0.0),
+            "hurdle": float(hurdle_v),
+            "fwd_5y": fwd_5y_v,
+            "f_act": int(gate_v.get("found_active", 0)),
+            "m_act": int(gate_v.get("mom_active", 0)),
         }
 
     c1 = _unpack_card(i1, s1)
@@ -7316,8 +7357,12 @@ def generate_stock_battle_card_pdf(
         [Paragraph("ROCE % | ROE % | OPM %", td_lbl), Paragraph(f"{c1['roce']:.1f}% | {c1['roe']:.1f}% | {c1['opm']:.1f}%", td_num), Paragraph(f"{c2['roce']:.1f}% | {c2['roe']:.1f}% | {c2['opm']:.1f}%", td_num), _w_txt(c1["roce"], c2["roce"], True)],
         [Paragraph("CFO/PAT | Debt / Equity", td_lbl), Paragraph(f"{c1['cfo_pat']:.2f}x | {c1['de']:.2f}x", td_num), Paragraph(f"{c2['cfo_pat']:.2f}x | {c2['de']:.2f}x", td_num), _w_txt(c1["de"], c2["de"], False)],
         [Paragraph("Altman Z | Piotroski F-Score", td_lbl), Paragraph(f"Z: {c1['altman_z']:.1f} | F: {c1['piotroski']}/9", td_num), Paragraph(f"Z: {c2['altman_z']:.1f} | F: {c2['piotroski']}/9", td_num), _w_txt(c1["piotroski"], c2["piotroski"], True)],
+        [Paragraph("Net Cash/Debt | Current Ratio", td_lbl), Paragraph(f"{'Cash' if c1['net_cash']>=0 else 'Debt'} Rs. {abs(c1['net_cash']):,.0f} Cr | {c1['curr_rat']:.2f}x", td_num), Paragraph(f"{'Cash' if c2['net_cash']>=0 else 'Debt'} Rs. {abs(c2['net_cash']):,.0f} Cr | {c2['curr_rat']:.2f}x", td_num), _w_txt(c1["net_cash"], c2["net_cash"], True)],
+        [Paragraph("Latest Qtr YoY (Sales / PAT)", td_lbl), Paragraph(f"{c1['q_yoy_s']:+.1f}% / {c1['q_yoy_p']:+.1f}%", td_num), Paragraph(f"{c2['q_yoy_s']:+.1f}% / {c2['q_yoy_p']:+.1f}%", td_num), _w_txt(c1["q_yoy_p"], c2["q_yoy_p"], True)],
+        [Paragraph("Working Cap CCC | Prom Pledge", td_lbl), Paragraph(f"{c1['ccc_now']}d | {c1['pledge']:.1f}%", td_num), Paragraph(f"{c2['ccc_now']}d | {c2['pledge']:.1f}%", td_num), _w_txt(c1["ccc_now"], c2["ccc_now"], False)],
         [Paragraph("Ownership (Prom / DII / FII)", td_lbl), Paragraph(f"{c1['prom']:.1f}% / {c1['dii']:.1f}% / {c1['fii']:.1f}%", td_num), Paragraph(f"{c2['prom']:.1f}% / {c2['dii']:.1f}% / {c2['fii']:.1f}%", td_num), _w_txt(c1["dii"] + c1["fii"], c2["dii"] + c2["fii"], True)],
         [Paragraph("Base DCF Fair Value (Bear→Bull)", td_lbl), Paragraph(f"<b>Rs. {c1['base_dcf']:,.0f} ({c1['dcf_up']:+.1f}%)</b> [{c1['bear_dcf']:,.0f}→{c1['bull_dcf']:,.0f}]", td_num), Paragraph(f"<b>Rs. {c2['base_dcf']:,.0f} ({c2['dcf_up']:+.1f}%)</b> [{c2['bear_dcf']:,.0f}→{c2['bull_dcf']:,.0f}]", td_num), _w_txt(c1["dcf_up"], c2["dcf_up"], True)],
+        [Paragraph("Rev DCF Hurdle | 5Y Fwd Target", td_lbl), Paragraph(f"{c1['hurdle']:+.1f}%/yr | Rs. {c1['fwd_5y']:,.0f}", td_num), Paragraph(f"{c2['hurdle']:+.1f}%/yr | Rs. {c2['fwd_5y']:,.0f}", td_num), _w_txt(c1["hurdle"], c2["hurdle"], False)],
     ]
     t_comp = Table(comp_rows, colWidths=[159, 145, 145, 90])
     t_comp.setStyle(TableStyle([
@@ -7374,6 +7419,7 @@ def generate_stock_battle_card_pdf(
         [Paragraph("Entry / Trigger Zone | Stop Loss", td_lbl), Paragraph(f"Rs. {sw1['entry_low']:,.0f}–{sw1['entry_high']:,.0f} | SL Rs. {sw1['stop_loss']:,.0f}", td_num), Paragraph(f"Rs. {sw2['entry_low']:,.0f}–{sw2['entry_high']:,.0f} | SL Rs. {sw2['stop_loss']:,.0f}", td_num), Paragraph("—", td_num)],
         [Paragraph("Targets (T1 / T2) &amp; R:R", td_lbl), Paragraph(f"Rs. {sw1['t1']:,.0f} / {sw1['t2']:,.0f} (<b>1:{sw1['rr_avg']:.1f}</b>)", td_num), Paragraph(f"Rs. {sw2['t1']:,.0f} / {sw2['t2']:,.0f} (<b>1:{sw2['rr_avg']:.1f}</b>)", td_num), _w_txt(sw1["rr_avg"], sw2["rr_avg"], True)],
         [Paragraph("RSI (14) | vs 200 SMA", td_lbl), Paragraph(f"{c1['rsi']:.1f} | {((c1['cmp']-c1['sma200'])/c1['sma200']*100 if c1['sma200']>0 else 0):+.1f}%", td_num), Paragraph(f"{c2['rsi']:.1f} | {((c2['cmp']-c2['sma200'])/c2['sma200']*100 if c2['sma200']>0 else 0):+.1f}%", td_num), _w_txt(c1["rsi"], c2["rsi"], True)],
+        [Paragraph("11-Screener Quant Pass", td_lbl), Paragraph(f"Found: {c1['f_act']}/4 | Mom: {c1['m_act']}/3", td_num), Paragraph(f"Found: {c2['f_act']}/4 | Mom: {c2['m_act']}/3", td_num), _w_txt(c1["f_act"] + c1["m_act"], c2["f_act"] + c2["m_act"], True)],
     ]
     t_sw = Table(sw_rows, colWidths=[159, 145, 145, 90])
     t_sw.setStyle(TableStyle([
