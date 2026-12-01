@@ -3585,12 +3585,15 @@ def _extract_dossier_intelligence(clean_sym: str) -> dict:
         import yfinance as yf
         _h1y = yf.Ticker(f"{clean_sym}.NS").history(period="1y", interval="1d")
         if _h1y is not None and not _h1y.empty and len(_h1y) >= 30:
-            _c = _h1y["Close"].astype(float)
-            _l = _h1y["Low"].astype(float)
-            _h = _h1y["High"].astype(float)
-            low_52w = float(_l.min())
-            high_52w = max(float(_h.max()), cmp_val)
-            chg_1y = round((float(_c.iloc[-1]) / float(_c.iloc[0]) - 1.0) * 100.0, 1)
+            _c = _h1y["Close"].dropna().astype(float)
+            _l = _h1y["Low"].dropna().astype(float)
+            _h = _h1y["High"].dropna().astype(float)
+            if len(_l) > 0:
+                low_52w = float(_l.min())
+            if len(_h) > 0:
+                high_52w = max(float(_h.max()), cmp_val)
+            if len(_c) >= 2:
+                chg_1y = round((float(_c.iloc[-1]) / float(_c.iloc[0]) - 1.0) * 100.0, 1)
             if len(_c) > 21:
                 chg_1m = round((float(_c.iloc[-1]) / float(_c.iloc[-22]) - 1.0) * 100.0, 1)
             if len(_c) > 63:
@@ -6546,7 +6549,7 @@ def generate_stock_tearsheet_pdf(
         raw = re.sub(r"\s+", " ", str(txt or "")).strip()
         if len(raw) > limit:
             window = raw[:limit]
-            sent_end = max(window.rfind(". "), window.rfind("; "))
+            sent_end = window.rfind(". ")
             if sent_end >= int(limit * 0.45):
                 raw = window[:sent_end + 1].strip()
             else:
@@ -6589,7 +6592,7 @@ def generate_stock_tearsheet_pdf(
     triad_data = [
         [
             Paragraph("COMPOSITE SCORE", th_st),
-            Paragraph("BEAR FLOOR (25x)", th_st),
+            Paragraph(f"BEAR FLOOR ({dcf_targets.get('bear_mult', 25.0):.0f}x)", th_st),
             Paragraph("BASE DCF FAIR VALUE", th_st),
             Paragraph("BULL EXPANSION", th_st),
             Paragraph("RISK / REWARD", th_st)
@@ -6880,14 +6883,17 @@ def generate_stock_tearsheet_pdf(
     y_pat_ts = y_pat[-5:] if len(y_pat) >= 5 else [1500.0]*5
     y_ocf_ts = y_ocf[-5:] if len(y_ocf) >= 5 else [1400.0]*5
     buf_ts_5y = _generate_annual_compounding_chart(y_lbl_ts, y_rev_ts, y_op_ts, y_pat_ts, y_ocf_ts)
+    is_lending_fin_ts = bool(dcf_targets.get("is_lending_fin", False))
+    exit_metric_ts = "P/E" if is_lending_fin_ts else "EV/EBITDA"
+    net_cash_ts = 0.0 if is_lending_fin_ts else net_cash
     t_ts_dcf = _build_dcf_sensitivity_table(
-        pv_5y, term_op, net_cash, shares_count, wacc, cmp_val, float(dcf_targets.get("base_mult", 30.0)),
-        th_st, body_st, td_num, col_widths=[48, 54, 54, 56, 52], font_size=5.1, pad_v=1.2, compact_hdr=True
+        pv_5y, term_op, net_cash_ts, shares_count, wacc, cmp_val, float(dcf_targets.get("base_mult", 30.0)),
+        th_st, body_st, td_num, col_widths=[48, 54, 54, 56, 52], font_size=5.1, pad_v=1.2, compact_hdr=True, exit_metric_lbl=exit_metric_ts
     )
 
     t_vis_strip = Table(
         [
-            [Paragraph("5-YEAR COMPOUNDING &amp; OCF/PAT % CASH CONVERSION", th_st), Paragraph("2D DCF SENSITIVITY (WACC vs. EXIT EV/EBITDA | *BASE)", th_st)],
+            [Paragraph("5-YEAR COMPOUNDING &amp; OCF/PAT % CASH CONVERSION", th_st), Paragraph(f"2D DCF SENSITIVITY (WACC vs. EXIT {exit_metric_ts} | *BASE)", th_st)],
             [Image(buf_ts_5y, width=256, height=66), t_ts_dcf]
         ],
         colWidths=[262, 268]
@@ -6916,14 +6922,11 @@ def generate_stock_tearsheet_pdf(
     fwd_3y_ts = round(base_eps * ((1.0 + proj_cagr_ts)**3) * pe_3y_ts)
     fwd_5y_ts = round(base_eps * ((1.0 + proj_cagr_ts)**5) * term_pe_ts)
     fwd_5y_pv_ts = round(fwd_5y_ts / ((1.0 + wacc / 100.0)**5))
-    comp_hurdle_ts = 16.0
-    if base_eps > 0 and cmp_val > 0:
-        try:
-            hr = (cmp_val / 25.0) / base_eps
-            if hr > 0:
-                comp_hurdle_ts = float(((hr ** 0.2 - 1.0) * 100.0).real)
-        except Exception:
-            pass
+    try:
+        from backend.valuation_expectations import solve_implied_eps_growth
+        comp_hurdle_ts = solve_implied_eps_growth(cmp_val, base_eps, discount_rate=max(wacc / 100.0, 0.08), exit_pe=term_pe_ts, years=5)
+    except Exception:
+        comp_hurdle_ts = 16.0
 
     fwd_strip = [
         [
@@ -6989,11 +6992,16 @@ def generate_stock_tearsheet_pdf(
     story.append(Spacer(1, 2))
 
     # 4. Cycle Clock Verdict & Position-Sizing Strip
+    ts_inv_rule = (
+        f"ROE &lt; {max(roe_val*0.70, 10.0):.1f}% or P/B &lt; {max(pb_val*0.65, 1.0):.2f}x"
+        if is_lending_fin_ts
+        else f"OPM &lt; {opm_val*0.75:.1f}% or D/E &gt; {(max(de_val*2.5, 0.25) if de_val <= 0.80 else min(de_val*1.5, 3.50)):.2f}x"
+    )
     verdict_html = (
         f"<b>CYCLE CLOCK REGIME &amp; POSITION-SIZING VERDICT:</b> "
-        f"<font color='{reg_col}'><b>{regime_lbl}</b></font> &nbsp;|&nbsp; <font color='#475569'>DCF Inputs: WACC {wacc:.1f}% • Gordon 4.5% • Base Exit {dcf_targets.get('base_mult', 30.0):.1f}x EV/EBITDA</font><br/>"
+        f"<font color='{reg_col}'><b>{regime_lbl}</b></font> &nbsp;|&nbsp; <font color='#475569'>DCF Inputs: WACC {wacc:.1f}% • Gordon 4.5% • Base Exit {dcf_targets.get('base_mult', 30.0):.1f}x {exit_metric_ts}</font><br/>"
         f"• <b>Portfolio Allocation:</b> <b>{wt_txt}</b> | Risk Budget: 0.50% max NAV risk per trade.<br/>"
-        f"• <b>Valuation Anchor &amp; Invalidation:</b> {dcf_targets.get('bear_mult', 28.0):.0f}x DCF Floor (<b>Rs. {dcf_targets.get('bear', dcf_targets[28.0]):,.0f}</b>) &amp; 200 SMA (<b>Rs. {sma200:,.0f}</b>) | Invalidate if OPM &lt; {opm_val*0.75:.1f}% or D/E &gt; {max(de_val*2.5, 0.25):.2f}x."
+        f"• <b>Valuation Anchor &amp; Invalidation:</b> {dcf_targets.get('bear_mult', 28.0):.0f}x DCF Floor (<b>Rs. {dcf_targets.get('bear', dcf_targets[28.0]):,.0f}</b>) &amp; 200 SMA (<b>Rs. {sma200:,.0f}</b>) | Invalidate if {ts_inv_rule}."
     )
     t_verdict = Table([[Paragraph(verdict_html, body_st)]], colWidths=[530])
     t_verdict.setStyle(TableStyle([
