@@ -8285,8 +8285,8 @@ def handle_stock_comparison(query_text: str, recipient: Optional[str] = None) ->
         w_v = f"👉 *Winner: {b2}* (Cheaper P/E: *{pe2_str}* vs {pe1_str})"
     else:
         w_v = "👉 *Tie / Comparable Valuation*"
-    # DCF Fair Value & Swing Mode / R:R enrichment for Head-to-Head Battle
-    dcf_line_1 = dcf_line_2 = swing_line_1 = swing_line_2 = ""
+    # DCF Fair Value, Returns/Alpha/Capture & Swing Mode / R:R enrichment for Head-to-Head Battle
+    dcf_line_1 = dcf_line_2 = swing_line_1 = swing_line_2 = ret_line_1 = ret_line_2 = cap_line_1 = cap_line_2 = ""
     try:
         from backend.pdf_generator import _extract_dossier_intelligence, _compute_swing_setup
         di1 = _extract_dossier_intelligence(b1)
@@ -8301,10 +8301,12 @@ def handle_stock_comparison(query_text: str, recipient: Optional[str] = None) ->
             )
             d_str = f"₹ {b_dcf:,.0f} ({up_d:+.1f}%)"
             s_str = f"{sw_d['mode']} (Entry ₹{sw_d['entry_low']:,.0f}–{sw_d['entry_high']:,.0f} | SL ₹{sw_d['stop_loss']:,.0f} | R:R 1:{sw_d['rr_avg']:.1f})"
+            r_str = f"1M {float(di.get('chg_1m') or 0):+.1f}% | 3M {float(di.get('chg_3m') or 0):+.1f}% | 1Y {float(di.get('chg_1y') or 0):+.1f}% | 3Y {float(di.get('chg_3y') or 0):+.1f}% | Alpha {float(di.get('alpha_1y') or 0):+.1f}%"
+            c_str = f"Up {float(di.get('capture_up') or 0):.0f}% / Dn {float(di.get('capture_dn') or 0):.0f}% | MaxDD {float(di.get('max_dd') or 0):.1f}%"
             if idx_d == 0:
-                dcf_line_1, swing_line_1 = d_str, s_str
+                dcf_line_1, swing_line_1, ret_line_1, cap_line_1 = d_str, s_str, r_str, c_str
             else:
-                dcf_line_2, swing_line_2 = d_str, s_str
+                dcf_line_2, swing_line_2, ret_line_2, cap_line_2 = d_str, s_str, r_str, c_str
     except Exception:
         pass
 
@@ -8319,6 +8321,13 @@ def handle_stock_comparison(query_text: str, recipient: Optional[str] = None) ->
         val_rows.append(f"• Swing ({b2}): {swing_line_2}")
     val_rows.append(w_v)
     arena_details.append(("⚖️ *VALUATION, DCF & SWING SETUP*", val_rows))
+    if ret_line_1 and ret_line_2:
+        arena_details.append(("📈 *RETURNS, NIFTY ALPHA & RISK CAPTURE*", [
+            f"• {b1}: {ret_line_1}",
+            f"• {b2}: {ret_line_2}",
+            f"• Capture/DD ({b1}): {cap_line_1}",
+            f"• Capture/DD ({b2}): {cap_line_2}",
+        ]))
 
     # Crown Champion
     if pts1 > pts2:

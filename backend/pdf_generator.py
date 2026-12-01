@@ -7139,14 +7139,27 @@ def generate_stock_battle_card_pdf(
             float(info.get("high_52w") or 0.0),
         )
         sc = float(info.get("score_val") or 70.0)
+        sh_cats = info.get("sh_cats", {}) or {}
+        prom_l = float((sh_cats.get("Promoters") or [0.0])[-1])
+        dii_l = float((sh_cats.get("DIIs") or [0.0])[-1])
+        fii_l = float((sh_cats.get("FIIs") or [0.0])[-1])
+        cagr_s = info.get("cagr_sales", 0.0)
+        cagr_p = info.get("cagr_pat", 0.0)
+        cagr_s = float(cagr_s.real if isinstance(cagr_s, complex) else cagr_s)
+        cagr_p = float(cagr_p.real if isinstance(cagr_p, complex) else cagr_p)
+        pe_v = float(info.get("pe_val") or 0.0)
+        peg_v = round(pe_v / cagr_p, 2) if (pe_v > 0 and cagr_p > 1.0) else 0.0
+        high_52 = float(info.get("high_52w") or 0.0)
+        dist_52h = ((cmp_v - high_52) / high_52 * 100.0) if high_52 > 0 else 0.0
         return {
             "sym": sym,
             "name": _sanitize_pdf_text(str(info.get("comp_name") or sym)),
             "sector": _sanitize_pdf_text(str(info.get("sector") or "Equities")),
             "cmp": cmp_v,
             "mcap": float(info.get("mcap_val") or 0.0),
-            "pe": float(info.get("pe_val") or 0.0),
+            "pe": pe_v,
             "med_3y": float(info.get("med_3y") or 0.0),
+            "peg": peg_v,
             "ev_ebitda": float(info.get("ev_ebitda_val") or 0.0),
             "pb": float(info.get("pb_val") or 0.0),
             "roce": float(info.get("roce_val") or 0.0),
@@ -7154,8 +7167,25 @@ def generate_stock_battle_card_pdf(
             "opm": float(info.get("opm_val") or 0.0),
             "cfo_pat": float(info.get("cfo_pat") or 1.0),
             "de": float(info.get("de_val") or 0.0),
+            "cagr_sales": cagr_s,
+            "cagr_pat": cagr_p,
+            "altman_z": float(info.get("altman_z") or 0.0),
+            "piotroski": int(info.get("piotroski") or 0),
+            "chg_1w": float(info.get("chg_1w") or 0.0),
+            "chg_1m": float(info.get("chg_1m") or 0.0),
+            "chg_3m": float(info.get("chg_3m") or 0.0),
             "chg_1y": float(info.get("chg_1y") or 0.0),
+            "chg_3y": float(info.get("chg_3y") or 0.0),
             "alpha_1y": float(info.get("alpha_1y") or 0.0),
+            "beta": float(info.get("beta") or 1.0),
+            "capture_up": float(info.get("capture_up") or 100.0),
+            "capture_dn": float(info.get("capture_dn") or 100.0),
+            "max_dd": float(info.get("max_dd") or 0.0),
+            "recovery_days": int(info.get("recovery_days") or 0),
+            "dist_52h": dist_52h,
+            "prom": prom_l,
+            "dii": dii_l,
+            "fii": fii_l,
             "rsi": float(info.get("rsi_val") or 50.0),
             "sma200": float(info.get("sma200") or 0.0),
             "base_dcf": base_v,
@@ -7280,34 +7310,68 @@ def generate_stock_battle_card_pdf(
 
     comp_rows = [
         [Paragraph("INSTITUTIONAL METRIC", th_st), Paragraph(s1, th_st), Paragraph(s2, th_st), Paragraph("WINNER", th_st)],
-        [Paragraph("Market Cap (Rs. Cr)", td_lbl), Paragraph(f"Rs. {c1['mcap']:,.0f}", td_num), Paragraph(f"Rs. {c2['mcap']:,.0f}", td_num), _w_txt(c1["mcap"], c2["mcap"], True)],
-        [Paragraph("P/E Ratio (vs 3Y Med)", td_lbl), Paragraph(f"{c1['pe']:.1f}x ({c1['med_3y']:.1f}x)", td_num), Paragraph(f"{c2['pe']:.1f}x ({c2['med_3y']:.1f}x)", td_num), _w_txt(c1["pe"], c2["pe"], False)],
-        [Paragraph("EV/EBITDA (TTM) | P/B", td_lbl), Paragraph(f"{c1['ev_ebitda']:.1f}x | {c1['pb']:.1f}x", td_num), Paragraph(f"{c2['ev_ebitda']:.1f}x | {c2['pb']:.1f}x", td_num), _w_txt(c1["ev_ebitda"], c2["ev_ebitda"], False)],
-        [Paragraph("ROCE % | ROE %", td_lbl), Paragraph(f"{c1['roce']:.1f}% | {c1['roe']:.1f}%", td_num), Paragraph(f"{c2['roce']:.1f}% | {c2['roe']:.1f}%", td_num), _w_txt(c1["roce"], c2["roce"], True)],
-        [Paragraph("OPM % | CFO/PAT", td_lbl), Paragraph(f"{c1['opm']:.1f}% | {c1['cfo_pat']:.2f}x", td_num), Paragraph(f"{c2['opm']:.1f}% | {c2['cfo_pat']:.2f}x", td_num), _w_txt(c1["cfo_pat"], c2["cfo_pat"], True)],
-        [Paragraph("Debt / Equity", td_lbl), Paragraph(f"{c1['de']:.2f}x", td_num), Paragraph(f"{c2['de']:.2f}x", td_num), _w_txt(c1["de"], c2["de"], False)],
-        [Paragraph("1Y Return | Nifty Alpha", td_lbl), Paragraph(f"{c1['chg_1y']:+.1f}% | {c1['alpha_1y']:+.1f}%", td_num), Paragraph(f"{c2['chg_1y']:+.1f}% | {c2['alpha_1y']:+.1f}%", td_num), _w_txt(c1["alpha_1y"], c2["alpha_1y"], True)],
-        [Paragraph("Base DCF Fair Value", td_lbl), Paragraph(f"<b>Rs. {c1['base_dcf']:,.0f} ({c1['dcf_up']:+.1f}%)</b>", td_num), Paragraph(f"<b>Rs. {c2['base_dcf']:,.0f} ({c2['dcf_up']:+.1f}%)</b>", td_num), _w_txt(c1["dcf_up"], c2["dcf_up"], True)],
-        [Paragraph("DCF Bear Floor → Bull", td_lbl), Paragraph(f"Rs. {c1['bear_dcf']:,.0f} → Rs. {c1['bull_dcf']:,.0f}", td_num), Paragraph(f"Rs. {c2['bear_dcf']:,.0f} → Rs. {c2['bull_dcf']:,.0f}", td_num), Paragraph("—", td_num)],
+        [Paragraph("Market Cap | 4Y Sales / PAT CAGR", td_lbl), Paragraph(f"Rs. {c1['mcap']:,.0f} Cr | {c1['cagr_sales']:+.1f}% / {c1['cagr_pat']:+.1f}%", td_num), Paragraph(f"Rs. {c2['mcap']:,.0f} Cr | {c2['cagr_sales']:+.1f}% / {c2['cagr_pat']:+.1f}%", td_num), _w_txt(c1["cagr_pat"], c2["cagr_pat"], True)],
+        [Paragraph("P/E (vs 3Y Med) | PEG Ratio", td_lbl), Paragraph(f"{c1['pe']:.1f}x ({c1['med_3y']:.1f}x) | {c1['peg']:.2f}x", td_num), Paragraph(f"{c2['pe']:.1f}x ({c2['med_3y']:.1f}x) | {c2['peg']:.2f}x", td_num), _w_txt(c1["pe"], c2["pe"], False)],
+        [Paragraph("EV/EBITDA (TTM) | P/B Ratio", td_lbl), Paragraph(f"{c1['ev_ebitda']:.1f}x | {c1['pb']:.1f}x", td_num), Paragraph(f"{c2['ev_ebitda']:.1f}x | {c2['pb']:.1f}x", td_num), _w_txt(c1["ev_ebitda"], c2["ev_ebitda"], False)],
+        [Paragraph("ROCE % | ROE % | OPM %", td_lbl), Paragraph(f"{c1['roce']:.1f}% | {c1['roe']:.1f}% | {c1['opm']:.1f}%", td_num), Paragraph(f"{c2['roce']:.1f}% | {c2['roe']:.1f}% | {c2['opm']:.1f}%", td_num), _w_txt(c1["roce"], c2["roce"], True)],
+        [Paragraph("CFO/PAT | Debt / Equity", td_lbl), Paragraph(f"{c1['cfo_pat']:.2f}x | {c1['de']:.2f}x", td_num), Paragraph(f"{c2['cfo_pat']:.2f}x | {c2['de']:.2f}x", td_num), _w_txt(c1["de"], c2["de"], False)],
+        [Paragraph("Altman Z | Piotroski F-Score", td_lbl), Paragraph(f"Z: {c1['altman_z']:.1f} | F: {c1['piotroski']}/9", td_num), Paragraph(f"Z: {c2['altman_z']:.1f} | F: {c2['piotroski']}/9", td_num), _w_txt(c1["piotroski"], c2["piotroski"], True)],
+        [Paragraph("Ownership (Prom / DII / FII)", td_lbl), Paragraph(f"{c1['prom']:.1f}% / {c1['dii']:.1f}% / {c1['fii']:.1f}%", td_num), Paragraph(f"{c2['prom']:.1f}% / {c2['dii']:.1f}% / {c2['fii']:.1f}%", td_num), _w_txt(c1["dii"] + c1["fii"], c2["dii"] + c2["fii"], True)],
+        [Paragraph("Base DCF Fair Value (Bear→Bull)", td_lbl), Paragraph(f"<b>Rs. {c1['base_dcf']:,.0f} ({c1['dcf_up']:+.1f}%)</b> [{c1['bear_dcf']:,.0f}→{c1['bull_dcf']:,.0f}]", td_num), Paragraph(f"<b>Rs. {c2['base_dcf']:,.0f} ({c2['dcf_up']:+.1f}%)</b> [{c2['bear_dcf']:,.0f}→{c2['bull_dcf']:,.0f}]", td_num), _w_txt(c1["dcf_up"], c2["dcf_up"], True)],
     ]
     t_comp = Table(comp_rows, colWidths=[159, 145, 145, 90])
     t_comp.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#0f172a")),
         ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#cbd5e1")),
         ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.HexColor("#ffffff"), colors.HexColor("#f8fafc")]),
-        ("TOPPADDING", (0, 0), (-1, -1), 2.5),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 2.5),
+        ("TOPPADDING", (0, 0), (-1, -1), 1.8),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 1.8),
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
     ]))
     story.append(t_comp)
-    story.append(Spacer(1, 5))
+    story.append(Spacer(1, 3.5))
+
+    # 4b. Multi-Timeframe Return Matrix & Market Capture / Drawdown Profile
+    ret_rows = [
+        [Paragraph("RETURNS, ALPHA &amp; RISK", th_st), Paragraph("1W", th_st), Paragraph("1M", th_st), Paragraph("3M", th_st), Paragraph("1Y", th_st), Paragraph("3Y", th_st), Paragraph("1Y ALPHA", th_st)],
+        [Paragraph(f"<b>{s1}</b>", td_lbl), Paragraph(f"{c1['chg_1w']:+.1f}%", td_num), Paragraph(f"{c1['chg_1m']:+.1f}%", td_num), Paragraph(f"{c1['chg_3m']:+.1f}%", td_num), Paragraph(f"{c1['chg_1y']:+.1f}%", td_num), Paragraph(f"{c1['chg_3y']:+.1f}%", td_num), Paragraph(f"<b>{c1['alpha_1y']:+.1f}%</b>", td_num)],
+        [Paragraph(f"<b>{s2}</b>", td_lbl), Paragraph(f"{c2['chg_1w']:+.1f}%", td_num), Paragraph(f"{c2['chg_1m']:+.1f}%", td_num), Paragraph(f"{c2['chg_3m']:+.1f}%", td_num), Paragraph(f"{c2['chg_1y']:+.1f}%", td_num), Paragraph(f"{c2['chg_3y']:+.1f}%", td_num), Paragraph(f"<b>{c2['alpha_1y']:+.1f}%</b>", td_num)],
+    ]
+    t_ret_bc = Table(ret_rows, colWidths=[125, 62, 62, 62, 62, 68, 98])
+    t_ret_bc.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1e293b")),
+        ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#cbd5e1")),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.HexColor("#ffffff"), colors.HexColor("#f8fafc")]),
+        ("TOPPADDING", (0, 0), (-1, -1), 1.8),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 1.8),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+    ]))
+    story.append(t_ret_bc)
+    story.append(Spacer(1, 3.5))
+
+    risk_rows = [
+        [Paragraph("MARKET CAPTURE &amp; DRAWDOWN", th_st), Paragraph(s1, th_st), Paragraph(s2, th_st), Paragraph("EDGE", th_st)],
+        [Paragraph("Up-Market | Down-Market Capture", td_lbl), Paragraph(f"{c1['capture_up']:.1f}% | {c1['capture_dn']:.1f}%", td_num), Paragraph(f"{c2['capture_up']:.1f}% | {c2['capture_dn']:.1f}%", td_num), _w_txt(c1["capture_up"] - c1["capture_dn"], c2["capture_up"] - c2["capture_dn"], True)],
+        [Paragraph("Max 1Y Drawdown | Recovery", td_lbl), Paragraph(f"{c1['max_dd']:.1f}% | {c1['recovery_days']}d", td_num), Paragraph(f"{c2['max_dd']:.1f}% | {c2['recovery_days']}d", td_num), _w_txt(c1["max_dd"], c2["max_dd"], True)],
+        [Paragraph("Market Beta | Dist to 52W High", td_lbl), Paragraph(f"{c1['beta']:.2f}x | {c1['dist_52h']:+.1f}%", td_num), Paragraph(f"{c2['beta']:.2f}x | {c2['dist_52h']:+.1f}%", td_num), _w_txt(c1["beta"], c2["beta"], False)],
+    ]
+    t_risk_bc = Table(risk_rows, colWidths=[159, 145, 145, 90])
+    t_risk_bc.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#0f172a")),
+        ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#cbd5e1")),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.HexColor("#ffffff"), colors.HexColor("#f8fafc")]),
+        ("TOPPADDING", (0, 0), (-1, -1), 1.8),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 1.8),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+    ]))
+    story.append(t_risk_bc)
+    story.append(Spacer(1, 3.5))
 
     # 5. Tactical Swing Comparison (2-8 Weeks)
     sw1, sw2 = c1["sw"], c2["sw"]
     sw_rows = [
         [Paragraph("TACTICAL SWING (2–8W)", th_st), Paragraph(f"{s1} ({sw1['mode']})", th_st), Paragraph(f"{s2} ({sw2['mode']})", th_st), Paragraph("EDGE", th_st)],
-        [Paragraph("Entry / Trigger Zone", td_lbl), Paragraph(f"Rs. {sw1['entry_low']:,.0f} – {sw1['entry_high']:,.0f}", td_num), Paragraph(f"Rs. {sw2['entry_low']:,.0f} – {sw2['entry_high']:,.0f}", td_num), Paragraph("—", td_num)],
-        [Paragraph("Strict Stop Loss", td_lbl), Paragraph(f"Rs. {sw1['stop_loss']:,.0f}", td_num), Paragraph(f"Rs. {sw2['stop_loss']:,.0f}", td_num), Paragraph("—", td_num)],
+        [Paragraph("Entry / Trigger Zone | Stop Loss", td_lbl), Paragraph(f"Rs. {sw1['entry_low']:,.0f}–{sw1['entry_high']:,.0f} | SL Rs. {sw1['stop_loss']:,.0f}", td_num), Paragraph(f"Rs. {sw2['entry_low']:,.0f}–{sw2['entry_high']:,.0f} | SL Rs. {sw2['stop_loss']:,.0f}", td_num), Paragraph("—", td_num)],
         [Paragraph("Targets (T1 / T2) &amp; R:R", td_lbl), Paragraph(f"Rs. {sw1['t1']:,.0f} / {sw1['t2']:,.0f} (<b>1:{sw1['rr_avg']:.1f}</b>)", td_num), Paragraph(f"Rs. {sw2['t1']:,.0f} / {sw2['t2']:,.0f} (<b>1:{sw2['rr_avg']:.1f}</b>)", td_num), _w_txt(sw1["rr_avg"], sw2["rr_avg"], True)],
         [Paragraph("RSI (14) | vs 200 SMA", td_lbl), Paragraph(f"{c1['rsi']:.1f} | {((c1['cmp']-c1['sma200'])/c1['sma200']*100 if c1['sma200']>0 else 0):+.1f}%", td_num), Paragraph(f"{c2['rsi']:.1f} | {((c2['cmp']-c2['sma200'])/c2['sma200']*100 if c2['sma200']>0 else 0):+.1f}%", td_num), _w_txt(c1["rsi"], c2["rsi"], True)],
     ]
@@ -7316,12 +7380,12 @@ def generate_stock_battle_card_pdf(
         ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1e293b")),
         ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#cbd5e1")),
         ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.HexColor("#ffffff"), colors.HexColor("#f8fafc")]),
-        ("TOPPADDING", (0, 0), (-1, -1), 2.5),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 2.5),
+        ("TOPPADDING", (0, 0), (-1, -1), 1.8),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 1.8),
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
     ]))
     story.append(t_sw)
-    story.append(Spacer(1, 5))
+    story.append(Spacer(1, 3.5))
 
     # 6. Decision Verdict & Notice
     verdict_t = Table([[Paragraph(
