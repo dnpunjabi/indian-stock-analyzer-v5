@@ -7860,7 +7860,12 @@ def generate_stock_battle_card_pdf(
         ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
     ]))
     story.append(charts_strip)
-    story.append(Spacer(1, 5))
+    story.append(Spacer(1, 2))
+    story.append(Paragraph(
+        f"<i>How to read: Bottom ratio strip &gt; 100 (Blue) means {s1} outperformed {s2} over 1Y; &lt; 100 (Green) means {s2} led.</i>",
+        ParagraphStyle("BCNote2", parent=sub_st, fontSize=5.8, leading=7.5, textColor=colors.HexColor("#475569"), alignment=1),
+    ))
+    story.append(Spacer(1, 3))
 
     # Full 11-Screener Head-to-Head Matrix
     g1, g2 = c1["gate"], c2["gate"]
@@ -8137,9 +8142,22 @@ def generate_stock_battle_card_pdf(
     w_hi, w_lo = (70, 30) if score_gap >= 6.0 else ((60, 40) if score_gap >= 2.0 else (55, 45))
     vol_win = s1 if (abs(c1["max_dd"]) + c1["beta"] * 10.0) <= (abs(c2["max_dd"]) + c2["beta"] * 10.0) else s2
     flip_dcf = f"DCF upside &gt; {dcf_hi:+.1f}%" if dcf_hi > 0.0 else "positive DCF upside (&gt; 0%)"
+    corr_txt = "N/A"
+    try:
+        t1_c = f"{s1}.NS" if not s1.endswith((".NS", ".BO")) else s1
+        t2_c = f"{s2}.NS" if not s2.endswith((".NS", ".BO")) else s2
+        if close_df_1y is not None and not close_df_1y.empty and t1_c in close_df_1y.columns and t2_c in close_df_1y.columns:
+            rets = close_df_1y[[t1_c, t2_c]].pct_change().dropna()
+            if len(rets) >= 20:
+                rho = float(rets[t1_c].corr(rets[t2_c]))
+                div_note = "High co-movement (concentrate in leader)" if rho >= 0.65 else ("Moderate co-movement" if rho >= 0.45 else "Low correlation (strong diversification)")
+                corr_txt = f"<b>{rho:+.2f}</b> ({div_note})"
+    except Exception:
+        pass
     alloc_rows = [
         [Paragraph("PAIR-TRADE ALLOCATION &amp; FLIP TRIGGERS", th_st), Paragraph("RECOMMENDATION / THRESHOLD", th_st)],
         [Paragraph("Suggested Core Capital Split", td_lbl), Paragraph(f"<b>{w_hi}% {lt_win}</b> / <b>{w_lo}% {lt_lose}</b> (Composite gap: {score_gap:.1f} pts; Val edge: {val_win})", td_num)],
+        [Paragraph("1Y Daily Return Correlation (&rho;)", td_lbl), Paragraph(corr_txt, td_num)],
         [Paragraph("Volatility / Drawdown Sizing", td_lbl), Paragraph(f"<b>{vol_win}</b> tolerates larger core tranche (Beta {c1['beta']:.2f}x vs {c2['beta']:.2f}x | MaxDD {c1['max_dd']:.1f}% vs {c2['max_dd']:.1f}%)", td_num)],
         [Paragraph(f"What Flips Verdict to {lt_lose}", td_lbl), Paragraph(f"Close {score_gap:.1f}-pt score gap via RSI &gt; 55 (now {lt_lose_c['rsi']:.1f}), ROCE &gt; {max(c1['roce'], c2['roce']):.1f}%, or {flip_dcf}", td_num)],
     ]
@@ -8148,12 +8166,17 @@ def generate_stock_battle_card_pdf(
         ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1e293b")),
         ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#cbd5e1")),
         ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.HexColor("#ffffff"), colors.HexColor("#f8fafc")]),
-        ("TOPPADDING", (0, 0), (-1, -1), 2.5),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 2.5),
+        ("TOPPADDING", (0, 0), (-1, -1), 2.2),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 2.2),
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
     ]))
     story.append(t_alloc)
-    story.append(Spacer(1, 5))
+    story.append(Spacer(1, 3))
+    story.append(Paragraph(
+        "<i>Guide: Pair-Trade Split tilts capital toward the higher-scoring compounder; lower correlation (&rho; &lt; 0.45) improves diversification when holding both.</i>",
+        ParagraphStyle("BCNote3", parent=sub_st, fontSize=5.8, leading=7.5, textColor=colors.HexColor("#475569"), alignment=1),
+    ))
+    story.append(Spacer(1, 3))
     story.append(Paragraph(
         "<i>REGULATORY NOTICE: Synthesized via quantitative models and audited filings for institutional research &amp; personal portfolio analysis only; not SEBI-registered investment advice.</i>",
         ParagraphStyle("BCFoot2", parent=sub_st, fontSize=6.2, textColor=colors.HexColor("#64748b"), alignment=1),
