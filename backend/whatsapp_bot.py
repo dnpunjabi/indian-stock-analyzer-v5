@@ -8016,7 +8016,7 @@ def handle_stock_comparison(query_text: str, recipient: Optional[str] = None) ->
                 st_num = st_diag.get("stage_number", 2)
                 st_name = st_diag.get("stage_name", f"Stage {st_num}")
                 met = st_diag.get("metrics", {})
-                ma_slope_val = float(met.get("ma_30w_slope_pct") or 0.0)
+                ma_slope_val = float(met.get("ma_30wk_slope_pct") or met.get("ma_30w_slope_pct") or 0.0)
                 ma_slope = f"{ma_slope_val:+.1f}%"
                 dist_52w = float(met.get("dist_52wk_high_pct") or 0.0)
         except Exception as e:
@@ -8356,6 +8356,7 @@ def handle_stock_comparison(query_text: str, recipient: Optional[str] = None) ->
             "Formatting Rules:\n"
             "- Use WhatsApp formatting (*bold* for symbols and metrics).\n"
             "- Strictly 3 bullets, under 420 characters total.\n"
+            "- NEVER claim a stock is near its 52W low if its distance to 52W High is above -15%.\n"
             "- No markdown tables or HTML."
         )
         u_p = (

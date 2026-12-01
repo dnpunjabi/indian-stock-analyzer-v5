@@ -7236,8 +7236,8 @@ def generate_stock_battle_card_pdf(
             "pledge": float(info.get("promoter_pledge_pct") or 0.0),
             "hurdle": float(hurdle_v),
             "fwd_5y": fwd_5y_v,
-            "f_act": int(gate_v.get("found_active", 0)),
-            "m_act": int(gate_v.get("mom_active", 0)),
+            "f_act": int(gate_v.get("foundational_count", 0)),
+            "m_act": int(gate_v.get("momentum_count", 0)),
         }
 
     c1 = _unpack_card(i1, s1)
@@ -7320,7 +7320,7 @@ def generate_stock_battle_card_pdf(
             Paragraph(f"{v2p:.0f}", td_num),
             Paragraph(f"<font color='{ec}'><b>{ed}</b></font>", td_num),
         ])
-    t_pil = Table(pillar_rows, colWidths=[105, 58, 58, 58])
+    t_pil = Table(pillar_rows, colWidths=[99, 58, 58, 64])
     t_pil.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1e293b")),
         ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#cbd5e1")),
@@ -7436,7 +7436,7 @@ def generate_stock_battle_card_pdf(
     # 6. Decision Verdict & Notice
     verdict_t = Table([[Paragraph(
         f"<b>INSTITUTIONAL BATTLE VERDICT:</b><br/>"
-        f"• <b>Long-Term Compounder Winner:</b> <font color='#15803d'><b>{lt_win}</b></font> leads overall Multi-Factor Quality ({c1['score']:.1f} vs {c2['score']:.1f}), while <font color='#0284c7'><b>{val_win}</b></font> offers higher Base DCF upside ({c1['dcf_up']:+.1f}% vs {c2['dcf_up']:+.1f}%).<br/>"
+        f"• <b>Long-Term Compounder Winner:</b> <font color='#15803d'><b>{lt_win}</b></font> leads overall Multi-Factor Quality ({c1['score']:.1f} vs {c2['score']:.1f}), while <font color='#0284c7'><b>{val_win}</b></font> offers higher Base DCF upside ({max(c1['dcf_up'], c2['dcf_up']):+.1f}% vs {min(c1['dcf_up'], c2['dcf_up']):+.1f}%).<br/>"
         f"• <b>Tactical Swing Winner:</b> <font color='#0284c7'><b>{sw_win}</b></font> offers the cleaner risk-adjusted swing setup (<b>1:{max(sw1['rr_avg'], sw2['rr_avg']):.1f}</b> R:R; {s1}: {sw1['mode']} vs {s2}: {sw2['mode']}).",
         body_st,
     )]], colWidths=[539])
