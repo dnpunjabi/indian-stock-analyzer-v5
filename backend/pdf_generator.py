@@ -3802,12 +3802,27 @@ def _extract_dossier_intelligence(clean_sym: str) -> dict:
         0.0
     )
 
-    q_score = 92.0 if roce_val >= 20.0 else (85.0 if roce_val >= 15.0 else (75.0 if roce_val >= 10.0 else 65.0))
-    v_score = 85.0 if pe_val <= 25.0 else (80.0 if pe_val <= 40.0 else (75.0 if pe_val <= 55.0 else 65.0))
-    m_score = 82.0 if (cmp_val > sma20 and cmp_val > sma50) else (78.0 if cmp_val > sma50 else 68.0)
-    g_score = 76.0 if c_sales_f >= 14.0 else (72.0 if c_sales_f >= 10.0 else (68.0 if c_sales_f >= 5.0 else 60.0))
-    s_score = 95.0 if de_val <= 0.05 else (90.0 if de_val <= 0.2 else (80.0 if de_val <= 0.5 else 65.0))
-    i_score = 88.0 if inst_total >= 88.0 else (85.0 if inst_total >= 75.0 else 75.0)
+    roce_pts = min(max(45.0 + roce_val * 1.6, 45.0), 90.0)
+    cfo_bonus = min(max((cfo_pat - 0.8) * 10.0, -6.0), 8.0)
+    q_score = round(min(max(roce_pts + cfo_bonus, 40.0), 98.0), 1)
+
+    pe_base = min(max(95.0 - (pe_val - 15.0) * 0.75, 45.0), 95.0) if pe_val > 0 else 65.0
+    med_adj = min(max(-prem_3y * 0.25, -10.0), 10.0)
+    v_score = round(min(max(pe_base + med_adj, 40.0), 96.0), 1)
+
+    ma_pts = 56.0 + (10.0 if cmp_val > sma20 else 0.0) + (10.0 if cmp_val > sma50 else 0.0) + (8.0 if cmp_val > sma200 else 0.0)
+    alpha_pts = min(max(alpha_1y * 0.35, -12.0), 12.0)
+    rsi_pts = min(max((rsi_val - 50.0) * 0.2, -5.0), 5.0)
+    m_score = round(min(max(ma_pts + alpha_pts + rsi_pts, 40.0), 96.0), 1)
+
+    c_pat_sc = cagr_pat.real if isinstance(cagr_pat, complex) else float(cagr_pat)
+    g_blend = 0.55 * c_sales_f + 0.45 * c_pat_sc
+    g_score = round(min(max(55.0 + g_blend * 1.4, 40.0), 96.0), 1)
+
+    s_raw = 96.0 - min(de_val, 3.0) * 22.0
+    s_score = round(min(max(82.0 if is_lending_fin else s_raw, 40.0), 98.0), 1)
+
+    i_score = round(min(max(55.0 + inst_total * 0.35 + (dii_val + fii_val) * 0.15, 50.0), 96.0), 1)
 
     scores_dict = {
         'solvency': s_score,
