@@ -7168,48 +7168,31 @@ def _generate_battle_1y_rs_chart(sym1: str, sym2: str, close_df=None) -> io.Byte
     return buf
 
 
-def _generate_battle_drawdown_chart(sym1: str, sym2: str, close_df=None) -> io.BytesIO:
-    """Renders 1-Year underwater drawdown curves (% off rolling 1Y peak) for S1 vs S2 vs Nifty 50."""
-    import matplotlib.dates as mdates
-    t1 = f"{sym1}.NS" if not sym1.endswith((".NS", ".BO")) else sym1
-    t2 = f"{sym2}.NS" if not sym2.endswith((".NS", ".BO")) else sym2
-    if close_df is None:
-        close_df = _fetch_battle_1y_df(sym1, sym2)
+def _generate_battle_returns_chart(sym1: str, c1: dict, sym2: str, c2: dict) -> io.BytesIO:
+    """Renders grouped bar chart comparing Multi-Horizon Returns (1W, 1M, 3M, 1Y, 3Y)."""
+    labels = ["1W", "1M", "3M", "1Y", "3Y"]
+    v1 = [c1["chg_1w"], c1["chg_1m"], c1["chg_3m"], c1["chg_1y"], c1["chg_3y"]]
+    v2 = [c2["chg_1w"], c2["chg_1m"], c2["chg_3m"], c2["chg_1y"], c2["chg_3y"]]
+    x = np.arange(len(labels))
+    w = 0.35
     fig, ax = plt.subplots(figsize=(3.7, 2.05), dpi=150)
     fig.patch.set_facecolor("#ffffff")
     ax.set_facecolor("#f8fafc")
-    plotted = False
-    min_dt, max_dt = None, None
-    try:
-        if close_df is not None and not close_df.empty:
-            for tk, lbl, col, ls, lw in [
-                (t1, sym1, "#0284c7", "-", 1.4),
-                (t2, sym2, "#16a34a", "-", 1.4),
-                ("^NSEI", "Nifty 50", "#64748b", "--", 1.0),
-            ]:
-                if tk in close_df.columns:
-                    s = close_df[tk].dropna()
-                    if len(s) >= 5 and float(s.max()) > 0:
-                        dd = (s / s.cummax() - 1.0) * 100.0
-                        ax.plot(dd.index, dd.values, color=col, linestyle=ls, linewidth=lw, label=f"{lbl} (Max {dd.min():.1f}%)")
-                        if ls == "-":
-                            ax.fill_between(dd.index, dd.values, 0, color=col, alpha=0.08)
-                        min_dt = s.index[0] if min_dt is None else min(min_dt, s.index[0])
-                        max_dt = s.index[-1] if max_dt is None else max(max_dt, s.index[-1])
-                        plotted = True
-    except Exception:
-        pass
-    if not plotted:
-        ax.plot([0, 1], [0, 0], color="#94a3b8", linestyle="--", label="No Data")
-    else:
-        ax.set_xlim(min_dt, max_dt)
-        ax.xaxis.set_major_locator(mdates.MonthLocator(interval=2))
-        ax.xaxis.set_major_formatter(mdates.DateFormatter("%b '%y"))
-    ax.axhline(0.0, color="#64748b", linewidth=0.7)
-    ax.set_title("1Y Drawdown Curve (% Off Peak)", fontsize=7.0, fontweight="bold", color="#0f172a", loc="left", pad=4)
-    ax.tick_params(axis="both", labelsize=5.5, labelcolor="#475569", length=2)
+    ax.bar(x - w / 2, v1, width=w, color="#0284c7", label=sym1)
+    ax.bar(x + w / 2, v2, width=w, color="#16a34a", label=sym2)
+    ax.axhline(0, color="#64748b", linewidth=0.7)
+    mx = max([abs(v) for v in (v1 + v2)] + [15.0])
+    mn = min([0.0] + v1 + v2)
+    ax.set_ylim(mn * 1.25 - 5.0, mx * 1.26 + 6.0)
+    for xi, a, b in zip(x, v1, v2):
+        ax.text(xi - w / 2, a + (mx * 0.035 if a >= 0 else -mx * 0.055), f"{a:+.0f}%", ha="center", va=("bottom" if a >= 0 else "top"), fontsize=5.1, fontweight="bold", color="#0369a1")
+        ax.text(xi + w / 2, b + (mx * 0.035 if b >= 0 else -mx * 0.055), f"{b:+.0f}%", ha="center", va=("bottom" if b >= 0 else "top"), fontsize=5.1, fontweight="bold", color="#15803d")
+    ax.set_xticks(x)
+    ax.set_xticklabels(labels, fontsize=5.8, fontweight="bold", color="#334155")
+    ax.set_title("Multi-Horizon Returns Comparison (%)", fontsize=7.0, fontweight="bold", color="#0f172a", loc="left", pad=4)
+    ax.tick_params(axis="y", labelsize=5.4, labelcolor="#475569", length=2)
     ax.grid(axis="y", linestyle=":", linewidth=0.5, color="#e2e8f0")
-    ax.legend(loc="lower left", fontsize=5.3, frameon=True, facecolor="#ffffff", edgecolor="#cbd5e1", borderpad=0.25)
+    ax.legend(loc="upper left", fontsize=5.5, ncol=2, frameon=False)
     for sp in ("top", "right", "left", "bottom"):
         ax.spines[sp].set_color("#cbd5e1")
         ax.spines[sp].set_linewidth(0.6)
@@ -7960,14 +7943,36 @@ def generate_stock_battle_card_pdf(
         ("RIGHTPADDING", (0, 0), (-1, -1), 8),
     ]))
     story.append(takeaway_t)
+    story.append(Spacer(1, 5))
+
+    # Page 2 Bottom: Tactical Trigger & Setup Levels Strip
+    sma1_buf = ((c1["cmp"] - c1["sma200"]) / c1["sma200"] * 100.0) if c1["sma200"] > 0 else 0.0
+    sma2_buf = ((c2["cmp"] - c2["sma200"]) / c2["sma200"] * 100.0) if c2["sma200"] > 0 else 0.0
+    trig_rows = [
+        [Paragraph("TACTICAL TRIGGER &amp; SETUP LEVELS", th_st), Paragraph(s1, th_st), Paragraph(s2, th_st), Paragraph("EDGE", th_st)],
+        [Paragraph("Distance to 52W Breakout | 200 SMA Cushion", td_lbl), Paragraph(f"{c1['dist_52h']:+.1f}% | {sma1_buf:+.1f}%", td_num), Paragraph(f"{c2['dist_52h']:+.1f}% | {sma2_buf:+.1f}%", td_num), _w_txt(c1["dist_52h"], c2["dist_52h"], True)],
+        [Paragraph("RSI (14) Momentum | Setup Mode", td_lbl), Paragraph(f"{c1['rsi']:.1f} | {sw1['mode']}", td_num), Paragraph(f"{c2['rsi']:.1f} | {sw2['mode']}", td_num), _w_txt(c1["rsi"], c2["rsi"], True)],
+        [Paragraph("Entry Trigger | Hard Stop Loss", td_lbl), Paragraph(f"Rs. {sw1['entry_low']:,.0f}–{sw1['entry_high']:,.0f} | SL Rs. {sw1['stop_loss']:,.0f}", td_num), Paragraph(f"Rs. {sw2['entry_low']:,.0f}–{sw2['entry_high']:,.0f} | SL Rs. {sw2['stop_loss']:,.0f}", td_num), Paragraph("—", td_num)],
+        [Paragraph("Targets (T1 / T2) | Risk-Reward", td_lbl), Paragraph(f"Rs. {sw1['t1']:,.0f} / {sw1['t2']:,.0f} (1:{sw1['rr_avg']:.1f})", td_num), Paragraph(f"Rs. {sw2['t1']:,.0f} / {sw2['t2']:,.0f} (1:{sw2['rr_avg']:.1f})", td_num), _w_txt(sw1["rr_avg"], sw2["rr_avg"], True)],
+    ]
+    t_trig = Table(trig_rows, colWidths=[165, 146, 146, 82])
+    t_trig.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1e293b")),
+        ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#cbd5e1")),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.HexColor("#ffffff"), colors.HexColor("#f8fafc")]),
+        ("TOPPADDING", (0, 0), (-1, -1), 2.5),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 2.5),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+    ]))
+    story.append(t_trig)
 
     # ══════════════════════════════════════════════════════════════════════════
-    # PAGE 3: DEEP-DIVE QUANT VISUALS (DRAWDOWN, OPM, VALUATION & SMART MONEY)
+    # PAGE 3: DEEP-DIVE QUANT VISUALS (RETURNS, OPM, VALUATION & SMART MONEY)
     # ══════════════════════════════════════════════════════════════════════════
     story.append(PageBreak())
 
     p3_hdr = Table([[
-        Paragraph(f"<b>{s1} vs. {s2} — RISK, MARGIN, VALUATION &amp; SMART MONEY CHARTS</b><br/><font color='#0284c7' size='7.5'>1Y Drawdown Resilience, Operating Margin Trajectory, DCF Margin of Safety &amp; Institutional Flow</font>", title_st),
+        Paragraph(f"<b>{s1} vs. {s2} — RETURNS, MARGIN, VALUATION &amp; SMART MONEY</b><br/><font color='#0284c7' size='7.5'>Multi-Horizon Returns, Operating Margin Trajectory, DCF Margin of Safety &amp; Institutional Quality</font>", title_st),
         Paragraph(f"<b>PAGE 3 OF 3</b><br/>{now_display}", ParagraphStyle("BCR3", parent=sub_st, alignment=2)),
     ]], colWidths=[390, 149])
     p3_hdr.setStyle(TableStyle([
@@ -7980,17 +7985,17 @@ def generate_stock_battle_card_pdf(
         ("RIGHTPADDING", (0, 0), (-1, -1), 8),
     ]))
     story.append(p3_hdr)
-    story.append(Spacer(1, 8))
+    story.append(Spacer(1, 6))
 
-    buf_dd_bc = _generate_battle_drawdown_chart(s1, s2, close_df=close_df_1y)
+    buf_ret_bc = _generate_battle_returns_chart(s1, c1, s2, c2)
     buf_opm_bc = _generate_battle_opm_pat_chart(s1, i1, s2, i2)
     buf_val_bc = _generate_battle_valuation_bullet_chart(s1, c1, s2, c2)
     buf_sh_bc = _generate_battle_shareholding_chart(s1, i1, s2, i2)
 
     p3_grid = Table(
         [
-            [Image(buf_dd_bc, width=262, height=150), Image(buf_opm_bc, width=262, height=150)],
-            [Image(buf_val_bc, width=262, height=150), Image(buf_sh_bc, width=262, height=150)],
+            [Image(buf_ret_bc, width=262, height=144), Image(buf_opm_bc, width=262, height=144)],
+            [Image(buf_val_bc, width=262, height=144), Image(buf_sh_bc, width=262, height=144)],
         ],
         colWidths=[269, 270],
     )
@@ -8001,31 +8006,63 @@ def generate_stock_battle_card_pdf(
         ("BOX", (1, 1), (1, 1), 0.5, colors.HexColor("#cbd5e1")),
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
         ("ALIGN", (0, 0), (-1, -1), "CENTER"),
-        ("TOPPADDING", (0, 0), (-1, -1), 6),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+        ("TOPPADDING", (0, 0), (-1, -1), 4),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
     ]))
     story.append(p3_grid)
-    story.append(Spacer(1, 8))
+    story.append(Spacer(1, 6))
 
     opm_win = s1 if c1["opm"] >= c2["opm"] else s2
-    dd_win = s1 if abs(c1["max_dd"]) <= abs(c2["max_dd"]) else s2
+    ret_1y_win = s1 if c1["chg_1y"] >= c2["chg_1y"] else s2
     inst_win = s1 if (c1["fii"] + c1["dii"]) >= (c2["fii"] + c2["dii"]) else s2
     p3_summary = Table([[Paragraph(
         f"<b>QUANT CHART SYNTHESIS:</b><br/>"
-        f"• <b>Drawdown &amp; Margin Edge:</b> <font color='#0284c7'><b>{dd_win}</b></font> exhibits shallower historical peak-to-trough drawdown ({c1['max_dd']:.1f}% vs {c2['max_dd']:.1f}%), while <font color='#15803d'><b>{opm_win}</b></font> sustains superior operating margins ({c1['opm']:.1f}% vs {c2['opm']:.1f}%).<br/>"
+        f"• <b>Returns &amp; Margin Edge:</b> <font color='#0284c7'><b>{ret_1y_win}</b></font> leads 1Y price momentum ({c1['chg_1y']:+.1f}% vs {c2['chg_1y']:+.1f}%), while <font color='#15803d'><b>{opm_win}</b></font> sustains superior operating margins ({c1['opm']:.1f}% vs {c2['opm']:.1f}%).<br/>"
         f"• <b>Valuation &amp; Smart Money:</b> <font color='#0284c7'><b>{val_win}</b></font> carries higher Base DCF margin of safety ({c1['dcf_up']:+.1f}% vs {c2['dcf_up']:+.1f}%), while <font color='#15803d'><b>{inst_win}</b></font> holds heavier institutional sponsorship ({c1['fii']+c1['dii']:.1f}% vs {c2['fii']+c2['dii']:.1f}%).",
         body_st,
     )]], colWidths=[539])
     p3_summary.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#f0f9ff")),
         ("BOX", (0, 0), (-1, -1), 0.6, colors.HexColor("#7dd3fc")),
-        ("TOPPADDING", (0, 0), (-1, -1), 6),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+        ("TOPPADDING", (0, 0), (-1, -1), 4),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
         ("LEFTPADDING", (0, 0), (-1, -1), 8),
         ("RIGHTPADDING", (0, 0), (-1, -1), 8),
     ]))
     story.append(p3_summary)
-    story.append(Spacer(1, 8))
+    story.append(Spacer(1, 6))
+
+    # Page 3 Bottom: Shareholding Breakdown & Capital Quality Scorecard
+    def _sh_delta(info_d: dict) -> tuple:
+        cats = info_d.get("sh_cats", {}) or {}
+        f_arr = cats.get("FIIs", [0.0]) or [0.0]
+        d_arr = cats.get("DIIs", [0.0]) or [0.0]
+        p_arr = cats.get("Public", [0.0]) or [0.0]
+        inst_now = float(f_arr[-1]) + float(d_arr[-1])
+        inst_prev = float(f_arr[0]) + float(d_arr[0])
+        return inst_now - inst_prev, float(p_arr[-1])
+
+    d_inst1, pub1 = _sh_delta(i1)
+    d_inst2, pub2 = _sh_delta(i2)
+    qual_rows = [
+        [Paragraph("SHAREHOLDING &amp; CAPITAL QUALITY SCORECARD", th_st), Paragraph(s1, th_st), Paragraph(s2, th_st), Paragraph("EDGE", th_st)],
+        [Paragraph("Ownership (Prom | FII | DII | Public)", td_lbl), Paragraph(f"{c1['prom']:.1f}% | {c1['fii']:.1f}% | {c1['dii']:.1f}% | {pub1:.1f}%", td_num), Paragraph(f"{c2['prom']:.1f}% | {c2['fii']:.1f}% | {c2['dii']:.1f}% | {pub2:.1f}%", td_num), _w_txt(c1["fii"] + c1["dii"], c2["fii"] + c2["dii"], True)],
+        [Paragraph("4Q Institutional Shift (FII+DII Delta) | Pledge", td_lbl), Paragraph(f"{d_inst1:+.1f} pp | {c1['pledge']:.1f}%", td_num), Paragraph(f"{d_inst2:+.1f} pp | {c2['pledge']:.1f}%", td_num), _w_txt(d_inst1, d_inst2, True)],
+        [Paragraph("Capital Return (ROCE | ROE | CFO/PAT)", td_lbl), Paragraph(f"{c1['roce']:.1f}% | {c1['roe']:.1f}% | {c1['cfo_pat']:.2f}x", td_num), Paragraph(f"{c2['roce']:.1f}% | {c2['roe']:.1f}% | {c2['cfo_pat']:.2f}x", td_num), _w_txt(c1["roce"], c2["roce"], True)],
+        [Paragraph("Balance Sheet (Altman Z | Piotroski F | D/E)", td_lbl), Paragraph(f"Z: {c1['altman_z']:.1f} | F: {c1['piotroski']}/9 | {c1['de']:.2f}x", td_num), Paragraph(f"Z: {c2['altman_z']:.1f} | F: {c2['piotroski']}/9 | {c2['de']:.2f}x", td_num), _w_txt(c1["piotroski"], c2["piotroski"], True)],
+        [Paragraph("Working Capital CCC | Net Debt / Cash", td_lbl), Paragraph(f"{c1['ccc_now']:.0f}d | {c1['net_cash']}", td_num), Paragraph(f"{c2['ccc_now']:.0f}d | {c2['net_cash']}", td_num), _w_txt(c1["ccc_now"], c2["ccc_now"], False)],
+    ]
+    t_qual = Table(qual_rows, colWidths=[165, 146, 146, 82])
+    t_qual.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#0f172a")),
+        ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#cbd5e1")),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.HexColor("#ffffff"), colors.HexColor("#f8fafc")]),
+        ("TOPPADDING", (0, 0), (-1, -1), 2.5),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 2.5),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+    ]))
+    story.append(t_qual)
+    story.append(Spacer(1, 6))
     story.append(Paragraph(
         "<i>REGULATORY NOTICE: Synthesized via quantitative models and audited filings for institutional research &amp; personal portfolio analysis only; not SEBI-registered investment advice.</i>",
         ParagraphStyle("BCFoot2", parent=sub_st, fontSize=6.2, textColor=colors.HexColor("#64748b"), alignment=1),
