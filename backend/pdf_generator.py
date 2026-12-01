@@ -7119,23 +7119,24 @@ def _fetch_battle_1y_df(sym1: str, sym2: str):
 
 
 def _generate_battle_1y_rs_chart(sym1: str, sym2: str, close_df=None) -> io.BytesIO:
-    """Renders 1-Year normalized relative performance (S1 vs S2 vs Nifty 50, Base = 100)."""
+    """Renders 1-Year normalized relative performance (S1 vs S2 vs Nifty 50) + S1/S2 leadership ratio."""
     import matplotlib.dates as mdates
     t1 = f"{sym1}.NS" if not sym1.endswith((".NS", ".BO")) else sym1
     t2 = f"{sym2}.NS" if not sym2.endswith((".NS", ".BO")) else sym2
     if close_df is None:
         close_df = _fetch_battle_1y_df(sym1, sym2)
-    fig, ax = plt.subplots(figsize=(3.7, 2.05), dpi=150)
+    fig, (ax, ax_r) = plt.subplots(2, 1, figsize=(3.7, 2.08), dpi=150, sharex=True, gridspec_kw={"height_ratios": [2.25, 1.0], "hspace": 0.14})
     fig.patch.set_facecolor("#ffffff")
     ax.set_facecolor("#f8fafc")
+    ax_r.set_facecolor("#f8fafc")
     plotted = False
     min_dt, max_dt = None, None
     try:
         if close_df is not None and not close_df.empty:
             for tk, lbl, col, ls, lw in [
-                (t1, sym1, "#0284c7", "-", 1.6),
-                (t2, sym2, "#16a34a", "-", 1.6),
-                ("^NSEI", "Nifty 50", "#64748b", "--", 1.1),
+                (t1, sym1, "#0284c7", "-", 1.5),
+                (t2, sym2, "#16a34a", "-", 1.5),
+                ("^NSEI", "Nifty 50", "#64748b", "--", 1.0),
             ]:
                 if tk in close_df.columns:
                     s = close_df[tk].dropna()
@@ -7145,22 +7146,35 @@ def _generate_battle_1y_rs_chart(sym1: str, sym2: str, close_df=None) -> io.Byte
                         min_dt = s.index[0] if min_dt is None else min(min_dt, s.index[0])
                         max_dt = s.index[-1] if max_dt is None else max(max_dt, s.index[-1])
                         plotted = True
+            if t1 in close_df.columns and t2 in close_df.columns:
+                pair = close_df[[t1, t2]].dropna()
+                if len(pair) >= 5 and float(pair[t1].iloc[0]) > 0 and float(pair[t2].iloc[0]) > 0:
+                    ratio = (pair[t1] / pair[t2])
+                    ratio_norm = (ratio / float(ratio.iloc[0])) * 100.0
+                    ax_r.plot(ratio_norm.index, ratio_norm.values, color="#7c3aed", linewidth=1.2)
+                    ax_r.fill_between(ratio_norm.index, ratio_norm.values, 100.0, where=(ratio_norm.values >= 100.0), interpolate=True, color="#0284c7", alpha=0.14)
+                    ax_r.fill_between(ratio_norm.index, ratio_norm.values, 100.0, where=(ratio_norm.values < 100.0), interpolate=True, color="#16a34a", alpha=0.14)
+                    ax_r.text(0.02, 0.78, f"{sym1}/{sym2} Ratio: {ratio_norm.iloc[-1]:.1f} ({ratio_norm.iloc[-1]-100:+.1f}%)", transform=ax_r.transAxes, fontsize=4.9, fontweight="bold", color="#5b21b6")
     except Exception:
         pass
     if not plotted:
         ax.plot([0, 1], [100, 100], color="#94a3b8", linestyle="--", label="Benchmark (100)")
     else:
-        ax.set_xlim(min_dt, max_dt)
-        ax.xaxis.set_major_locator(mdates.MonthLocator(interval=2))
-        ax.xaxis.set_major_formatter(mdates.DateFormatter("%b '%y"))
+        ax_r.set_xlim(min_dt, max_dt)
+        ax_r.xaxis.set_major_locator(mdates.MonthLocator(interval=2))
+        ax_r.xaxis.set_major_formatter(mdates.DateFormatter("%b '%y"))
     ax.axhline(100.0, color="#cbd5e1", linewidth=0.7, linestyle=":")
-    ax.set_title("1Y Relative Performance (Base = 100)", fontsize=7.0, fontweight="bold", color="#0f172a", loc="left", pad=4)
-    ax.tick_params(axis="both", labelsize=5.5, labelcolor="#475569", length=2)
+    ax_r.axhline(100.0, color="#94a3b8", linewidth=0.6, linestyle="--")
+    ax.set_title("1Y Relative Performance & Leadership Ratio (Base = 100)", fontsize=6.8, fontweight="bold", color="#0f172a", loc="left", pad=3)
+    ax.tick_params(axis="both", labelsize=5.2, labelcolor="#475569", length=2)
+    ax_r.tick_params(axis="both", labelsize=5.0, labelcolor="#475569", length=2)
     ax.grid(axis="y", linestyle=":", linewidth=0.5, color="#e2e8f0")
-    ax.legend(loc="upper left", fontsize=5.5, frameon=True, facecolor="#ffffff", edgecolor="#cbd5e1", borderpad=0.25)
-    for sp in ("top", "right", "left", "bottom"):
-        ax.spines[sp].set_color("#cbd5e1")
-        ax.spines[sp].set_linewidth(0.6)
+    ax_r.grid(axis="y", linestyle=":", linewidth=0.5, color="#e2e8f0")
+    ax.legend(loc="upper left", fontsize=5.1, frameon=True, facecolor="#ffffff", edgecolor="#cbd5e1", borderpad=0.2)
+    for axis in (ax, ax_r):
+        for sp in ("top", "right", "left", "bottom"):
+            axis.spines[sp].set_color("#cbd5e1")
+            axis.spines[sp].set_linewidth(0.6)
     plt.tight_layout()
     buf = io.BytesIO()
     fig.savefig(buf, format="png", dpi=150, bbox_inches="tight", pad_inches=0.04)
@@ -7779,27 +7793,28 @@ def generate_stock_battle_card_pdf(
     story.append(t_sw)
     story.append(Spacer(1, 3.5))
 
-    # 6. Decision Verdict & Notice
+    # 6. Role-Based Winner Pair Matrix (Core Compounder | Valuation/Hurdle | Tactical Swing)
     lt_hi, lt_lo = max(c1["score"], c2["score"]), min(c1["score"], c2["score"])
     dcf_hi, dcf_lo = max(c1["dcf_up"], c2["dcf_up"]), min(c1["dcf_up"], c2["dcf_up"])
-    dcf_phrase = (
-        f"offers higher Base DCF upside ({dcf_hi:+.1f}% vs {dcf_lo:+.1f}%)"
-        if dcf_hi > 0.0
-        else f"trades at a smaller DCF valuation premium ({dcf_hi:+.1f}% vs {dcf_lo:+.1f}%)"
-    )
-    verdict_t = Table([[Paragraph(
-        f"<b>INSTITUTIONAL BATTLE VERDICT:</b><br/>"
-        f"• <b>Long-Term Compounder Winner:</b> <font color='#15803d'><b>{lt_win}</b></font> leads overall Multi-Factor Quality ({lt_hi:.1f} vs {lt_lo:.1f}), while <font color='#0284c7'><b>{val_win}</b></font> {dcf_phrase}.<br/>"
-        f"• <b>Tactical Swing Winner:</b> <font color='#0284c7'><b>{sw_win}</b></font> offers the cleaner risk-adjusted swing setup (<b>1:{max(sw1['rr_avg'], sw2['rr_avg']):.1f}</b> R:R; {s1}: {sw1['mode']} vs {s2}: {sw2['mode']}).",
-        body_st,
-    )]], colWidths=[539])
+    lt_c = c1 if lt_win == s1 else c2
+    val_c, val_other = (c1, c2) if val_win == s1 else (c2, c1)
+    sw_c, sw_other = (c1, c2) if sw_win == s1 else (c2, c1)
+    sw_w_d, sw_l_d = (sw1, sw2) if sw_win == s1 else (sw2, sw1)
+    dcf_note = f"DCF Upside {dcf_hi:+.1f}% vs {dcf_lo:+.1f}%" if dcf_hi > 0.0 else f"DCF Prem {dcf_hi:+.1f}% vs {dcf_lo:+.1f}%"
+    role_rows = [
+        [Paragraph("ROLE-BASED DUEL VERDICT", th_st), Paragraph("WINNER", th_st), Paragraph("KEY DECIDING METRICS", th_st)],
+        [Paragraph("Core Compounder (3–5Y)", td_lbl), Paragraph(f"<font color='#15803d'><b>{lt_win}</b></font>", td_num), Paragraph(f"Composite {lt_hi:.1f} vs {lt_lo:.1f} | ROCE {lt_c['roce']:.1f}% | CFO/PAT {lt_c['cfo_pat']:.2f}x", td_num)],
+        [Paragraph("Valuation / Growth Hurdle", td_lbl), Paragraph(f"<font color='#0284c7'><b>{val_win}</b></font>", td_num), Paragraph(f"{dcf_note} | Rev DCF Hurdle {val_c['hurdle']:+.1f}% vs {val_other['hurdle']:+.1f}%/yr", td_num)],
+        [Paragraph("Tactical Swing (2–8W)", td_lbl), Paragraph(f"<font color='#0284c7'><b>{sw_win}</b></font>", td_num), Paragraph(f"R:R 1:{sw_w_d['rr_avg']:.1f} vs 1:{sw_l_d['rr_avg']:.1f} | RSI {sw_c['rsi']:.1f} ({sw_w_d['mode']})", td_num)],
+    ]
+    verdict_t = Table(role_rows, colWidths=[145, 78, 316])
     verdict_t.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#f0f9ff")),
-        ("BOX", (0, 0), (-1, -1), 0.6, colors.HexColor("#7dd3fc")),
-        ("TOPPADDING", (0, 0), (-1, -1), 4),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
-        ("LEFTPADDING", (0, 0), (-1, -1), 7),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 7),
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#0f172a")),
+        ("BACKGROUND", (0, 1), (-1, -1), colors.HexColor("#f0f9ff")),
+        ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#7dd3fc")),
+        ("TOPPADDING", (0, 0), (-1, -1), 1.8),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 1.8),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
     ]))
     story.append(verdict_t)
     story.append(Spacer(1, 4))
