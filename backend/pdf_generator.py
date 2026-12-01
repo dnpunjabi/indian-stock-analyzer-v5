@@ -7076,12 +7076,13 @@ def _generate_battle_radar_chart(
     v1 += v1[:1]
     v2 += v2[:1]
 
-    fig = plt.figure(figsize=(3.4, 2.2), dpi=150)
+    fig = plt.figure(figsize=(3.55, 2.25), dpi=150)
     fig.patch.set_facecolor("#ffffff")
     ax = plt.subplot(111, polar=True)
     ax.set_theta_offset(math.pi / 2)
     ax.set_theta_direction(-1)
-    plt.xticks(angles[:-1], cats, color="#1e293b", size=6.8, fontweight="bold")
+    plt.xticks(angles[:-1], cats, color="#1e293b", size=6.6, fontweight="bold")
+    ax.tick_params(axis="x", pad=6)
     ax.set_rlabel_position(0)
     plt.yticks([25, 50, 75, 100], ["25", "50", "75", "100"], color="#94a3b8", size=5.2)
     plt.ylim(0, 105)
@@ -7097,7 +7098,7 @@ def _generate_battle_radar_chart(
     ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.22), ncol=2, fontsize=6.5, frameon=False)
     plt.tight_layout()
     buf = io.BytesIO()
-    fig.savefig(buf, format="png", dpi=150, bbox_inches="tight", pad_inches=0.04)
+    fig.savefig(buf, format="png", dpi=150, bbox_inches="tight", pad_inches=0.10)
     buf.seek(0)
     plt.close(fig)
     return buf
@@ -7779,9 +7780,16 @@ def generate_stock_battle_card_pdf(
     story.append(Spacer(1, 3.5))
 
     # 6. Decision Verdict & Notice
+    lt_hi, lt_lo = max(c1["score"], c2["score"]), min(c1["score"], c2["score"])
+    dcf_hi, dcf_lo = max(c1["dcf_up"], c2["dcf_up"]), min(c1["dcf_up"], c2["dcf_up"])
+    dcf_phrase = (
+        f"offers higher Base DCF upside ({dcf_hi:+.1f}% vs {dcf_lo:+.1f}%)"
+        if dcf_hi > 0.0
+        else f"trades at a smaller DCF valuation premium ({dcf_hi:+.1f}% vs {dcf_lo:+.1f}%)"
+    )
     verdict_t = Table([[Paragraph(
         f"<b>INSTITUTIONAL BATTLE VERDICT:</b><br/>"
-        f"• <b>Long-Term Compounder Winner:</b> <font color='#15803d'><b>{lt_win}</b></font> leads overall Multi-Factor Quality ({c1['score']:.1f} vs {c2['score']:.1f}), while <font color='#0284c7'><b>{val_win}</b></font> offers higher Base DCF upside ({max(c1['dcf_up'], c2['dcf_up']):+.1f}% vs {min(c1['dcf_up'], c2['dcf_up']):+.1f}%).<br/>"
+        f"• <b>Long-Term Compounder Winner:</b> <font color='#15803d'><b>{lt_win}</b></font> leads overall Multi-Factor Quality ({lt_hi:.1f} vs {lt_lo:.1f}), while <font color='#0284c7'><b>{val_win}</b></font> {dcf_phrase}.<br/>"
         f"• <b>Tactical Swing Winner:</b> <font color='#0284c7'><b>{sw_win}</b></font> offers the cleaner risk-adjusted swing setup (<b>1:{max(sw1['rr_avg'], sw2['rr_avg']):.1f}</b> R:R; {s1}: {sw1['mode']} vs {s2}: {sw2['mode']}).",
         body_st,
     )]], colWidths=[539])
@@ -7931,7 +7939,7 @@ def generate_stock_battle_card_pdf(
     takeaway_t = Table([[Paragraph(
         f"<b>EXECUTION &amp; ALLOCATION TAKEAWAY (11-SCREENER AUDIT):</b><br/>"
         f"• <b>Quant Screener Score:</b> <b>{s1}</b> passes <b>{p_cnt1}/11</b> active institutional triggers vs <b>{s2}</b> passing <b>{p_cnt2}/11</b> (Screener Leader: <font color='#0284c7'><b>{scr_win}</b></font>).<br/>"
-        f"• <b>Pair-Trade / Allocation Tilt:</b> Favor <font color='#15803d'><b>{lt_win}</b></font> for core 3–5Y compounding ({c1['score']:.1f} vs {c2['score']:.1f}) and <font color='#0284c7'><b>{sw_win}</b></font> for 2–8W tactical swing setups (<b>1:{max(sw1['rr_avg'], sw2['rr_avg']):.1f}</b> R:R).",
+        f"• <b>Pair-Trade / Allocation Tilt:</b> Favor <font color='#15803d'><b>{lt_win}</b></font> for core 3–5Y compounding ({lt_hi:.1f} vs {lt_lo:.1f}) and <font color='#0284c7'><b>{sw_win}</b></font> for 2–8W tactical swing setups (<b>1:{max(sw1['rr_avg'], sw2['rr_avg']):.1f}</b> R:R).",
         body_st,
     )]], colWidths=[539])
     takeaway_t.setStyle(TableStyle([
@@ -8013,12 +8021,21 @@ def generate_stock_battle_card_pdf(
     story.append(Spacer(1, 6))
 
     opm_win = s1 if c1["opm"] >= c2["opm"] else s2
+    opm_hi, opm_lo = max(c1["opm"], c2["opm"]), min(c1["opm"], c2["opm"])
     ret_1y_win = s1 if c1["chg_1y"] >= c2["chg_1y"] else s2
-    inst_win = s1 if (c1["fii"] + c1["dii"]) >= (c2["fii"] + c2["dii"]) else s2
+    ret_hi, ret_lo = max(c1["chg_1y"], c2["chg_1y"]), min(c1["chg_1y"], c2["chg_1y"])
+    inst1_tot, inst2_tot = c1["fii"] + c1["dii"], c2["fii"] + c2["dii"]
+    inst_win = s1 if inst1_tot >= inst2_tot else s2
+    inst_hi, inst_lo = max(inst1_tot, inst2_tot), min(inst1_tot, inst2_tot)
+    p3_dcf_phrase = (
+        f"carries higher Base DCF margin of safety ({dcf_hi:+.1f}% vs {dcf_lo:+.1f}%)"
+        if dcf_hi > 0.0
+        else f"trades at a smaller DCF valuation premium ({dcf_hi:+.1f}% vs {dcf_lo:+.1f}%)"
+    )
     p3_summary = Table([[Paragraph(
         f"<b>QUANT CHART SYNTHESIS:</b><br/>"
-        f"• <b>Returns &amp; Margin Edge:</b> <font color='#0284c7'><b>{ret_1y_win}</b></font> leads 1Y price momentum ({c1['chg_1y']:+.1f}% vs {c2['chg_1y']:+.1f}%), while <font color='#15803d'><b>{opm_win}</b></font> sustains superior operating margins ({c1['opm']:.1f}% vs {c2['opm']:.1f}%).<br/>"
-        f"• <b>Valuation &amp; Smart Money:</b> <font color='#0284c7'><b>{val_win}</b></font> carries higher Base DCF margin of safety ({c1['dcf_up']:+.1f}% vs {c2['dcf_up']:+.1f}%), while <font color='#15803d'><b>{inst_win}</b></font> holds heavier institutional sponsorship ({c1['fii']+c1['dii']:.1f}% vs {c2['fii']+c2['dii']:.1f}%).",
+        f"• <b>Returns &amp; Margin Edge:</b> <font color='#0284c7'><b>{ret_1y_win}</b></font> leads 1Y price momentum ({ret_hi:+.1f}% vs {ret_lo:+.1f}%), while <font color='#15803d'><b>{opm_win}</b></font> sustains superior operating margins ({opm_hi:.1f}% vs {opm_lo:.1f}%).<br/>"
+        f"• <b>Valuation &amp; Smart Money:</b> <font color='#0284c7'><b>{val_win}</b></font> {p3_dcf_phrase}, while <font color='#15803d'><b>{inst_win}</b></font> holds heavier institutional sponsorship ({inst_hi:.1f}% vs {inst_lo:.1f}%).",
         body_st,
     )]], colWidths=[539])
     p3_summary.setStyle(TableStyle([
@@ -8042,6 +8059,9 @@ def generate_stock_battle_card_pdf(
         inst_prev = float(f_arr[0]) + float(d_arr[0])
         return inst_now - inst_prev, float(p_arr[-1])
 
+    def _fmt_net_cash(val: float) -> str:
+        return f"Cash Rs. {val:,.0f} Cr" if val >= 0 else f"Debt Rs. {abs(val):,.0f} Cr"
+
     d_inst1, pub1 = _sh_delta(i1)
     d_inst2, pub2 = _sh_delta(i2)
     qual_rows = [
@@ -8050,7 +8070,7 @@ def generate_stock_battle_card_pdf(
         [Paragraph("4Q Institutional Shift (FII+DII Delta) | Pledge", td_lbl), Paragraph(f"{d_inst1:+.1f} pp | {c1['pledge']:.1f}%", td_num), Paragraph(f"{d_inst2:+.1f} pp | {c2['pledge']:.1f}%", td_num), _w_txt(d_inst1, d_inst2, True)],
         [Paragraph("Capital Return (ROCE | ROE | CFO/PAT)", td_lbl), Paragraph(f"{c1['roce']:.1f}% | {c1['roe']:.1f}% | {c1['cfo_pat']:.2f}x", td_num), Paragraph(f"{c2['roce']:.1f}% | {c2['roe']:.1f}% | {c2['cfo_pat']:.2f}x", td_num), _w_txt(c1["roce"], c2["roce"], True)],
         [Paragraph("Balance Sheet (Altman Z | Piotroski F | D/E)", td_lbl), Paragraph(f"Z: {c1['altman_z']:.1f} | F: {c1['piotroski']}/9 | {c1['de']:.2f}x", td_num), Paragraph(f"Z: {c2['altman_z']:.1f} | F: {c2['piotroski']}/9 | {c2['de']:.2f}x", td_num), _w_txt(c1["piotroski"], c2["piotroski"], True)],
-        [Paragraph("Working Capital CCC | Net Debt / Cash", td_lbl), Paragraph(f"{c1['ccc_now']:.0f}d | {c1['net_cash']}", td_num), Paragraph(f"{c2['ccc_now']:.0f}d | {c2['net_cash']}", td_num), _w_txt(c1["ccc_now"], c2["ccc_now"], False)],
+        [Paragraph("Working Capital CCC | Net Debt / Cash", td_lbl), Paragraph(f"{c1['ccc_now']:.0f}d | {_fmt_net_cash(c1['net_cash'])}", td_num), Paragraph(f"{c2['ccc_now']:.0f}d | {_fmt_net_cash(c2['net_cash'])}", td_num), _w_txt(c1["ccc_now"], c2["ccc_now"], False)],
     ]
     t_qual = Table(qual_rows, colWidths=[165, 146, 146, 82])
     t_qual.setStyle(TableStyle([
