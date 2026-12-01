@@ -127,8 +127,12 @@ def _compute_swing_setup(
         zone_sub = "20D MA test &amp; volume dry-up"
         cmp_sub = "Above 20D MA support" if (sma200 <= 0 or cmp_val >= sma200) else "Recovery above 20D MA"
         trigger_txt = "Bullish reversal candle with volume dry-up on 20D MA / support test"
-        s1_v, s1_l = (sma20, "20D MA") if sma20 >= sma50 else (sma50, "50 SMA")
-        s2_v, s2_l = (sma50, "50 SMA") if sma20 >= sma50 else (sma20, "20D MA")
+        if 0 < sma50 <= cmp_val:
+            s1_v, s1_l = (sma20, "20D MA") if sma20 >= sma50 else (sma50, "50 SMA")
+            s2_v, s2_l = (sma50, "50 SMA") if sma20 >= sma50 else (sma20, "20D MA")
+        else:
+            s1_v, s1_l = sma20, "20D MA"
+            s2_v, s2_l = (low_52w if 0 < low_52w < sma20 else round(sma20 * 0.94, 0)), "52W/Swing Floor"
         levels_txt = f"S1: Rs. {s1_v:,.0f} ({s1_l}) | S2: Rs. {s2_v:,.0f} ({s2_l})"
         stop_sub = f"{((stop_loss - cmp_val) / cmp_val * 100):+.1f}% close below support" if cmp_val > 0 else "Below support"
     else:
@@ -2553,13 +2557,13 @@ def _generate_peer_bubble_scatter_chart(peers_data: List[Dict[str, Any]], target
             if y >= raw_max_roce - y_span * 0.18:
                 y_off = -14
                 va = 'top'
-            elif y <= raw_min_roce + y_span * 0.18:
+            elif y <= raw_min_roce + y_span * 0.24:
                 y_off = 14
                 va = 'bottom'
             elif close_neighbors:
                 higher_count = sum(1 for o in close_neighbors if _safe_float(o.get('roce'), 0.0) > y)
                 lower_count = sum(1 for o in close_neighbors if _safe_float(o.get('roce'), 0.0) <= y)
-                if higher_count >= lower_count and y > y_min + y_span * 0.18:
+                if higher_count >= lower_count and y > y_min + y_span * 0.24:
                     y_off = -16
                     va = 'top'
                 else:
@@ -2569,7 +2573,7 @@ def _generate_peer_bubble_scatter_chart(peers_data: List[Dict[str, Any]], target
                 y_off = 14 if (i % 2 == 0) else -16
                 va = 'bottom' if y_off > 0 else 'top'
 
-            if x < x_min + x_span * 0.18:
+            if x < x_min + x_span * 0.10:
                 x_off = 8
                 ha = 'left'
             elif x > x_max - x_span * 0.18:
@@ -3667,7 +3671,11 @@ def _extract_dossier_intelligence(clean_sym: str) -> dict:
         raw_ocf_base = raw_last_ocf
     capex_hist = [_safe_float(v, 0.0) for v in (cf_rows.get("Fixed assets purchased") or cf_rows.get("Purchase of fixed assets") or [])[-3:]]
     maint_capex = abs(sum(capex_hist) / len(capex_hist)) if capex_hist else (raw_ocf_base * 0.12)
-    start_fcf = round(max(raw_ocf_base - maint_capex, raw_ocf_base * 0.55), 0)
+    capex_ratio = (maint_capex / raw_ocf_base) if raw_ocf_base > 0 else 0.0
+    if capex_ratio > 0.45:
+        start_fcf = round(max(raw_ocf_base - min(maint_capex, raw_ocf_base * 0.85), raw_ocf_base * 0.15), 0)
+    else:
+        start_fcf = round(max(raw_ocf_base - maint_capex, raw_ocf_base * 0.45), 0)
     # Guard against exchange/clearing-float OCF > revenue outliers (e.g., MCX)
     if ttm_sales > 0 and start_fcf > ttm_sales * 0.55:
         start_fcf = round(min(start_fcf, ttm_sales * 0.55), 0)
@@ -3680,11 +3688,22 @@ def _extract_dossier_intelligence(clean_sym: str) -> dict:
     pv_proj = [f / ((1.0 + wacc/100.0)**(i+1)) for i, f in enumerate(fcf_proj)]
     pv_5y = sum(pv_proj)
 
-    # Dynamic Exit Multiple anchored to stock's 5Y median P/E (converted to EV/EBITDA proxy, clamped 18x-32x)
-    base_exit_mult = round(min(max(med_5y * 0.68, 18.0), 32.0), 1)
-    bear_exit_mult = round(max(base_exit_mult - 4.0, 14.0), 1)
-    bull_low_mult = round(base_exit_mult + 6.0, 1)
-    bull_high_mult = round(base_exit_mult + 8.0, 1)
+    # Dynamic Exit Multiple: anchor capital-intensive/leveraged businesses to EV/EBITDA rather than P/E
+    sec_ind_low = f"{sector} {industry}".lower()
+    is_cap_heavy = (de_val >= 1.0) or any(
+        k in sec_ind_low for k in ("utilit", "power", "energy", "metal", "infra", "telecom", "steel", "cement", "real estate")
+    )
+    if is_cap_heavy:
+        base_exit_mult = round(min(max(ev_ebitda_val * 0.95, 10.0), 16.0), 1) if ev_ebitda_val > 0 else 13.5
+    elif de_val < 0.8 and roce_val >= 18.0:
+        pe_proxy = min(max(med_5y * 0.68, 18.0), 32.0)
+        base_exit_mult = round(min(pe_proxy, max(ev_ebitda_val * 1.25, 22.0)), 1) if ev_ebitda_val > 0 else round(pe_proxy, 1)
+    else:
+        base_exit_mult = round(min(max(ev_ebitda_val * 0.95, 14.0), 24.0), 1) if ev_ebitda_val > 0 else round(min(max(med_5y * 0.55, 14.0), 24.0), 1)
+
+    bear_exit_mult = round(max(base_exit_mult - (3.0 if base_exit_mult <= 16.0 else 4.0), 8.0), 1)
+    bull_low_mult = round(base_exit_mult + (3.0 if base_exit_mult <= 16.0 else 6.0), 1)
+    bull_high_mult = round(base_exit_mult + (5.0 if base_exit_mult <= 16.0 else 8.0), 1)
 
     multiples = sorted(set([25.0, 28.0, 30.0, 38.0, 40.0, bear_exit_mult, base_exit_mult, bull_low_mult, bull_high_mult]))
     dcf_targets = {}
@@ -4189,8 +4208,8 @@ def _build_dcf_sensitivity_table(
 ) -> Table:
     """Builds a native vector ReportLab 4-column 2D DCF sensitivity matrix (WACC vs Exit EV/EBITDA)."""
     waccs_m = [round(max(wacc - 2.0, 9.0), 1), round(max(wacc - 1.0, 10.0), 1), wacc, round(wacc + 1.0, 1)]
-    bm = round(min(max(base_exit_mult, 14.0), 36.0), 1)
-    mults_m = [round(max(bm - 4.0, 10.0), 1), round(max(bm - 2.0, 12.0), 1), bm, round(bm + 4.0, 1)]
+    bm = round(min(max(base_exit_mult, 10.0), 36.0), 1)
+    mults_m = [round(max(bm - (3.0 if bm <= 16.0 else 4.0), 8.0), 1), round(max(bm - (1.5 if bm <= 16.0 else 2.0), 9.0), 1), bm, round(bm + (3.0 if bm <= 16.0 else 4.0), 1)]
     safe_sh_m = max(shares_count, 1.0)
     safe_cmp_m = max(cmp_val, 1.0)
 
@@ -4705,9 +4724,16 @@ def generate_stock_research_dossier_pdf(
     else:
         val_text = f"<b>Valuation Stance: FAIRLY VALUED / ACCUMULATE ON DIPS.</b> Trading within fair value range around Base DCF target (Rs. {base_dcf_target:,.0f}), balancing disciplined compounding with reasonable valuation multiples [See Section 8: 5Y DCF Bridge]."
 
-    gear_label = "virtually zero debt" if de_val < 0.1 else "prudent debt"
+    if de_val < 0.1:
+        gear_phrase = "virtually zero debt gearing"
+    elif de_val <= 0.65:
+        gear_phrase = "prudent debt gearing"
+    elif de_val <= 1.25:
+        gear_phrase = "moderate financial leverage"
+    else:
+        gear_phrase = "a capital-intensive leveraged balance sheet"
     thesis_verdict = (
-        f"<b>Executive Stance:</b> {comp_name} exhibits premier operating stability supported by {gear_label} gearing ({de_val:.2f}x D/E), consistent {roce_val:.1f}% ROCE compounding, and disciplined working capital. "
+        f"<b>Executive Stance:</b> {comp_name} exhibits premier operating stability supported by {gear_phrase} ({de_val:.2f}x D/E), consistent {roce_val:.1f}% ROCE compounding, and disciplined working capital. "
         f"{val_text}<br/>"
         f"<i>Multi-Factor Score Breakdown: Solvency 25% ({scores_dict['solvency']:.0f}), Quality 25% ({scores_dict['quality']:.0f}), Institutional 20% ({scores_dict['institutional']:.0f}), Momentum 15% ({scores_dict['momentum']:.0f}), Growth 10% ({scores_dict['growth']:.0f}), Valuation 5% ({scores_dict['valuation']:.0f}) = {score_val:.1f}/100 ({tier_label}).</i>"
     )
@@ -5328,6 +5354,8 @@ def generate_stock_research_dossier_pdf(
             "mcap": pr["mcap"],
             "is_target": is_tgt
         })
+        tgt_grade = f"{score_val:.1f} (Leader)" if score_val >= 80 else (f"{score_val:.1f} (Tier 2)" if score_val >= 65 else f"{score_val:.1f} (Tier 3)")
+        tgt_col = "#15803d" if score_val >= 80 else ("#0284c7" if score_val >= 65 else "#b91c1c")
         peer_data.append([
             Paragraph(f"<b>{lbl}</b>" if is_tgt else lbl, td_style),
             Paragraph(f"Rs. {pr['cmp']:,.1f}" if pr['cmp'] > 0 else "—", td_num),
@@ -5336,7 +5364,7 @@ def generate_stock_research_dossier_pdf(
             Paragraph(f"{pr['roce']:.1f}%", td_num),
             Paragraph(f"{pr['sales_3y']:+.1f}%", td_num),
             Paragraph(f"{pr['de']:.2f}x", td_num),
-            Paragraph(f"<font color='#15803d'><b>{score_val} (Leader)</b></font>" if is_tgt else "Peer", td_style)
+            Paragraph(f"<font color='{tgt_col}'><b>{tgt_grade}</b></font>" if is_tgt else "Peer", td_style)
         ])
 
     buf_peer_scatter = _generate_peer_bubble_scatter_chart(peers_scatter_list, clean_sym)
@@ -6318,7 +6346,7 @@ def generate_stock_research_dossier_pdf(
                 f"• <b>Intrinsic Fair Value Band (PV Today):</b> Rs. {bear_floor_val:,.0f} ({bear_exit_mult:.0f}x Floor) – Rs. {base_target:,.0f} ({base_exit_mult:.1f}x Base) | Extended Scarcity: Rs. {bull_target_high:,.0f} ({bull_high_mult:.0f}x)<br/>"
                 f"• <b>Multi-Year Forward Targets:</b> 1Y: Rs. {fwd_1y:,.0f} ({((fwd_1y-cmp_val)/cmp_val*100):+.1f}% @ {pe_1y:.0f}x PE) | 3Y: Rs. {fwd_3y:,.0f} ({((fwd_3y-cmp_val)/cmp_val*100):+.1f}% @ {pe_3y:.0f}x PE) | 5Y: Rs. {fwd_5y:,.0f} ({((fwd_5y-cmp_val)/cmp_val*100):+.1f}% @ {pe_5y:.0f}x PE | Discounted PV: Rs. {fwd_5y_pv:,.0f})<br/>"
                 f"• <b>Hold Core Rationale:</b> {inv_rationale}<br/>"
-                f"• <b>Thesis Invalidation:</b> Operating Margins &lt; {opm_val*0.75:.1f}% (25% margin contraction from TTM {opm_val:.1f}%) or Debt/Equity &gt; {max(de_val*2.5, 0.25):.2f}x<br/>"
+                f"• <b>Thesis Invalidation:</b> Operating Margins &lt; {opm_val*0.75:.1f}% (25% margin contraction from TTM {opm_val:.1f}%) or Debt/Equity &gt; {(max(de_val*2.5, 0.25) if de_val <= 0.80 else min(de_val*1.5, 3.50)):.2f}x<br/>"
                 f"• <b>Balance Sheet Quality:</b> {bs_quality_text}",
                 body_style
             )
