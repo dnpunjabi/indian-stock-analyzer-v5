@@ -322,8 +322,13 @@ def extract_pe_bands_and_profile(symbol: str) -> Dict[str, Any]:
             p = json.loads(row["profile_json"])
             res["company_name"] = p.get("company_name", clean_sym)
             res["sector"] = p.get("sector", "Indian Equities")
+            res["industry"] = p.get("industry", "")
             f = p.get("fundamentals", {})
             pe_b = p.get("pe_bands", {})
+            capm = p.get("capm_risk_nifty50", {}) or {}
+            beta_v = float(capm.get("beta") or f.get("beta") or 0.85)
+            res["beta"] = beta_v
+            res["capm_ke_pct"] = round(6.85 + beta_v * 6.50, 2)
 
             res["current_pe"] = float(f.get("pe_ratio") or 0.0)
             res["roe_pct"] = float(f.get("roe_pct") or 18.0)
@@ -526,8 +531,9 @@ def generate_valuation_expectations(
     base_scenario = calculate_scenario(cmp_val, eps, base_growth, base_exit_pe, 5)
     bull_scenario = calculate_scenario(cmp_val, eps, bull_growth, bull_exit_pe, 5)
 
-    # 6. Pillar 4: Dual Reverse DCF Growth Hurdles
-    discount_rate = 0.115  # 11.5% Institutional Hurdle Rate / Cost of Equity
+    # 6. Pillar 4: Dual Reverse DCF Growth Hurdles (synced with dynamic CAPM Cost of Equity Ke)
+    ke_pct = float(prof_data.get("capm_ke_pct") or 11.5)
+    discount_rate = round(max(ke_pct / 100.0, 0.08), 4)
     implied_growth_flat = solve_implied_eps_growth(
         cmp=cmp_val,
         eps=eps,
@@ -559,17 +565,36 @@ def generate_valuation_expectations(
     roce = prof_data.get("roce_pct", 22.0)
     de = prof_data.get("debt_to_equity", 0.1)
 
+    sec_ind_low = f"{prof_data.get('sector', '')} {prof_data.get('industry', '')}".lower()
+    is_lending_fin = any(
+        k in sec_ind_low for k in ("bank", "nbfc", "housing finance", "microfinance", "lending")
+    ) or (de >= 0.8 and "financial" in sec_ind_low)
+    is_cap_heavy = (not is_lending_fin) and (
+        de >= 1.0 or any(k in sec_ind_low for k in ("utilit", "power", "energy", "metal", "infra", "telecom", "steel", "cement", "real estate"))
+    )
+    elite_rich_ok = (
+        (roe >= 15.0) if is_lending_fin
+        else ((cfo_ratio >= 100.0 and roe >= 12.0) if is_cap_heavy else (cfo_ratio >= 80.0 and roe >= 18.0 and roce >= 22.0 and de <= 0.2))
+    )
+    deep_bal_ok = (
+        (roe >= 13.0) if is_lending_fin
+        else ((cfo_ratio >= 75.0 and de <= 2.5) if is_cap_heavy else (cfo_ratio >= 75.0 and de <= 0.5))
+    )
+
     # Gate 1: High Multiple Cap (> 32x)
     if pe_current > 32.0:
         # If business quality is elite, it has moderate safety from operational moat, NOT from multiple discount
-        if cfo_ratio >= 80.0 and roe >= 18.0 and roce >= 22.0 and de <= 0.2:
+        if elite_rich_ok:
             mos_status = "QUALITY_MOAT_RICH_VALUATION"
             mos_badge = "🟡 MODERATE MARGIN OF SAFETY (Quality Moat at Rich Multiples)"
             mos_color = "#f59e0b"
+            bal_desc = f"well-capitalized lending franchise (ROE: {roe:.1f}%)" if is_lending_fin else (
+                f"strong cash-backed asset base (CFO/PAT: {cfo_ratio:.1f}%)" if is_cap_heavy else f"a virtually debt-free balance sheet (D/E: {de:.2f})"
+            )
             mos_verdict = (
                 f"Priced for quality. At {pe_current:.1f}x P/E, valuation leaves zero multiple safety cushion. "
-                f"Margin of safety originates from an elite operating moat, pristine cash conversion ({cfo_ratio:.1f}%), "
-                f"and a virtually debt-free balance sheet (D/E: {de:.2f}), NOT from multiple discount. "
+                f"Margin of safety originates from an elite operating moat, strong cash/capital quality, "
+                f"and {bal_desc}, NOT from multiple discount. "
                 f"The business must grow EPS by {implied_growth_flat}% p.a. (steady PE) or {implied_growth_derated}% p.a. "
                 f"(derated to {bear_exit_pe}x) to deliver required returns."
             )
@@ -581,7 +606,7 @@ def generate_valuation_expectations(
                 f"Elevated valuation risk. At {pe_current:.1f}x P/E without sufficient balance sheet or cash conversion protection, "
                 f"any growth slowdown risks sharp multiple contraction. Market demands {implied_growth_flat}% annual growth."
             )
-    elif implied_growth_flat <= (hist_growth * 0.65) and cfo_ratio >= 75.0 and de <= 0.5 and bear_scenario["cagr_pct"] >= 4.0:
+    elif implied_growth_flat <= (hist_growth * 0.65) and deep_bal_ok and bear_scenario["cagr_pct"] >= 4.0:
         mos_status = "HIGH_MARGIN_OF_SAFETY"
         mos_badge = "🟢 HIGH MARGIN OF SAFETY (Deep Valuation Cushion)"
         mos_color = "#10b981"
