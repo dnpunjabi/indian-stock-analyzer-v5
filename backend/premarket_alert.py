@@ -795,7 +795,79 @@ def cross_check_user_assets_and_news(news_pool: list, events_today: list) -> dic
                 "desc": ev.get("description", "")
             })
 
+    alerts["tech_triggers"] = _scan_technical_triggers(port_sym_map, wl_sym_map)
     return alerts
+
+
+def _scan_technical_triggers(port_sym_map: dict, wl_sym_map: dict) -> list:
+    """Zero-network scan of cached_profiles for <=2% Pivot Proximity & <=1.5% Holding Risk/Stop alerts."""
+    all_syms = set(port_sym_map.keys()) | set(wl_sym_map.keys())
+    if not all_syms:
+        return []
+    triggers = []
+    try:
+        from backend.pdf_generator import _compute_swing_setup
+        with get_db() as conn:
+            cur = conn.cursor()
+            cur.execute("SELECT symbol, profile_json FROM cached_profiles")
+            prof_map = {}
+            for p_sym, p_json in cur.fetchall():
+                if p_json:
+                    base = str(p_sym or "").upper().replace(".NS", "").replace(".BO", "").strip()
+                    if base in all_syms and base not in prof_map:
+                        prof_map[base] = p_json
+
+        for sym in sorted(all_syms):
+            raw_json = prof_map.get(sym)
+            if not raw_json:
+                continue
+            try:
+                po = json.loads(raw_json)
+            except Exception:
+                continue
+            f = po.get("fundamentals", {}) or {}
+            t = po.get("technicals", {}) or {}
+            cmp_v = float(f.get("current_price") or f.get("cmp") or 0.0)
+            if cmp_v <= 0:
+                continue
+            sma20 = float(t.get("sma_20") or 0.0)
+            sma50 = float(t.get("sma_50") or 0.0)
+            sma200 = float(t.get("sma_200") or 0.0)
+            low_52w = float(f.get("low_52w") or 0.0)
+            high_52w = float(f.get("high_52w") or 0.0)
+
+            in_port = sym in port_sym_map
+            in_wl = sym in wl_sym_map
+            src_tag = "💼👀 *[Holding + Watchlist]*" if (in_port and in_wl) else ("💼 *[Portfolio]*" if in_port else "👀 *[Watchlist]*")
+
+            # Priority 0: Risk / Stop-Loss alerts (active holdings only, <= 1.5%)
+            if in_port:
+                sw = _compute_swing_setup(cmp_v, sma20, sma50, sma200, low_52w, high_52w)
+                sl = float(sw.get("stop_loss") or 0.0)
+                if sma200 > 0 and -3.0 <= ((cmp_v - sma200) / sma200 * 100.0) <= 1.5:
+                    dist_200 = (cmp_v - sma200) / sma200 * 100.0
+                    triggers.append((0, abs(dist_200), f"• {src_tag} *{sym}*: ⚠️ *200 SMA Risk* — CMP ₹{cmp_v:,.0f} ({dist_200:+.1f}% vs 200 SMA ₹{sma200:,.0f})"))
+                    continue
+                if sl > 0 and sl < cmp_v and ((cmp_v - sl) / cmp_v * 100.0) <= 1.5:
+                    dist_sl = (cmp_v - sl) / cmp_v * 100.0
+                    triggers.append((0, dist_sl, f"• {src_tag} *{sym}*: 🛑 *Stop Proximity* — CMP ₹{cmp_v:,.0f} is {dist_sl:.1f}% above Stop (₹{sl:,.0f})"))
+                    continue
+
+            # Priority 1: Pivot Proximity (<= 2.0% below 20D MA Reclaim or 52W High Breakout)
+            if sma20 > 0 and cmp_v < sma20:
+                dist_rec = (sma20 - cmp_v) / cmp_v * 100.0
+                if 0 < dist_rec <= 2.0:
+                    triggers.append((1, dist_rec, f"• {src_tag} *{sym}*: 🎯 *20D Reclaim Watch* — CMP ₹{cmp_v:,.0f} is {dist_rec:.1f}% below 20D MA (₹{sma20:,.0f})"))
+                    continue
+            if high_52w > 0 and cmp_v <= high_52w:
+                dist_bo = (high_52w - cmp_v) / cmp_v * 100.0
+                if 0 < dist_bo <= 2.0:
+                    triggers.append((1, dist_bo, f"• {src_tag} *{sym}*: 🚀 *52W Breakout Watch* — CMP ₹{cmp_v:,.0f} is {dist_bo:.1f}% below 52W High (₹{high_52w:,.0f})"))
+    except Exception as e:
+        print(f"[Pre-Market] Technical trigger scan error: {e}")
+
+    triggers.sort(key=lambda x: (x[0], x[1]))
+    return [t[2] for t in triggers[:6]]
 
 
 # ─── 7. COMPOSE AI CIO MORNING GAME PLAN ───────────────────────────────────────
@@ -1169,7 +1241,7 @@ async def compile_premarket_alert_payload(config: dict = None) -> tuple[str, dic
     # ── Section 7: Portfolio & Watchlist Heads-Up ──
     pw_block = ""
     if include_pw:
-        pw_lines = []
+        pw_lines = list(alerts.get("tech_triggers", []))
         for pn in alerts["portfolio_news"][:2]:
             clean = pn["symbol"].replace(".NS", "").replace(".BO", "")
             icon = pn.get("icon", "⚪")

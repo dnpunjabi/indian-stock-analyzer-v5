@@ -3264,7 +3264,7 @@ def _generate_wc_capital_chart(
 def _is_nse_market_hours() -> bool:
     """Returns True if current IST time is within NSE trading hours (Mon-Fri 09:15-15:30 IST)."""
     try:
-        from datetime import timezone
+        from datetime import timezone, timedelta
         ist_now = datetime.now(timezone.utc) + timedelta(hours=5, minutes=30)
         if ist_now.weekday() >= 5:
             return False
@@ -7041,4 +7041,309 @@ def generate_stock_tearsheet_pdf(
     canvas_maker.dossier_license = license_no
 
     doc.build(story, canvasmaker=canvas_maker)
+    return output_path
+
+
+def _generate_battle_radar_chart(
+    sym1: str,
+    scores1: Dict[str, Any],
+    sym2: str,
+    scores2: Dict[str, Any],
+) -> io.BytesIO:
+    """Renders an overlapping 6-pillar quant radar chart comparing two equities."""
+    cats = ["Solvency", "Quality", "Institutional", "Momentum", "Growth", "Valuation"]
+    keys = ["solvency", "quality", "institutional", "momentum", "growth", "valuation"]
+    v1 = [float(scores1.get(k, 70.0)) for k in keys]
+    v2 = [float(scores2.get(k, 70.0)) for k in keys]
+    N = len(cats)
+    angles = [n / float(N) * 2 * math.pi for n in range(N)]
+    angles += angles[:1]
+    v1 += v1[:1]
+    v2 += v2[:1]
+
+    fig = plt.figure(figsize=(3.4, 2.2), dpi=150)
+    fig.patch.set_facecolor("#ffffff")
+    ax = plt.subplot(111, polar=True)
+    ax.set_theta_offset(math.pi / 2)
+    ax.set_theta_direction(-1)
+    plt.xticks(angles[:-1], cats, color="#1e293b", size=6.8, fontweight="bold")
+    ax.set_rlabel_position(0)
+    plt.yticks([25, 50, 75, 100], ["25", "50", "75", "100"], color="#94a3b8", size=5.2)
+    plt.ylim(0, 105)
+    ax.yaxis.grid(True, color="#e2e8f0", linestyle="--", linewidth=0.5)
+    ax.xaxis.grid(True, color="#e2e8f0", linestyle="-", linewidth=0.5)
+    ax.spines["polar"].set_color("#cbd5e1")
+    ax.spines["polar"].set_linewidth(0.7)
+
+    ax.plot(angles, v1, linewidth=1.6, linestyle="solid", color="#0284c7", label=sym1)
+    ax.fill(angles, v1, "#0284c7", alpha=0.18)
+    ax.plot(angles, v2, linewidth=1.6, linestyle="solid", color="#16a34a", label=sym2)
+    ax.fill(angles, v2, "#16a34a", alpha=0.16)
+    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.22), ncol=2, fontsize=6.5, frameon=False)
+    plt.tight_layout()
+    buf = io.BytesIO()
+    fig.savefig(buf, format="png", dpi=150, bbox_inches="tight", pad_inches=0.04)
+    buf.seek(0)
+    plt.close(fig)
+    return buf
+
+
+def generate_stock_battle_card_pdf(
+    symbol1: str,
+    symbol2: str,
+    output_path: Optional[str] = None,
+) -> str:
+    """Generates a fast, institutional 1-page Head-to-Head Peer Battle Card PDF (zero AI/SerpApi wait)."""
+    s1 = symbol1.strip().upper().replace(".NS", "").replace(".BO", "")
+    s2 = symbol2.strip().upper().replace(".NS", "").replace(".BO", "")
+    if not output_path:
+        reports_dir = os.path.join("data", "reports", "stocks")
+        os.makedirs(reports_dir, exist_ok=True)
+        output_path = os.path.join(reports_dir, f"{s1}_vs_{s2}_Battle_Card.pdf")
+
+    i1 = _extract_dossier_intelligence(s1)
+    i2 = _extract_dossier_intelligence(s2)
+
+    doc = SimpleDocTemplate(
+        output_path,
+        pagesize=A4,
+        rightMargin=28,
+        leftMargin=28,
+        topMargin=24,
+        bottomMargin=24,
+    )
+    styles = getSampleStyleSheet()
+    title_st = ParagraphStyle("BCTitle", parent=styles["Normal"], fontName="Helvetica-Bold", fontSize=12.5, leading=15, textColor=colors.HexColor("#0f172a"))
+    sub_st = ParagraphStyle("BCSub", parent=styles["Normal"], fontName="Helvetica", fontSize=7.2, leading=9.5, textColor=colors.HexColor("#475569"))
+    th_st = ParagraphStyle("BCTh", parent=styles["Normal"], fontName="Helvetica-Bold", fontSize=6.8, leading=8.5, textColor=colors.white, alignment=1)
+    td_lbl = ParagraphStyle("BCTdL", parent=styles["Normal"], fontName="Helvetica-Bold", fontSize=7.0, leading=9.0, textColor=colors.HexColor("#0f172a"))
+    td_num = ParagraphStyle("BCTdN", parent=styles["Normal"], fontName="Helvetica", fontSize=7.0, leading=9.0, textColor=colors.HexColor("#0f172a"), alignment=1)
+    body_st = ParagraphStyle("BCBody", parent=styles["Normal"], fontName="Helvetica", fontSize=7.1, leading=9.8, textColor=colors.HexColor("#1e293b"))
+
+    from datetime import timezone, timedelta
+    now_display = (datetime.now(timezone.utc) + timedelta(hours=5, minutes=30)).strftime("%d %b %Y, %I:%M %p IST")
+
+    def _unpack_card(info: dict, sym: str) -> dict:
+        cmp_v = float(info.get("cmp_val") or info.get("cmp") or 0.0)
+        dcf_t = info.get("dcf_targets", {}) or {}
+        base_v = float(dcf_t.get("base", cmp_v))
+        bear_v = float(dcf_t.get("bear", cmp_v * 0.85))
+        bull_v = float(dcf_t.get("bull_high", cmp_v * 1.25))
+        dcf_up = ((base_v - cmp_v) / cmp_v * 100.0) if cmp_v > 0 else 0.0
+        sw = _compute_swing_setup(
+            cmp_v,
+            float(info.get("sma20") or 0.0),
+            float(info.get("sma50") or 0.0),
+            float(info.get("sma200") or 0.0),
+            float(info.get("low_52w") or 0.0),
+            float(info.get("high_52w") or 0.0),
+        )
+        sc = float(info.get("score_val") or 70.0)
+        return {
+            "sym": sym,
+            "name": _sanitize_pdf_text(str(info.get("comp_name") or sym)),
+            "sector": _sanitize_pdf_text(str(info.get("sector") or "Equities")),
+            "cmp": cmp_v,
+            "mcap": float(info.get("mcap_val") or 0.0),
+            "pe": float(info.get("pe_val") or 0.0),
+            "med_3y": float(info.get("med_3y") or 0.0),
+            "ev_ebitda": float(info.get("ev_ebitda_val") or 0.0),
+            "pb": float(info.get("pb_val") or 0.0),
+            "roce": float(info.get("roce_val") or 0.0),
+            "roe": float(info.get("roe_val") or 0.0),
+            "opm": float(info.get("opm_val") or 0.0),
+            "cfo_pat": float(info.get("cfo_pat") or 1.0),
+            "de": float(info.get("de_val") or 0.0),
+            "chg_1y": float(info.get("chg_1y") or 0.0),
+            "alpha_1y": float(info.get("alpha_1y") or 0.0),
+            "rsi": float(info.get("rsi_val") or 50.0),
+            "sma200": float(info.get("sma200") or 0.0),
+            "base_dcf": base_v,
+            "bear_dcf": bear_v,
+            "bull_dcf": bull_v,
+            "dcf_up": dcf_up,
+            "score": sc,
+            "scores": info.get("scores_dict", {}) or {},
+            "sw": sw,
+            "is_lender": bool(dcf_t.get("is_lending_fin", False)),
+            "exit_mult": float(dcf_t.get("base_mult", 30.0)),
+        }
+
+    c1 = _unpack_card(i1, s1)
+    c2 = _unpack_card(i2, s2)
+    story = []
+
+    # 1. Header Banner
+    hdr_t = Table(
+        [[
+            Paragraph(
+                f"<b>{s1} vs. {s2} — 1-PAGE INSTITUTIONAL BATTLE CARD</b><br/>"
+                f"<font color='#0284c7' size='7.8'><b>{c1['name']}</b> ({c1['sector']}) &nbsp;vs.&nbsp; <b>{c2['name']}</b> ({c2['sector']})</font>",
+                title_st,
+            ),
+            Paragraph(
+                f"<b>GENERATED</b><br/>{now_display}<br/><font color='#64748b'>Quantitative &amp; DCF Duel</font>",
+                ParagraphStyle("BCR", parent=sub_st, alignment=2),
+            ),
+        ]],
+        colWidths=[390, 149],
+    )
+    hdr_t.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#f8fafc")),
+        ("BOX", (0, 0), (-1, -1), 0.75, colors.HexColor("#cbd5e1")),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("TOPPADDING", (0, 0), (-1, -1), 6),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+        ("LEFTPADDING", (0, 0), (-1, -1), 8),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 8),
+    ]))
+    story.append(hdr_t)
+    story.append(Spacer(1, 5))
+
+    # 2. Top Head-to-Head Scorecard Strip
+    lt_win = s1 if c1["score"] >= c2["score"] else s2
+    val_win = s1 if c1["dcf_up"] >= c2["dcf_up"] else s2
+    sw_win = s1 if c1["sw"]["rr_avg"] >= c2["sw"]["rr_avg"] else s2
+
+    strip_t = Table(
+        [
+            [
+                Paragraph(f"{s1} CMP &amp; DCF", th_st),
+                Paragraph(f"{s2} CMP &amp; DCF", th_st),
+                Paragraph("COMPOSITE SCORE", th_st),
+                Paragraph("COMPOUNDER EDGE", th_st),
+                Paragraph("SWING R:R EDGE", th_st),
+            ],
+            [
+                Paragraph(f"<b>Rs. {c1['cmp']:,.1f}</b><br/><font color='#0284c7'>DCF: Rs. {c1['base_dcf']:,.0f} ({c1['dcf_up']:+.1f}%)</font>", td_num),
+                Paragraph(f"<b>Rs. {c2['cmp']:,.1f}</b><br/><font color='#16a34a'>DCF: Rs. {c2['base_dcf']:,.0f} ({c2['dcf_up']:+.1f}%)</font>", td_num),
+                Paragraph(f"<b>{s1}: {c1['score']:.1f}</b><br/><b>{s2}: {c2['score']:.1f}</b>", td_num),
+                Paragraph(f"<font color='#15803d'><b>{lt_win}</b></font><br/>Val Edge: <b>{val_win}</b>", td_num),
+                Paragraph(f"<font color='#0284c7'><b>{sw_win}</b></font><br/>({max(c1['sw']['rr_avg'], c2['sw']['rr_avg']):.1f}x R:R)", td_num),
+            ],
+        ],
+        colWidths=[118, 118, 103, 100, 100],
+    )
+    strip_t.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#0f172a")),
+        ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#cbd5e1")),
+        ("BACKGROUND", (0, 1), (-1, 1), colors.HexColor("#ffffff")),
+        ("TOPPADDING", (0, 0), (-1, -1), 3),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+    ]))
+    story.append(strip_t)
+    story.append(Spacer(1, 5))
+
+    # 3. Left: 6-Pillar Radar Chart | Right: 6-Pillar Score Breakdown
+    buf_radar = _generate_battle_radar_chart(s1, c1["scores"], s2, c2["scores"])
+    pillar_rows = [[Paragraph("QUANT PILLAR", th_st), Paragraph(s1, th_st), Paragraph(s2, th_st), Paragraph("EDGE", th_st)]]
+    for lbl_p, k_p in [("Solvency (25%)", "solvency"), ("Quality (25%)", "quality"), ("Institutional (20%)", "institutional"), ("Momentum (15%)", "momentum"), ("Growth (10%)", "growth"), ("Valuation (5%)", "valuation")]:
+        v1p = float(c1["scores"].get(k_p, 70.0))
+        v2p = float(c2["scores"].get(k_p, 70.0))
+        ed = s1 if v1p > v2p else (s2 if v2p > v1p else "Tie")
+        ec = "#0284c7" if ed == s1 else ("#16a34a" if ed == s2 else "#64748b")
+        pillar_rows.append([
+            Paragraph(lbl_p, td_lbl),
+            Paragraph(f"{v1p:.0f}", td_num),
+            Paragraph(f"{v2p:.0f}", td_num),
+            Paragraph(f"<font color='{ec}'><b>{ed}</b></font>", td_num),
+        ])
+    t_pil = Table(pillar_rows, colWidths=[105, 58, 58, 58])
+    t_pil.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1e293b")),
+        ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#cbd5e1")),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.HexColor("#ffffff"), colors.HexColor("#f8fafc")]),
+        ("TOPPADDING", (0, 0), (-1, -1), 2.5),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 2.5),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+    ]))
+
+    mid_grid = Table([[Image(buf_radar, width=230, height=148), t_pil]], colWidths=[250, 289])
+    mid_grid.setStyle(TableStyle([
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("ALIGN", (0, 0), (0, 0), "CENTER"),
+        ("BOX", (0, 0), (-1, -1), 0.5, colors.HexColor("#cbd5e1")),
+        ("TOPPADDING", (0, 0), (-1, -1), 4),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+    ]))
+    story.append(mid_grid)
+    story.append(Spacer(1, 5))
+
+    # 4. Head-to-Head Fundamental & Valuation Table
+    def _w_txt(v1: float, v2: float, higher_better: bool = True) -> Paragraph:
+        if abs(v1 - v2) < 1e-4:
+            return Paragraph("<font color='#64748b'>Tie</font>", td_num)
+        w = s1 if (v1 > v2 if higher_better else v1 < v2) else s2
+        col = "#0284c7" if w == s1 else "#16a34a"
+        return Paragraph(f"<font color='{col}'><b>{w}</b></font>", td_num)
+
+    comp_rows = [
+        [Paragraph("INSTITUTIONAL METRIC", th_st), Paragraph(s1, th_st), Paragraph(s2, th_st), Paragraph("WINNER", th_st)],
+        [Paragraph("Market Cap (Rs. Cr)", td_lbl), Paragraph(f"Rs. {c1['mcap']:,.0f}", td_num), Paragraph(f"Rs. {c2['mcap']:,.0f}", td_num), _w_txt(c1["mcap"], c2["mcap"], True)],
+        [Paragraph("P/E Ratio (vs 3Y Med)", td_lbl), Paragraph(f"{c1['pe']:.1f}x ({c1['med_3y']:.1f}x)", td_num), Paragraph(f"{c2['pe']:.1f}x ({c2['med_3y']:.1f}x)", td_num), _w_txt(c1["pe"], c2["pe"], False)],
+        [Paragraph("EV/EBITDA (TTM) | P/B", td_lbl), Paragraph(f"{c1['ev_ebitda']:.1f}x | {c1['pb']:.1f}x", td_num), Paragraph(f"{c2['ev_ebitda']:.1f}x | {c2['pb']:.1f}x", td_num), _w_txt(c1["ev_ebitda"], c2["ev_ebitda"], False)],
+        [Paragraph("ROCE % | ROE %", td_lbl), Paragraph(f"{c1['roce']:.1f}% | {c1['roe']:.1f}%", td_num), Paragraph(f"{c2['roce']:.1f}% | {c2['roe']:.1f}%", td_num), _w_txt(c1["roce"], c2["roce"], True)],
+        [Paragraph("OPM % | CFO/PAT", td_lbl), Paragraph(f"{c1['opm']:.1f}% | {c1['cfo_pat']:.2f}x", td_num), Paragraph(f"{c2['opm']:.1f}% | {c2['cfo_pat']:.2f}x", td_num), _w_txt(c1["cfo_pat"], c2["cfo_pat"], True)],
+        [Paragraph("Debt / Equity", td_lbl), Paragraph(f"{c1['de']:.2f}x", td_num), Paragraph(f"{c2['de']:.2f}x", td_num), _w_txt(c1["de"], c2["de"], False)],
+        [Paragraph("1Y Return | Nifty Alpha", td_lbl), Paragraph(f"{c1['chg_1y']:+.1f}% | {c1['alpha_1y']:+.1f}%", td_num), Paragraph(f"{c2['chg_1y']:+.1f}% | {c2['alpha_1y']:+.1f}%", td_num), _w_txt(c1["alpha_1y"], c2["alpha_1y"], True)],
+        [Paragraph("Base DCF Fair Value", td_lbl), Paragraph(f"<b>Rs. {c1['base_dcf']:,.0f} ({c1['dcf_up']:+.1f}%)</b>", td_num), Paragraph(f"<b>Rs. {c2['base_dcf']:,.0f} ({c2['dcf_up']:+.1f}%)</b>", td_num), _w_txt(c1["dcf_up"], c2["dcf_up"], True)],
+        [Paragraph("DCF Bear Floor → Bull", td_lbl), Paragraph(f"Rs. {c1['bear_dcf']:,.0f} → Rs. {c1['bull_dcf']:,.0f}", td_num), Paragraph(f"Rs. {c2['bear_dcf']:,.0f} → Rs. {c2['bull_dcf']:,.0f}", td_num), Paragraph("—", td_num)],
+    ]
+    t_comp = Table(comp_rows, colWidths=[159, 145, 145, 90])
+    t_comp.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#0f172a")),
+        ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#cbd5e1")),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.HexColor("#ffffff"), colors.HexColor("#f8fafc")]),
+        ("TOPPADDING", (0, 0), (-1, -1), 2.5),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 2.5),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+    ]))
+    story.append(t_comp)
+    story.append(Spacer(1, 5))
+
+    # 5. Tactical Swing Comparison (2-8 Weeks)
+    sw1, sw2 = c1["sw"], c2["sw"]
+    sw_rows = [
+        [Paragraph("TACTICAL SWING (2–8W)", th_st), Paragraph(f"{s1} ({sw1['mode']})", th_st), Paragraph(f"{s2} ({sw2['mode']})", th_st), Paragraph("EDGE", th_st)],
+        [Paragraph("Entry / Trigger Zone", td_lbl), Paragraph(f"Rs. {sw1['entry_low']:,.0f} – {sw1['entry_high']:,.0f}", td_num), Paragraph(f"Rs. {sw2['entry_low']:,.0f} – {sw2['entry_high']:,.0f}", td_num), Paragraph("—", td_num)],
+        [Paragraph("Strict Stop Loss", td_lbl), Paragraph(f"Rs. {sw1['stop_loss']:,.0f}", td_num), Paragraph(f"Rs. {sw2['stop_loss']:,.0f}", td_num), Paragraph("—", td_num)],
+        [Paragraph("Targets (T1 / T2) &amp; R:R", td_lbl), Paragraph(f"Rs. {sw1['t1']:,.0f} / {sw1['t2']:,.0f} (<b>1:{sw1['rr_avg']:.1f}</b>)", td_num), Paragraph(f"Rs. {sw2['t1']:,.0f} / {sw2['t2']:,.0f} (<b>1:{sw2['rr_avg']:.1f}</b>)", td_num), _w_txt(sw1["rr_avg"], sw2["rr_avg"], True)],
+        [Paragraph("RSI (14) | vs 200 SMA", td_lbl), Paragraph(f"{c1['rsi']:.1f} | {((c1['cmp']-c1['sma200'])/c1['sma200']*100 if c1['sma200']>0 else 0):+.1f}%", td_num), Paragraph(f"{c2['rsi']:.1f} | {((c2['cmp']-c2['sma200'])/c2['sma200']*100 if c2['sma200']>0 else 0):+.1f}%", td_num), _w_txt(c1["rsi"], c2["rsi"], True)],
+    ]
+    t_sw = Table(sw_rows, colWidths=[159, 145, 145, 90])
+    t_sw.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1e293b")),
+        ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#cbd5e1")),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.HexColor("#ffffff"), colors.HexColor("#f8fafc")]),
+        ("TOPPADDING", (0, 0), (-1, -1), 2.5),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 2.5),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+    ]))
+    story.append(t_sw)
+    story.append(Spacer(1, 5))
+
+    # 6. Decision Verdict & Notice
+    verdict_t = Table([[Paragraph(
+        f"<b>INSTITUTIONAL BATTLE VERDICT:</b><br/>"
+        f"• <b>Long-Term Compounder Winner:</b> <font color='#15803d'><b>{lt_win}</b></font> leads overall Multi-Factor Quality ({c1['score']:.1f} vs {c2['score']:.1f}), while <font color='#0284c7'><b>{val_win}</b></font> offers higher Base DCF upside ({c1['dcf_up']:+.1f}% vs {c2['dcf_up']:+.1f}%).<br/>"
+        f"• <b>Tactical Swing Winner:</b> <font color='#0284c7'><b>{sw_win}</b></font> offers the cleaner risk-adjusted swing setup (<b>1:{max(sw1['rr_avg'], sw2['rr_avg']):.1f}</b> R:R; {s1}: {sw1['mode']} vs {s2}: {sw2['mode']}).",
+        body_st,
+    )]], colWidths=[539])
+    verdict_t.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#f0f9ff")),
+        ("BOX", (0, 0), (-1, -1), 0.6, colors.HexColor("#7dd3fc")),
+        ("TOPPADDING", (0, 0), (-1, -1), 4),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+        ("LEFTPADDING", (0, 0), (-1, -1), 7),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 7),
+    ]))
+    story.append(verdict_t)
+    story.append(Spacer(1, 4))
+    story.append(Paragraph(
+        "<i>REGULATORY NOTICE: Synthesized via quantitative models and audited filings for institutional research &amp; personal portfolio analysis only; not SEBI-registered investment advice.</i>",
+        ParagraphStyle("BCFoot", parent=sub_st, fontSize=6.2, textColor=colors.HexColor("#64748b"), alignment=1),
+    ))
+
+    doc.build(story)
     return output_path

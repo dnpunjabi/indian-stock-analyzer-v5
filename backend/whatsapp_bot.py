@@ -8285,11 +8285,40 @@ def handle_stock_comparison(query_text: str, recipient: Optional[str] = None) ->
         w_v = f"👉 *Winner: {b2}* (Cheaper P/E: *{pe2_str}* vs {pe1_str})"
     else:
         w_v = "👉 *Tie / Comparable Valuation*"
-    arena_details.append(("⚖️ *VALUATION & MARGIN OF SAFETY*", [
+    # DCF Fair Value & Swing Mode / R:R enrichment for Head-to-Head Battle
+    dcf_line_1 = dcf_line_2 = swing_line_1 = swing_line_2 = ""
+    try:
+        from backend.pdf_generator import _extract_dossier_intelligence, _compute_swing_setup
+        di1 = _extract_dossier_intelligence(b1)
+        di2 = _extract_dossier_intelligence(b2)
+        for idx_d, (bx, di) in enumerate([(b1, di1), (b2, di2)]):
+            c_v = float(di.get("cmp_val") or di.get("cmp") or 0.0)
+            b_dcf = float((di.get("dcf_targets") or {}).get("base", c_v))
+            up_d = ((b_dcf - c_v) / c_v * 100.0) if c_v > 0 else 0.0
+            sw_d = _compute_swing_setup(
+                c_v, float(di.get("sma20") or 0.0), float(di.get("sma50") or 0.0),
+                float(di.get("sma200") or 0.0), float(di.get("low_52w") or 0.0), float(di.get("high_52w") or 0.0)
+            )
+            d_str = f"₹ {b_dcf:,.0f} ({up_d:+.1f}%)"
+            s_str = f"{sw_d['mode']} (Entry ₹{sw_d['entry_low']:,.0f}–{sw_d['entry_high']:,.0f} | SL ₹{sw_d['stop_loss']:,.0f} | R:R 1:{sw_d['rr_avg']:.1f})"
+            if idx_d == 0:
+                dcf_line_1, swing_line_1 = d_str, s_str
+            else:
+                dcf_line_2, swing_line_2 = d_str, s_str
+    except Exception:
+        pass
+
+    val_rows = [
         f"• Current P/E: {b1} *{pe1_str}*  vs  {b2} *{pe2_str}*",
         f"• 3Y Median P/E: {b1} *{p1.get('pe_3y_median', 0):.1f}x*  vs  {b2} *{p2.get('pe_3y_median', 0):.1f}x*",
-        w_v
-    ]))
+    ]
+    if dcf_line_1 and dcf_line_2:
+        val_rows.append(f"• Base DCF Value: {b1} *{dcf_line_1}*  vs  {b2} *{dcf_line_2}*")
+    if swing_line_1 and swing_line_2:
+        val_rows.append(f"• Swing ({b1}): {swing_line_1}")
+        val_rows.append(f"• Swing ({b2}): {swing_line_2}")
+    val_rows.append(w_v)
+    arena_details.append(("⚖️ *VALUATION, DCF & SWING SETUP*", val_rows))
 
     # Crown Champion
     if pts1 > pts2:
@@ -8382,9 +8411,9 @@ def handle_stock_comparison(query_text: str, recipient: Optional[str] = None) ->
     b2_btn = b2[:8]
 
     buttons = [
+        (f"act:battlepdf:{b1}:{b2}", "📄 Visual Battle Card"),
         (f"act:fin:{b1_btn}", f"📊 {b1_btn} 5Y Fin"),
-        (f"act:fin:{b2_btn}", f"📊 {b2_btn} 5Y Fin"),
-        ("nav:menu:main", "🏠 Main Menu")
+        (f"act:fin:{b2_btn}", f"📊 {b2_btn} 5Y Fin")
     ]
 
     if len(body) > 1020:
@@ -8395,6 +8424,41 @@ def handle_stock_comparison(query_text: str, recipient: Optional[str] = None) ->
             recipient=recipient
         )
     return send_whatsapp_interactive_buttons(body, buttons=buttons, recipient=recipient)
+
+
+def handle_battle_card_pdf(sym1: str, sym2: str, recipient: Optional[str] = None) -> Dict[str, Any]:
+    """Generates and sends the 1-Page Visual Head-to-Head Battle Card PDF with Tear Sheet follow-ups."""
+    s1 = sym1.strip().upper().replace(".NS", "").replace(".BO", "")
+    s2 = sym2.strip().upper().replace(".NS", "").replace(".BO", "")
+    try:
+        send_whatsapp_text(f"⏳ Compiling 1-Page Visual Battle Card for *{s1} vs {s2}*...", recipient=recipient)
+        from backend.pdf_generator import generate_stock_battle_card_pdf, cleanup_stale_reports, _is_nse_market_hours
+        reports_dir = os.path.join("data", "reports", "stocks")
+        os.makedirs(reports_dir, exist_ok=True)
+        cleanup_stale_reports(reports_dir, max_age_secs=86400)
+        pdf_path = os.path.join(reports_dir, f"{s1}_vs_{s2}_Battle_Card.pdf")
+        cache_ttl = 300 if _is_nse_market_hours() else 14400
+        if not os.path.exists(pdf_path) or ((time.time() - os.path.getmtime(pdf_path)) > cache_ttl):
+            generate_stock_battle_card_pdf(s1, s2, pdf_path)
+
+        send_whatsapp_document(
+            file_path=pdf_path,
+            caption=f"⚔️ *APEXQUANT • {s1} vs {s2} 1-PAGE BATTLE CARD*\nSide-by-Side Quant Radar, DCF Upside & Tactical Swing R:R.",
+            filename=f"{s1}_vs_{s2}_Battle_Card.pdf",
+            recipient=recipient,
+        )
+        return send_whatsapp_interactive_buttons(
+            f"⚡ *Pull 1-Page Tear Sheet for the Winner:*",
+            buttons=[
+                (f"act:stock:ts:{s1[:12]}", f"⚡ {s1[:10]} Tear Sheet"),
+                (f"act:stock:ts:{s2[:12]}", f"⚡ {s2[:10]} Tear Sheet"),
+                ("nav:menu:main", "🏠 Main Menu"),
+            ],
+            recipient=recipient,
+        )
+    except Exception as e:
+        logger.error(f"[WHATSAPP BATTLE CARD PDF] Error for {s1} vs {s2}: {e}", exc_info=True)
+        return send_whatsapp_text(f"⚠️ Could not generate Battle Card PDF for {s1} vs {s2}: {e}", recipient=recipient)
 
 
 # ==============================================================================
@@ -9725,6 +9789,12 @@ def dispatch_incoming_whatsapp_message(text_body: str, sender: Optional[str] = N
         if sym:
             return handle_stock_news(sym, recipient=sender)
         return handle_news_menu(recipient=sender)
+
+    # 1b-pre. 1-Page Visual Battle Card PDF Callback
+    if cleaned.startswith("act:battlepdf:"):
+        parts_bc = cleaned.split(":")
+        if len(parts_bc) >= 4:
+            return handle_battle_card_pdf(parts_bc[2], parts_bc[3], recipient=sender)
 
     # 1b. Apex Stock Duel & Comparison Interceptor (COMPARE S1 S2 / S1 VS S2 / S1 OR S2)
     if (
