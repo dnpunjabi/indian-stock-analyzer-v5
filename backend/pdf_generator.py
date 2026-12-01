@@ -8136,11 +8136,12 @@ def generate_stock_battle_card_pdf(
     score_gap = abs(c1["score"] - c2["score"])
     w_hi, w_lo = (70, 30) if score_gap >= 6.0 else ((60, 40) if score_gap >= 2.0 else (55, 45))
     vol_win = s1 if (abs(c1["max_dd"]) + c1["beta"] * 10.0) <= (abs(c2["max_dd"]) + c2["beta"] * 10.0) else s2
+    flip_dcf = f"DCF upside &gt; {dcf_hi:+.1f}%" if dcf_hi > 0.0 else "positive DCF upside (&gt; 0%)"
     alloc_rows = [
         [Paragraph("PAIR-TRADE ALLOCATION &amp; FLIP TRIGGERS", th_st), Paragraph("RECOMMENDATION / THRESHOLD", th_st)],
         [Paragraph("Suggested Core Capital Split", td_lbl), Paragraph(f"<b>{w_hi}% {lt_win}</b> / <b>{w_lo}% {lt_lose}</b> (Composite gap: {score_gap:.1f} pts; Val edge: {val_win})", td_num)],
         [Paragraph("Volatility / Drawdown Sizing", td_lbl), Paragraph(f"<b>{vol_win}</b> tolerates larger core tranche (Beta {c1['beta']:.2f}x vs {c2['beta']:.2f}x | MaxDD {c1['max_dd']:.1f}% vs {c2['max_dd']:.1f}%)", td_num)],
-        [Paragraph(f"What Flips Verdict to {lt_lose}", td_lbl), Paragraph(f"Close {score_gap:.1f}-pt score gap via RSI &gt; 55 (now {lt_lose_c['rsi']:.1f}), ROCE &gt; {max(c1['roce'], c2['roce']):.1f}%, or DCF upside &gt; {dcf_hi:+.1f}%", td_num)],
+        [Paragraph(f"What Flips Verdict to {lt_lose}", td_lbl), Paragraph(f"Close {score_gap:.1f}-pt score gap via RSI &gt; 55 (now {lt_lose_c['rsi']:.1f}), ROCE &gt; {max(c1['roce'], c2['roce']):.1f}%, or {flip_dcf}", td_num)],
     ]
     t_alloc = Table(alloc_rows, colWidths=[165, 374])
     t_alloc.setStyle(TableStyle([
