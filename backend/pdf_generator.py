@@ -893,8 +893,10 @@ def generate_terminal_shortcuts_guide_pdf(output_path: str = "data/reports/ApexQ
         ("<b>SHP &lt;SYM&gt;</b> or <b>HOLDING</b>", "Shareholding Pattern: Promoter %, Zero-Pledge check &amp; FII vs DII quarterly institutional flow", "<code>SHP TATACHEM</code> or <code>HOLDING RELIANCE</code>"),
         ("<b>FIN &lt;SYM&gt;</b> or <b>FINANCIALS</b>", "5-Year Financial Statements: Revenue CAGR, OPM % expansion, Net Profit (PAT) &amp; Free Cash Flow", "<code>FIN BOSCH</code> or <code>FIN TCS</code>"),
         ("<b>Q &lt;SYM&gt;</b>", "Instant quick quote, DCF margin of safety and quality check", "<code>Q TCS</code> or <code>Q INFY</code>"),
-        ("<b>RISK &lt;SYM&gt;</b> or <b>CAPTURE &lt;SYM&gt;</b>", "12M Interactive Market Capture (Up/Down) &amp; Max Drawdown Recovery Profile", "<code>RISK BOSCHLTD</code>"),
-        ("<b>COMPARE &lt;S1&gt; VS &lt;S2&gt;</b>", "Side-by-side competitor benchmarking across valuation, ROCE &amp; technicals", "<code>COMPARE TCS VS INFY</code>")
+        ("<b>RISK &lt;SYM&gt;</b> / <b>WHY &lt;SYM&gt;</b>", "12M Market Capture &amp; Drawdown Profile or Move Catalyst Diagnostic", "<code>RISK BOSCHLTD</code> or <code>WHY BEL</code>"),
+        ("<b>COMPARE &lt;S1&gt; VS &lt;S2&gt;</b>", "Side-by-side 5-Arena Duel + 3-Page Institutional Battle Card PDF", "<code>COMPARE JSWINFRA VS ADANIPORTS</code>"),
+        ("<b>SECTOR &lt;SYM&gt;</b> / <b>PEERS</b>", "Sub-industry Peer Leader Rank scored on ROCE, PAT, 11-Scr &amp; 1Y Return", "<code>SECTOR JSWENERGY</code>"),
+        ("<b>STAGE</b> / <b>BREAK</b> / <b>DIP</b> / <b>PR</b>", "Stage 1–4 + 11-Screener Engine, Breakout vs Fakeout, Pullback &amp; PEAD Check", "<code>BREAK DIXON</code> or <code>DIP TRENT</code>")
     ]
     story.append(make_table(rows_dossier))
     story.append(Spacer(1, 5))
@@ -956,18 +958,19 @@ def generate_terminal_shortcuts_guide_pdf(output_path: str = "data/reports/ApexQ
     story.append(make_table(rows_fund))
     story.append(Spacer(1, 7))
 
-    # SECTION 6: Portfolio & Trade Journal
-    story.append(Paragraph("<b>6. PORTFOLIO MANAGEMENT &amp; 1-TAP TRADE JOURNAL</b>", sec_header_style))
+    # SECTION 6: Portfolio, Rotation, Stress & Trade Journal
+    story.append(Paragraph("<b>6. PORTFOLIO, BEHAVIORAL MIRROR, SWITCH &amp; TAIL-RISK</b>", sec_header_style))
     story.append(Spacer(1, 2))
     rows_pf = [
-        ("<b>PF</b> or <b>PORTFOLIO</b>", "Live Portfolio net worth, day's unrealized P&amp;L, and total profit/loss", "<code>PF</code> or <code>PORTFOLIO</code>"),
-        ("<b>HOLDINGS</b> or <b>POSITIONS</b>", "Complete holdings drilldown: Symbol, Qty, Avg Buy, CMP &amp; Unrealized Return", "<code>HOLDINGS</code>"),
-        ("<b>BUY &lt;SYM&gt; &lt;QTY&gt; &lt;PRICE&gt;</b>", "Instantly logs buy trade into portfolio database with cost basis", "<code>BUY RELIANCE 10 2450</code>"),
-        ("<b>SELL &lt;SYM&gt; &lt;QTY&gt; &lt;PRICE&gt;</b>", "Logs sell transaction, closes position, and computes realized P&amp;L", "<code>SELL RELIANCE 5 2600</code>"),
-        ("<b>REPORT</b>", "Generates &amp; dispatches comprehensive PDF Portfolio Performance Dossier", "<code>REPORT</code>")
+        ("<b>PF</b> / <b>HOLDINGS</b> / <b>CLOSE</b>", "Live Portfolio net worth, holdings drilldown &amp; 3:35 PM EOD Benchmark/P&amp;L", "<code>PF</code> or <code>CLOSE</code>"),
+        ("<b>CHECK BUY/SELL &lt;SYM&gt;</b>", "Pre-Trade Behavioral Mirror: 14D ATR Stop, Devil's Advocate &amp; Tranches", "<code>CHECK BUY GRANULES</code>"),
+        ("<b>SWITCH &lt;OLD&gt; TO &lt;NEW&gt;</b>", "Capital Rotation Audit: Stage, 11-Scr, ROCE, 1Y Correlation &amp; Staged Blueprint", "<code>SWITCH TCS TO BOSCHLTD</code>"),
+        ("<b>STRESS</b> or <b>RISK AUDIT</b>", "Portfolio Weighted Beta, -10% Nifty Crash Sim, Stage 3/4 &amp; Cluster Risk", "<code>STRESS</code> or <code>RISK AUDIT</code>"),
+        ("<b>BUY</b> / <b>SELL &lt;SYM&gt; &lt;QTY&gt; &lt;PX&gt;</b>", "Logs buy/sell trade into portfolio database with cost basis &amp; P&amp;L", "<code>BUY RELIANCE 10 2450</code>"),
+        ("<b>REPORT</b> / <b>CATALYST</b>", "Dispatches PDF Portfolio Dossier or Portfolio News Catalyst Digest", "<code>REPORT</code> or <code>CATALYST</code>")
     ]
     story.append(make_table(rows_pf))
-    story.append(Spacer(1, 7))
+    story.append(Spacer(1, 6))
 
     # SECTION 7: Alerts, Watchlists & Market Pulse
     story.append(Paragraph("<b>7. SENTINEL ALERTS, WATCHLISTS &amp; MARKET INTELLIGENCE</b>", sec_header_style))

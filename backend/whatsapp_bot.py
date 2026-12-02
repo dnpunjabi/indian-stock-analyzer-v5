@@ -565,12 +565,17 @@ def handle_guide_menu(recipient: Optional[str] = None) -> Dict[str, Any]:
             ]
         },
         {
-            "title": "Execution, Alerts & Market",
+            "title": "Execution, Risk & Market",
             "rows": [
+                {
+                    "id": "view:guide:risk",
+                    "title": "🛡️ Behavioral, Switch & Risk",
+                    "description": "Pre-Trade Mirror, SWITCH Audit, STRESS Test & Stage/Break"
+                },
                 {
                     "id": "view:guide:portfolio",
                     "title": "💼 Portfolio & Trades",
-                    "description": "Net Worth, Holdings, BUY/SELL Logging & PDF Dossier"
+                    "description": "Net Worth, Holdings, BUY/SELL Logging, EOD & PDF Dossier"
                 },
                 {
                     "id": "view:guide:alerts",
@@ -580,7 +585,7 @@ def handle_guide_menu(recipient: Optional[str] = None) -> Dict[str, Any]:
                 {
                     "id": "view:guide:market",
                     "title": "🌐 Market & Sectors",
-                    "description": "Market Pulse, Pre-Market, Movers & Sector Heatmap"
+                    "description": "Market Pulse, EOD, Movers, Sector Leader & Heatmap"
                 }
             ]
         }
@@ -589,19 +594,22 @@ def handle_guide_menu(recipient: Optional[str] = None) -> Dict[str, Any]:
     body = (
         "📖 *APEXQUANT TERMINAL CHEAT SHEET*\n"
         "Institutional Shorthand Commands & Fast-Path Syntax\n\n"
-        "⚡ *TOP 12 ESSENTIAL SHORTCUTS:*\n"
-        "• `RELIANCE` or `Q BOSCH` ➔ 2-Msg Stock Dossier\n"
-        "• `CHART TCS` or `C INFY` ➔ 6M Dark Technical Chart\n"
-        "• `SMC TATAMOTORS` ➔ Smart Money Order Blocks & FVGs\n"
-        "• `BREAKS DIXON` ➔ Market Structure Breakout Chart\n"
-        "• `FIB APLAPOLLO` ➔ Fibonacci Retracement Levels\n"
-        "• `SCREEN HYBRID` ➔ Multi-Factor ROE + Value + Timing\n"
-        "• `SCREEN MID GROWTH` ➔ Midcap High Momentum Screen\n"
-        "• `52W HIGH` or `GAP UP` ➔ Real-time Technical Scans\n"
-        "• `BUFFETT` or `ZERO DEBT` ➔ Quality Fundamental Vault\n"
-        "• `PULSE`, `NEWS` or `IPO` ➔ Macro Indices, News & Live GMP\n"
-        "• `PF` or `HOLDINGS` ➔ Live Portfolio Valuation & P&L\n"
-        "• `BUY RELIANCE 10 2450` ➔ 1-Tap Trade Logging\n\n"
+        "⚡ *TOP 15 ESSENTIAL SHORTCUTS:*\n"
+        "• `RELIANCE` or `Q BOSCH` ➔ 2-Msg Stock Dossier & Tear Sheet\n"
+        "• `COMPARE S1 VS S2` ➔ 5-Arena Duel + 3-Page Battle Card PDF\n"
+        "• `SECTOR <SYM>` or `PEERS <SYM>` ➔ Sub-Industry Leader & 11-Scr Rank\n"
+        "• `STAGE <SYM>` / `BREAK <SYM>` / `DIP <SYM>` ➔ Stage 1–4, Breakout & Dip\n"
+        "• `CHECK BUY <SYM>` / `PSYCH <SYM>` ➔ Pre-Trade Behavioral Mirror\n"
+        "• `SWITCH <OLD> TO <NEW>` ➔ Capital Rotation & Opportunity-Cost Audit\n"
+        "• `STRESS` or `RISK AUDIT` ➔ Portfolio -10% Crash Sim & Correlation\n"
+        "• `QTR <SYM>` / `PR <SYM>` ➔ Quarterly Flash & Post-Result Swing\n"
+        "• `CHART <SYM>`, `SMC <SYM>`, `BREAKS <SYM>`, `FIB <SYM>` ➔ Charts\n"
+        "• `SCREEN HYBRID` / `CONFLUENCE` / `VCP` ➔ Quant & AI Screeners\n"
+        "• `52W HIGH` / `GAP UP` / `BUFFETT` ➔ Technical & Value Scans\n"
+        "• `PULSE`, `CLOSE`, `NEWS`, `IPO` ➔ Indices, 3:35 PM EOD & GMP\n"
+        "• `PF`, `HOLDINGS`, `REPORT` ➔ Live Portfolio & 6-Page PDF\n"
+        "• `BUY <SYM> <QTY> <PX>` / `ALERT <SYM> ABOVE <PX>` ➔ Log & Alerts\n"
+        "• `WHY <SYM>` ➔ Instant Move Catalyst & Volume Diagnostic\n\n"
         "💡 *Tap below to browse syntax by module or download the PDF guide:*"
     )
 
@@ -651,8 +659,13 @@ def handle_guide_module(module_key: str, recipient: Optional[str] = None) -> Dic
             "  └ 12M Up/Down Market Capture & Drawdown Recovery Profile\n"
             "  └ *Example:* `RISK BOSCHLTD`\n\n"
             "• `COMPARE <S1> VS <S2>`\n"
-            "  └ Competitor benchmarking across multiples & momentum\n"
-            "  └ *Example:* `COMPARE TCS VS INFY`"
+            "  └ Competitor benchmarking + 3-Page Battle Card PDF\n"
+            "  └ *Example:* `COMPARE JSWINFRA VS ADANIPORTS`\n\n"
+            "• `SECTOR <SYM>` or `PEERS <SYM>`\n"
+            "  └ Sub-industry Peer Leader Rank + 11-Screener Quant Score\n"
+            "  └ *Example:* `SECTOR JSWENERGY`\n\n"
+            "• `QTR <SYM>` / `RESULTS <SYM>` / `WHY <SYM>`\n"
+            "  └ Quarterly Flash Scorecard & Move Catalyst Diagnostic"
         )
         buttons = [
             ("act:dossier:RELIANCE", "🏛️ Demo RELIANCE"),
@@ -751,22 +764,42 @@ def handle_guide_module(module_key: str, recipient: Optional[str] = None) -> Dic
             ("act:guide:pdf", "📄 PDF Cheat Sheet"),
             ("view:guide:menu", "📖 Guide Hub")
         ]
+    elif mod in ["risk", "psych", "switch", "stress", "behavioral"]:
+        body = (
+            "🛡️ *BEHAVIORAL MIRROR, ROTATION & TAIL-RISK*\n"
+            "───────────────────────────\n"
+            "• `CHECK BUY <SYM>` / `CHECK SELL <SYM>` / `PSYCH <SYM>`\n"
+            "  └ Pre-Trade Behavioral Mirror, 14D ATR Stop, Devil's Advocate & Tranches\n"
+            "  └ *Example:* `CHECK BUY GRANULES`\n\n"
+            "• `SWITCH <OLD> TO <NEW>` or `ROTATE <OLD> <NEW>`\n"
+            "  └ Capital Rotation & Opportunity-Cost Audit (ρ, Stage, 11-Scr, ROCE)\n"
+            "  └ *Example:* `SWITCH TCS TO BOSCHLTD`\n\n"
+            "• `STRESS` or `RISK AUDIT` or `TAIL RISK`\n"
+            "  └ Portfolio Weighted Beta, -10% Crash Sim, Stage 3/4 & Correlation Audit\n\n"
+            "• `STAGE <SYM>` / `BREAK <SYM>` / `DIP <SYM>` / `PR <SYM>`\n"
+            "  └ Stage 1–4 + 11-Screener, Breakout vs Fakeout, Pullback & Post-Result Check"
+        )
+        buttons = [
+            ("run:portfolio:stress", "🛡️ Run STRESS"),
+            ("act:guide:pdf", "📄 PDF Cheat Sheet"),
+            ("view:guide:menu", "📖 Guide Hub")
+        ]
     elif mod in ["portfolio", "trade", "trades"]:
         body = (
             "💼 *PORTFOLIO & 1-TAP TRADE JOURNAL*\n"
             "───────────────────────────\n"
-            "• `PF` or `PORTFOLIO`\n"
-            "  └ Net worth, live valuation & day's unrealized P&L\n\n"
-            "• `HOLDINGS` or `POSITIONS`\n"
-            "  └ Complete holdings drilldown with cost basis & returns\n\n"
-            "• `BUY <SYM> <QTY> <PRICE>`\n"
-            "  └ Logs buy trade into portfolio database\n"
-            "  └ *Example:* `BUY RELIANCE 10 2450`\n\n"
-            "• `SELL <SYM> <QTY> <PRICE>`\n"
-            "  └ Closes position and computes realized profit/loss\n"
-            "  └ *Example:* `SELL RELIANCE 5 2600`\n\n"
-            "• `REPORT`\n"
-            "  └ Generates & dispatches PDF Portfolio Performance Dossier"
+            "• `PF` or `PORTFOLIO` / `HOLDINGS`\n"
+            "  └ Net worth, live valuation, unrealized P&L & holdings drilldown\n\n"
+            "• `CLOSE` or `EOD` or `CLOSING BELL`\n"
+            "  └ Market Close (3:35 PM) Summary: Nifty, Sensex, VIX, ADR & Overall/Day P&L\n\n"
+            "• `STRESS` or `RISK AUDIT`\n"
+            "  └ Portfolio Tail-Risk, -10% Crash Simulation & Hidden Correlation Clusters\n\n"
+            "• `SWITCH <OLD> TO <NEW>`\n"
+            "  └ Deterministic Capital Rotation & Opportunity-Cost Audit\n\n"
+            "• `BUY <SYM> <QTY> <PRICE>` / `SELL <SYM> <QTY> <PRICE>`\n"
+            "  └ Logs buy/sell trade into portfolio DB (`BUY RELIANCE 10 2450`)\n\n"
+            "• `REPORT` / `CATALYST`\n"
+            "  └ PDF Portfolio Dossier & Portfolio News Catalyst Digest"
         )
         buttons = [
             ("run:portfolio:live", "💼 Active Portfolio"),
@@ -10585,6 +10618,8 @@ def dispatch_incoming_whatsapp_message(text_body: str, sender: Optional[str] = N
         return handle_macro_commodities(recipient=sender)
     elif cleaned == "run:portfolio:live":
         return handle_portfolio(recipient=sender)
+    elif cleaned == "run:portfolio:stress":
+        return handle_portfolio_stress_audit(recipient=sender)
 
     # Watchlists & Fast-Path Primary Shortcuts (Options 2, 3, 4)
     elif upper in ["WL", "WATCHLIST", "MY WATCHLIST", "PRIMARY WATCHLIST"]:
