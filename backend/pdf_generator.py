@@ -5361,7 +5361,7 @@ def generate_stock_research_dossier_pdf(
         for nm, tf, key in specs_dos:
             entry = sd_stat_dos.get(key) or {}
             is_q = bool(entry.get("qualified"))
-            rsn = _sanitize_pdf_text(str(entry.get("reason") or "Evaluated against quantitative criteria.")).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+            rsn = _sanitize_pdf_text(str(entry.get("reason") or "Evaluated against quantitative criteria."))
             if is_q:
                 pass_dos += 1
                 screener_rows.append((nm, tf, "QUALIFIED", "#15803d", rsn))
