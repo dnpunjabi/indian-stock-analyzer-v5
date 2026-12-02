@@ -7246,6 +7246,64 @@ def handle_switch_audit(cmd_text: str, recipient: Optional[str] = None) -> Dict[
 
 
 
+def handle_rescue_audit(cmd_text: str, recipient: Optional[str] = None) -> Dict[str, Any]:
+    """RESCUE <SYM> [AVG_PRICE] [QTY]: Deterministic Underwater Position Rescue & Averaging Simulator."""
+    from backend.portfolio_risk_engine import evaluate_rescue_audit
+    cleaned = re.sub(r"^RESCUE[\s:]+", "", (cmd_text or "").strip(), flags=re.IGNORECASE).strip()
+    toks = cleaned.split()
+    sym = ""
+    nums = []
+    for t in toks:
+        if re.match(r"^\d+(?:\.\d+)?$", t):
+            nums.append(float(t))
+        elif not sym:
+            sym = t.upper()
+    if not sym:
+        return send_whatsapp_interactive_buttons(
+            "🚑 *POSITION RESCUE SIMULATOR*\nProvide a stock symbol: `RESCUE APLAPOLLO 1950` or `RESCUE TCS`.",
+            buttons=[("nav:menu:main", "🏠 Main Menu")],
+            recipient=recipient,
+        )
+    avg_ov = nums[0] if len(nums) >= 1 else None
+    qty_ov = nums[1] if len(nums) >= 2 else None
+    res = evaluate_rescue_audit(sym, avg_price_override=avg_ov, qty_override=qty_ov)
+    if res.get("status") != "ok":
+        return send_whatsapp_interactive_buttons(
+            f"⚠️ *Rescue Audit Unavailable*: {res.get('message', 'Invalid ticker')}",
+            buttons=[("view:portfolio", "💼 Active Portfolio"), ("nav:menu:main", "🏠 Main Menu")],
+            recipient=recipient,
+        )
+    b_sym = res["symbol"]
+    reclaim_px = res["reclaim_px"]
+    buttons = [
+        (f"act:alert:set:{b_sym}:ABOVE:{reclaim_px:.0f}", f"🔔 Alert ₹{reclaim_px:,.0f}"),
+        (f"act:psych:sell:{b_sym}", f"🔴 Exit Check"),
+        (f"act:chart:{b_sym}", f"📈 {b_sym[:10]} Chart"),
+    ]
+    return send_whatsapp_interactive_buttons(res["message"], buttons=buttons, recipient=recipient)
+
+
+def handle_earnings_watch(cmd_text: str = "", recipient: Optional[str] = None) -> Dict[str, Any]:
+    """EARNINGS WATCH [SYM] / RESULT WATCH [SYM]: Fast Portfolio-Only or Single-Stock Pre-Earnings Risk Audit."""
+    from backend.portfolio_risk_engine import evaluate_earnings_watch
+    cleaned = re.sub(r"^(?:EARNINGS\s+WATCH|RESULT\s+WATCH|EARNINGS|EW)[\s:]*", "", (cmd_text or "").strip(), flags=re.IGNORECASE).strip()
+    target_sym = cleaned.split()[0].upper() if cleaned else None
+    res = evaluate_earnings_watch(target_sym)
+    if res.get("status") != "ok":
+        return send_whatsapp_interactive_buttons(
+            f"⚠️ *Earnings Watch Unavailable*: {res.get('message', 'No holdings')}",
+            buttons=[("view:portfolio", "💼 Active Portfolio"), ("nav:menu:main", "🏠 Main Menu")],
+            recipient=recipient,
+        )
+    top_s = str(res.get("symbol") or res.get("top_sym") or "RELIANCE")
+    buttons = [
+        (f"run:qtr:{top_s}", f"📑 {top_s[:10]} Result"),
+        (f"act:chart:{top_s}", f"📈 {top_s[:10]} Chart"),
+        ("view:portfolio", "💼 Active Portfolio"),
+    ]
+    return send_whatsapp_interactive_buttons(res["message"], buttons=buttons, recipient=recipient)
+
+
 def handle_portfolio_stress_audit(recipient: Optional[str] = None) -> Dict[str, Any]:
     """STRESS / RISK AUDIT: Deterministic Portfolio Tail-Risk, Beta Crash (-10% Nifty) & Correlation Audit."""
     from backend.portfolio_risk_engine import evaluate_portfolio_stress_audit
@@ -10503,124 +10561,9 @@ def dispatch_incoming_whatsapp_message(text_body: str, sender: Optional[str] = N
     if upper.startswith("MXWLL ") or upper.startswith("MXWLL:") or upper.startswith("MAXWELL ") or upper.startswith("MAXWELL:"):
         sym = re.sub(r"^(?:MXWLL|MAXWELL)[\s:]+", "", cleaned, flags=re.IGNORECASE).strip()
         if sym:
-            return handle_ichart_query(sym, mode="mxwll", recipient=sender)
+            return handle_ichart_query(sym, mode="maxwell", recipient=sender)
 
-    if upper.startswith("LRTC ") or upper.startswith("LRTC:"):
-        sym = re.sub(r"^LRTC[\s:]+", "", cleaned, flags=re.IGNORECASE).strip()
-        if sym:
-            return handle_ichart_query(sym, mode="lrtc", recipient=sender)
-
-    # 1g. Fibonacci Retracement & Momentum Scale Interceptors (FIB <SYM> / FIBONACCI <SYM>)
-    if cleaned.startswith("act:fib:") or cleaned.startswith("run:fib:"):
-        sym = cleaned.replace("act:fib:", "").replace("run:fib:", "").strip()
-        return handle_fibonacci_query(sym, recipient=sender)
-
-    if upper.startswith("FIB ") or upper.startswith("FIB:") or upper.startswith("FIBO ") or upper.startswith("FIBONACCI "):
-        sym = re.sub(r"^(?:FIBONACCI|FIBO|FIB)[\s:]+", "", cleaned, flags=re.IGNORECASE).strip()
-        if sym:
-            return handle_fibonacci_query(sym, recipient=sender)
-
-    # AI Multi-Factor Screener Shortcuts (e.g. SCREEN HYBRID, SCREEN BOTTOMUP VALUE, SCREEN CONTRA)
-    if upper in ["AI SCREENER", "AI SCREEN", "AI SCREENERS", "QUANT SCREENER", "QUANT SCREENERS"]:
-        return handle_screeners_menu(recipient=sender)
-
-    if (upper.startswith("SCREEN ") or upper.startswith("AISCREEN ") or upper.startswith("SCAN AI ")) and not bool(re.search(r"\b(?:RSI|PE|P/E|ROE|DEBT|DELIVERY)\b\s*(?:<|>|<=|>=|BELOW|ABOVE|UNDER|OVER|LESS|GREATER)\s*\d+", upper)):
-        cmd_text = upper
-        strat = "hybrid"
-        if "BOTTOM" in cmd_text:
-            strat = "bottom_up"
-        elif "TOP" in cmd_text:
-            strat = "top_down"
-        elif "HYBRID" in cmd_text:
-            strat = "hybrid"
-
-        univ = "all"
-        if "LARGE" in cmd_text or "BLUECHIP" in cmd_text:
-            univ = "large"
-        elif "MID" in cmd_text:
-            univ = "mid"
-        elif "SMALL" in cmd_text:
-            univ = "small"
-
-        sty = "all"
-        if "VALUE" in cmd_text:
-            sty = "value"
-        elif "GROWTH" in cmd_text:
-            sty = "growth"
-        elif "CONTRA" in cmd_text or "REVERSAL" in cmd_text:
-            sty = "contra"
-
-        if any(k in cmd_text for k in ["HYBRID", "BOTTOM", "TOP", "LARGE", "MID", "SMALL", "VALUE", "GROWTH", "CONTRA"]):
-            return handle_run_ai_screener(strategy=strat, universe=univ, style=sty, recipient=sender)
-
-    # Direct Scan Text Aliases (14 Web Scans Support)
-    if upper in ["52W HIGH", "NEAR 52W HIGH", "NEAR HIGH", "52 HIGH"]:
-        return handle_run_scan("near_high", recipient=sender)
-    elif upper in ["52W LOW", "NEAR 52W LOW", "NEAR LOW", "52 LOW"]:
-        return handle_run_scan("near_low", recipient=sender)
-    elif upper in ["GAP UP", "GAPUP", "GAP UP BREAKOUTS"]:
-        return handle_run_scan("gap_up", recipient=sender)
-    elif upper in ["GAP DOWN", "GAPDOWN"]:
-        return handle_run_scan("gap_down", recipient=sender)
-    elif upper in ["RSI OVERSOLD", "OVERSOLD"]:
-        return handle_run_scan("rsi_oversold", recipient=sender)
-    elif upper in ["RSI OVERBOUGHT", "OVERBOUGHT"]:
-        return handle_run_scan("rsi_overbought", recipient=sender)
-    elif upper in ["VOLUME SHOCKERS", "VOL SHOCKERS", "VOLUME SURGE"]:
-        return handle_run_scan("volume_shockers", recipient=sender)
-    elif upper in ["DELIVERY", "DELIVERY SURGE", "DELIVERY SHOCKERS"]:
-        return handle_run_scan("delivery_shockers", recipient=sender)
-    elif upper in ["GOLDEN CROSS", "GOLDEN CROSSOVER"]:
-        return handle_run_scan("golden_crossover", recipient=sender)
-    elif upper in ["SMA 50", "SMA 50 PULLBACK", "SMA50"]:
-        return handle_run_scan("sma_50_pullback", recipient=sender)
-    elif upper in ["SMA 100", "SMA 100 PULLBACK", "SMA100"]:
-        return handle_run_scan("sma_100_pullback", recipient=sender)
-    elif upper in ["SMA 200", "SMA 200 PULLBACK", "SMA200"]:
-        return handle_run_scan("sma_200_pullback", recipient=sender)
-    elif upper in ["FIB 618", "FIB 61.8", "FIB 61.8%", "FIB SUPPORT"]:
-        return handle_run_scan("fib_618_support", recipient=sender)
-    elif upper in ["FIB 500", "FIB 50", "FIB 50%", "FIB RETRACE"]:
-        return handle_run_scan("fib_500_support", recipient=sender)
-
-    # IPO Radar Direct Shorthand & Quick Triggers
-    if upper in ["IPO", "IPOS", "IPO RADAR", "NEW IPO", "NEW IPOS", "UPCOMING IPO", "UPCOMING IPOS"]:
-        return handle_ipo_menu(recipient=sender)
-    elif upper in ["GMP", "IPO GMP", "TOP GMP", "GREY MARKET PREMIUM"]:
-        return handle_run_ipo_pipeline("gmp", recipient=sender)
-    elif upper in ["IPO ACTIVE", "ACTIVE IPO", "ACTIVE IPOS", "BIDDING OPEN"]:
-        return handle_run_ipo_pipeline("active", recipient=sender)
-    elif upper in ["IPO UPCOMING", "UPCOMING PIPELINE", "IPO PIPELINE"]:
-        return handle_run_ipo_pipeline("upcoming", recipient=sender)
-    elif upper in ["IPO RECENT", "RECENT IPO", "RECENT IPOS", "LISTED IPOS"]:
-        return handle_run_ipo_pipeline("recent", recipient=sender)
-    elif upper in ["IPO DIGEST", "IPO SUMMARY", "IPO REPORT"]:
-        return handle_run_ipo_pipeline("digest", recipient=sender)
-    elif upper.startswith("IPO ") and len(cleaned.split()) >= 2:
-        ipo_target = re.sub(r"^IPO\s+", "", cleaned, flags=re.IGNORECASE).strip()
-        if ipo_target:
-            return handle_ipo_detail_query(ipo_target, recipient=sender)
-
-    # 2. Structured Navigation Payloads
-    if cleaned in ["nav:sub:ipo", "view:ipo:menu", "view:ipo"]:
-        return handle_ipo_menu(recipient=sender)
-    elif cleaned.startswith("run:ipo:"):
-        ipo_cat = cleaned.replace("run:ipo:", "").strip()
-        return handle_run_ipo_pipeline(ipo_cat, recipient=sender)
-    elif cleaned.startswith("act:ipo:"):
-        ipo_target = cleaned.replace("act:ipo:", "").strip()
-        return handle_ipo_detail_query(ipo_target, recipient=sender)
-    if cleaned in ["nav:sub:guide", "view:guide:menu", "view:guide"]:
-        return handle_guide_menu(recipient=sender)
-    elif cleaned == "act:guide:pdf":
-        return handle_send_guide_pdf(recipient=sender)
-    elif cleaned.startswith("view:guide:"):
-        mod = cleaned.replace("view:guide:", "").strip()
-        return handle_guide_module(mod, recipient=sender)
-
-    if cleaned.startswith("nav:sub:screeners"):
-        return handle_screeners_menu(recipient=sender)
-    elif cleaned.startswith("nav:sub:ai_screener:"):
+    if cleaned.startswith("nav:sub:ai_screener:"):
         sub_key = cleaned.replace("nav:sub:ai_screener:", "").strip()
         if sub_key == "presets":
             return handle_ai_screener_presets_menu(recipient=sender)
