@@ -5337,26 +5337,57 @@ def generate_stock_research_dossier_pdf(
     story.append(t_top_page3)
     story.append(Spacer(1, 3))
 
-    # 11-Screener Matrix (strictly gated by single-source booleans)
-    story.append(Paragraph(
-        f"<b>11-SCREENER QUANT STATUS: {gate['foundational_count']}/4 FOUNDATIONAL SCREENS ACTIVE • {gate['momentum_count']}/3 MOMENTUM SIGNALS ACTIVE</b>",
-        sec_header_style
-    ))
-    story.append(Spacer(1, 2))
+    # 11-Screener Matrix (uses get_stage_diagnostic when available, else gate fallback)
+    sd_dos = info.get("stage_diag") or {}
+    sd_stat_dos = sd_dos.get("screener_status") or {}
+    if sd_stat_dos:
+        st_num_dos = int(sd_dos.get("stage_number") or 0)
+        st_name_dos = _sanitize_pdf_text(str(sd_dos.get("stage_name") or f"Stage {st_num_dos}")).upper()
+        specs_dos = [
+            ("Stan Weinstein Stage 2", "Weekly", "weinstein_stage2"),
+            ("Mark Minervini VCP", "Daily", "vcp"),
+            ("Pocket Pivot (Gil Morales)", "Daily", "pocket_pivot"),
+            ("Oliver Kell 10/20 EMA", "Daily", "oliver_kell"),
+            ("RS Line New High", "Daily", "rs_line_new_high"),
+            ("Cup with Handle", "Weekly", "cup_with_handle"),
+            ("Flat Base Breakout", "Weekly", "flat_base"),
+            ("3-Weeks Tight (3WT)", "Weekly", "three_wt"),
+            ("High Tight Flag (HTF)", "Weekly", "htf"),
+            ("Episodic Pivot (EP)", "Daily", "episodic_pivot"),
+            ("Undercut & Rally", "Daily", "undercut_and_rally"),
+        ]
+        screener_rows = []
+        pass_dos = 0
+        for nm, tf, key in specs_dos:
+            entry = sd_stat_dos.get(key) or {}
+            is_q = bool(entry.get("qualified"))
+            rsn = _sanitize_pdf_text(str(entry.get("reason") or "Evaluated against quantitative criteria.")).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+            if is_q:
+                pass_dos += 1
+                screener_rows.append((nm, tf, "QUALIFIED", "#15803d", rsn))
+            elif st_num_dos == 2 and key in ("vcp", "pocket_pivot", "flat_base", "three_wt", "cup_with_handle", "rs_line_new_high"):
+                screener_rows.append((nm, tf, "WATCHLIST (STG 2)", "#0284c7", rsn))
+            else:
+                screener_rows.append((nm, tf, "NOT QUALIFIED", "#64748b", rsn))
+        scr_hdr_txt = f"<b>11-SCREENER QUANT STATUS: {pass_dos}/11 SCREENS QUALIFIED • {st_name_dos}</b>"
+    else:
+        scr_hdr_txt = f"<b>11-SCREENER QUANT STATUS: {gate['foundational_count']}/4 FOUNDATIONAL SCREENS ACTIVE • {gate['momentum_count']}/3 MOMENTUM SIGNALS ACTIVE</b>"
+        screener_rows = [
+            ("Mark Minervini Trend Template", "Daily / Weekly", gate["min_stat"], gate["min_col"], gate["min_reason"]),
+            ("Stan Weinstein Stage 2", "Weekly", gate["weinstein_stat"], gate["weinstein_col"], gate["weinstein_reason"]),
+            ("Mark Minervini VCP", "Daily", gate["vcp_stat"], gate["vcp_col"], f"Price {dist_high_pct:+.1f}% from 52W High; monitoring range contraction and volume."),
+            ("Pocket Pivot (Gil Morales)", "Daily", "ACTIVE" if (gate["above_20"] and rsi_val >= 55.0) else "PENDING", "#15803d" if (gate["above_20"] and rsi_val >= 55.0) else "#b45309", "Monitors institutional up-day volume exceeding 10-day down-day peaks."),
+            ("Oliver Kell 10/20 EMA", "Daily", gate["kell_stat"], gate["kell_col"], gate["kell_reason"]),
+            ("High ROCE Buffett Moat", "Annual", gate["moat_stat"], gate["moat_col"], f"{roce_val:.1f}% ROCE, {de_val:.2f}x D/E, and entrenched industry market share."),
+            ("High Relative Strength (RSC)", "Daily", gate["rsc_stat"], gate["rsc_col"], gate["rsc_reason"]),
+            ("Volume Shockers / Dry-Up", "Daily", "OBSERVED", "#0284c7", "Tracks 20D volume Z-score and delivery absorption vs trailing baseline."),
+            ("Cup with Handle", "Weekly", gate["cup_stat"], gate["cup_col"], f"Current drawdown {abs(dist_high_pct):.1f}% from 52W pivot (Rs. {high_52w:,.1f})."),
+            ("Darvas Box Breakout", "Daily", gate["darvas_stat"], gate["darvas_col"], gate["darvas_reason"]),
+            ("Multi-Year High Breakout", "Weekly", gate["brk_stat"], gate["brk_col"], f"Requires decisive daily close above Rs. {high_52w:,.1f} with &gt;1.5x volume.")
+        ]
 
-    screener_rows = [
-        ("Mark Minervini Trend Template", "Daily / Weekly", gate["min_stat"], gate["min_col"], gate["min_reason"]),
-        ("Stan Weinstein Stage 2", "Weekly", gate["weinstein_stat"], gate["weinstein_col"], gate["weinstein_reason"]),
-        ("Mark Minervini VCP", "Daily", gate["vcp_stat"], gate["vcp_col"], f"Price {dist_high_pct:+.1f}% from 52W High; monitoring range contraction and volume."),
-        ("Pocket Pivot (Gil Morales)", "Daily", "ACTIVE" if (gate["above_20"] and rsi_val >= 55.0) else "PENDING", "#15803d" if (gate["above_20"] and rsi_val >= 55.0) else "#b45309", "Monitors institutional up-day volume exceeding 10-day down-day peaks."),
-        ("Oliver Kell 10/20 EMA", "Daily", gate["kell_stat"], gate["kell_col"], gate["kell_reason"]),
-        ("High ROCE Buffett Moat", "Annual", gate["moat_stat"], gate["moat_col"], f"{roce_val:.1f}% ROCE, {de_val:.2f}x D/E, and entrenched industry market share."),
-        ("High Relative Strength (RSC)", "Daily", gate["rsc_stat"], gate["rsc_col"], gate["rsc_reason"]),
-        ("Volume Shockers / Dry-Up", "Daily", "OBSERVED", "#0284c7", "Tracks 20D volume Z-score and delivery absorption vs trailing baseline."),
-        ("Cup with Handle", "Weekly", gate["cup_stat"], gate["cup_col"], f"Current drawdown {abs(dist_high_pct):.1f}% from 52W pivot (Rs. {high_52w:,.1f})."),
-        ("Darvas Box Breakout", "Daily", gate["darvas_stat"], gate["darvas_col"], gate["darvas_reason"]),
-        ("Multi-Year High Breakout", "Weekly", gate["brk_stat"], gate["brk_col"], f"Requires decisive daily close above Rs. {high_52w:,.1f} with &gt;1.5x volume.")
-    ]
+    story.append(Paragraph(scr_hdr_txt, sec_header_style))
+    story.append(Spacer(1, 2))
     screener_table_data = [[
         Paragraph("ALGORITHMIC SCREENER", th_style),
         Paragraph("TIMEFRAME", th_style),
@@ -7031,11 +7062,21 @@ def generate_stock_tearsheet_pdf(
         if is_lending_fin_ts
         else f"OPM &lt; {opm_val*0.75:.1f}% or D/E &gt; {(max(de_val*2.5, 0.25) if de_val <= 0.80 else min(de_val*1.5, 3.50)):.2f}x"
     )
+    sd_ts = info.get("stage_diag") or {}
+    sd_stat_ts = sd_ts.get("screener_status") or {}
+    sd_map_ts = {
+        "weinstein_stage2": "Weinstein2", "vcp": "VCP", "pocket_pivot": "PocketPivot",
+        "oliver_kell": "Kell10/20", "rs_line_new_high": "RS-High", "cup_with_handle": "CupHandle",
+        "flat_base": "FlatBase", "three_wt": "3WT", "htf": "HTF",
+        "episodic_pivot": "EP", "undercut_and_rally": "U&amp;R",
+    }
+    ts_qual = [lbl for k, lbl in sd_map_ts.items() if (sd_stat_ts.get(k) or {}).get("qualified")]
+    ts_scr_str = f" &nbsp;|&nbsp; <b>11-Screener:</b> <b>{len(ts_qual)}/11</b> ({', '.join(ts_qual[:3]) if ts_qual else 'None'})" if sd_stat_ts else ""
     verdict_html = (
         f"<b>CYCLE CLOCK REGIME &amp; POSITION-SIZING VERDICT:</b> "
         f"<font color='{reg_col}'><b>{regime_lbl}</b></font> &nbsp;|&nbsp; <font color='#475569'>DCF Inputs: WACC {wacc:.1f}% • Gordon 4.5% • Base Exit {dcf_targets.get('base_mult', 30.0):.1f}x {exit_metric_ts}</font><br/>"
         f"• <b>Portfolio Allocation:</b> <b>{wt_txt}</b> | Risk Budget: 0.50% max NAV risk per trade.<br/>"
-        f"• <b>Valuation Anchor &amp; Invalidation:</b> {dcf_targets.get('bear_mult', 28.0):.0f}x DCF Floor (<b>Rs. {dcf_targets.get('bear', dcf_targets[28.0]):,.0f}</b>) &amp; 200 SMA (<b>Rs. {sma200:,.0f}</b>) | Invalidate if {ts_inv_rule}."
+        f"• <b>Valuation Anchor &amp; Invalidation:</b> {dcf_targets.get('bear_mult', 28.0):.0f}x DCF Floor (<b>Rs. {dcf_targets.get('bear', dcf_targets[28.0]):,.0f}</b>) &amp; 200 SMA (<b>Rs. {sma200:,.0f}</b>){ts_scr_str} | Invalidate if {ts_inv_rule}."
     )
     t_verdict = Table([[Paragraph(verdict_html, body_st)]], colWidths=[530])
     t_verdict.setStyle(TableStyle([
