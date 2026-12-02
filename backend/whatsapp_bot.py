@@ -6657,24 +6657,46 @@ def _fetch_1y_swing_technicals(lookup_ticker: str) -> Optional[Dict[str, float]]
     day_high = float(high.iloc[-1])
     day_low = float(low.iloc[-1])
     yh_fi = 0.0
+    ws_used = False
     try:
-        fi = t_yf.fast_info
-        lp = float(fi.last_price or 0.0)
-        pc = float(fi.previous_close or 0.0)
-        yh_fi = float(getattr(fi, "year_high", 0.0) or 0.0)
-        dh_fi = float(getattr(fi, "day_high", 0.0) or 0.0)
-        dl_fi = float(getattr(fi, "day_low", 0.0) or 0.0)
-        if lp > 0:
-            # If history lagged behind fast_info (e.g. yesterday's bar was NaN in history()), append latest close
+        from backend.websocket_server import tick_store
+        base_tk = lookup_ticker.replace(".NS", "").replace(".BO", "").upper()
+        ws_tick = tick_store.get_tick(base_tk) or tick_store.get_tick(lookup_ticker)
+        if ws_tick and float(ws_tick.get("price") or 0.0) > 0:
+            lp = float(ws_tick["price"])
+            dh_ws = float(ws_tick.get("high") or 0.0)
+            dl_ws = float(ws_tick.get("low") or 0.0)
             if abs(lp - cmp_now) / lp > 1e-4:
                 close = pd.concat([close, pd.Series([lp])], ignore_index=True)
-                high = pd.concat([high, pd.Series([dh_fi if dh_fi > 0 else lp])], ignore_index=True)
-                low = pd.concat([low, pd.Series([dl_fi if dl_fi > 0 else lp])], ignore_index=True)
+                high = pd.concat([high, pd.Series([dh_ws if dh_ws > 0 else lp])], ignore_index=True)
+                low = pd.concat([low, pd.Series([dl_ws if dl_ws > 0 else lp])], ignore_index=True)
             cmp_now = lp
-            if pc > 0:
-                day_chg = ((cmp_now - pc) / pc) * 100.0
-            if dh_fi > 0 and dl_fi > 0:
-                day_high, day_low = dh_fi, dl_fi
+            if ws_tick.get("change_pct") is not None:
+                day_chg = float(ws_tick["change_pct"])
+            if dh_ws > 0 and dl_ws > 0:
+                day_high, day_low = dh_ws, dl_ws
+            ws_used = True
+    except Exception:
+        pass
+    try:
+        fi = t_yf.fast_info
+        yh_fi = float(getattr(fi, "year_high", 0.0) or 0.0)
+        if not ws_used:
+            lp = float(fi.last_price or 0.0)
+            pc = float(fi.previous_close or 0.0)
+            dh_fi = float(getattr(fi, "day_high", 0.0) or 0.0)
+            dl_fi = float(getattr(fi, "day_low", 0.0) or 0.0)
+            if lp > 0:
+                # If history lagged behind fast_info (e.g. yesterday's bar was NaN in history()), append latest close
+                if abs(lp - cmp_now) / lp > 1e-4:
+                    close = pd.concat([close, pd.Series([lp])], ignore_index=True)
+                    high = pd.concat([high, pd.Series([dh_fi if dh_fi > 0 else lp])], ignore_index=True)
+                    low = pd.concat([low, pd.Series([dl_fi if dl_fi > 0 else lp])], ignore_index=True)
+                cmp_now = lp
+                if pc > 0:
+                    day_chg = ((cmp_now - pc) / pc) * 100.0
+                if dh_fi > 0 and dl_fi > 0:
+                    day_high, day_low = dh_fi, dl_fi
     except Exception:
         pass
 
