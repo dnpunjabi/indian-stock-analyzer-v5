@@ -6636,13 +6636,18 @@ def _fetch_1y_swing_technicals(lookup_ticker: str) -> Optional[Dict[str, float]]
     import yfinance as yf
     import numpy as np
     hist = yf.Ticker(lookup_ticker).history(period="1y", interval="1d")
-    if hist is None or hist.empty or len(hist) < 30:
+    if hist is None or hist.empty:
+        return None
+    # Drop incomplete/pre-market yfinance rows where OHLC is NaN
+    hist = hist.dropna(subset=["Close", "High", "Low"])
+    hist = hist[hist["Close"] > 0]
+    if len(hist) < 30:
         return None
     close = hist["Close"].astype(float)
     high = hist["High"].astype(float)
     low = hist["Low"].astype(float)
-    open_p = hist["Open"].astype(float)
-    vol = hist["Volume"].astype(float)
+    open_p = hist["Open"].fillna(close).astype(float)
+    vol = hist["Volume"].fillna(0.0).astype(float)
 
     cmp_now = float(close.iloc[-1])
     prev_c = float(close.iloc[-2])
