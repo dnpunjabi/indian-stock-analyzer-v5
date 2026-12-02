@@ -504,3 +504,315 @@ def evaluate_portfolio_stress_audit() -> Dict[str, Any]:
         f"_100% Deterministic Quant Audit • Shortcut: STRESS | RISK AUDIT_"
     )
     return {"status": "ok", "message": msg, "top_trim": stg34_sorted[0]["sym"] if stg34_sorted else high_beta_pick["sym"]}
+
+
+def evaluate_rescue_audit(
+    symbol_in: str,
+    avg_price_override: Optional[float] = None,
+    qty_override: Optional[float] = None,
+) -> Dict[str, Any]:
+    """
+    RESCUE <SYMBOL> [AVG_PRICE] [QTY]:
+    100% deterministic Underwater Position Rescue & Averaging Simulator.
+    """
+    from backend.whatsapp_bot import resolve_company_ticker
+
+    res = resolve_company_ticker(symbol_in)
+    yf_sym = res.get("yf_ticker") if res else f"{symbol_in.upper()}.NS"
+    b_sym = (res.get("base_symbol") if res else yf_sym.replace(".NS", "")).upper()
+
+    hmap = _get_holding_map()
+    held = hmap.get(b_sym)
+
+    nifty_s = None
+    try:
+        hn = yf.Ticker("^NSEI").history(period="1y", interval="1d")["Close"].dropna()
+        if len(hn) >= 30:
+            nifty_s = hn.astype(float)
+    except Exception:
+        pass
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as ex:
+        f_t = ex.submit(_snap_technicals, yf_sym, None, nifty_s)
+        f_sd = ex.submit(_run_stage_diag_sync, yf_sym)
+        t = f_t.result()
+        sd = f_sd.result()
+
+    if not t:
+        return {"status": "error", "message": f"Unable to fetch live market data for `{b_sym}`."}
+
+    p_meta = _fetch_profile_meta(b_sym, yf_sym)
+    cmp_v = t["cmp"]
+    avg_p = float(avg_price_override) if (avg_price_override and avg_price_override > 0) else (float(held["purchase_price"]) if held else 0.0)
+    qty = float(qty_override) if (qty_override and qty_override > 0) else (float(held["quantity"]) if held else 100.0)
+    if avg_p <= 0:
+        return {"status": "error", "message": f"`{b_sym}` is not in your Portfolio DB. Pass your buy price: `RESCUE {b_sym} <AVG_PRICE>`."}
+
+    st_num = int(sd.get("stage_number") or 2)
+    st_name = str(sd.get("stage_name") or f"Stage {st_num}")
+    met = sd.get("metrics") or {}
+    rs_rat = int(met.get("rs_rating") or 50)
+    st_map = sd.get("screener_status") or {}
+    scr_cnt = sum(1 for v in st_map.values() if isinstance(v, dict) and v.get("qualified"))
+
+    pnl_rs = (cmp_v - avg_p) * qty
+    pnl_pct = ((cmp_v - avg_p) / avg_p) * 100.0
+    bounce_needed = ((avg_p / cmp_v) - 1.0) * 100.0 if cmp_v < avg_p else 0.0
+
+    # 3-Scenario Breakeven Math (0.5x add, 1.0x add, Reclaim trigger)
+    new_avg_half = (avg_p * qty + cmp_v * (qty * 0.5)) / (qty * 1.5)
+    bnc_half = max(0.0, ((new_avg_half / cmp_v) - 1.0) * 100.0)
+    cap_half = cmp_v * (qty * 0.5)
+
+    new_avg_full = (avg_p + cmp_v) / 2.0
+    bnc_full = max(0.0, ((new_avg_full / cmp_v) - 1.0) * 100.0)
+    cap_full = cmp_v * qty
+
+    reclaim_px = max(t["ema20"], t["ema50"]) if cmp_v < t["ema20"] else cmp_v * 1.01
+    dcf_val = p_meta["dcf"]
+    dcf_gap = ((dcf_val - cmp_v) / cmp_v * 100.0) if dcf_val > 0 else 0.0
+    ext_200 = ((cmp_v - t["ema200"]) / t["ema200"] * 100.0) if t["ema200"] > 0 else 0.0
+    stop_floor = max(cmp_v - 2.2 * t["atr14"], t["ema200"] * 0.95)
+
+    if cmp_v >= avg_p:
+        stance = "🟢 POSITION IN PROFIT (NO RESCUE NEEDED)"
+        cro_diag = (
+            f"You are up *{pnl_pct:+.1f}%* (*+₹{pnl_rs:,.0f}*) on `{b_sym}` ({st_name}, {scr_cnt}/11 Quant). "
+            f"Focus on trailing profits near the 20 EMA (₹{t['ema20']:,.0f}) or 50 EMA (₹{t['ema50']:,.0f}) rather than rescue sizing."
+        )
+        action_rec = f"HOLD & TRAIL: Set trailing stop near ₹{t['ema20']:,.0f} (20 EMA) or ₹{t['ema50']:,.0f} (50 EMA)."
+        bp_1 = f"Protect Gains: Trail stop-loss just below 20 EMA (₹{t['ema20']:,.0f})."
+        bp_2 = f"Pyramiding Only: Add only on fresh 11-Screener breakout above 52W pivot."
+    elif st_num == 4 or (cmp_v < t["ema200"] and t["rsi14"] < 40.0):
+        stance = "🔴 STAGE 4 / FALLING KNIFE (DO NOT AVERAGE DOWN)"
+        cro_diag = (
+            f"Behavioral trap alert: `{b_sym}` is in *{st_name}* (*{ext_200:+.1f}%* below 200 EMA ₹{t['ema200']:,.0f}, RSI *{t['rsi14']:.0f}*, {scr_cnt}/11 Quant). "
+            f"Averaging down into Stage 4 distribution compounds losses instead of fixing them."
+        )
+        action_rec = f"FREEZE NEW CAPITAL: Do NOT average at ₹{cmp_v:,.2f}. Wait for a 20 EMA reclaim (> ₹{t['ema20']:,.0f}) OR run `SWITCH {b_sym} TO <LEADER>`."
+        bp_1 = f"Rule 1 (Stop Bleeding): Add ₹0 while CMP stays below 20 EMA (₹{t['ema20']:,.0f}) & 50 EMA (₹{t['ema50']:,.0f})."
+        bp_2 = f"Rule 2 (Reclaim or Exit): Only add 0.5x (₹{cap_half:,.0f}) AFTER daily close > ₹{reclaim_px:,.0f}; cut if it loses ₹{cmp_v - 2.0*t['atr14']:,.0f}."
+    elif st_num == 2 and p_meta["roce"] >= 12.0:
+        stance = "🟢 QUALITY STAGE 2 PULLBACK (STAGGERED RESCUE ALLOWED)"
+        cro_diag = (
+            f"`{b_sym}` remains in *{st_name}* (RS {rs_rat}, {scr_cnt}/11 Quant, ROCE *{p_meta['roce']:.1f}%*) despite your *{pnl_pct:+.1f}%* drawdown. "
+            f"Adding 0.5x near support drops breakeven from ₹{avg_p:,.0f} to ₹{new_avg_half:,.0f} (bounce needed: *{bnc_half:.1f}%* vs {bounce_needed:.1f}%)."
+        )
+        action_rec = f"Staggered 0.5x Rescue: Deploy ₹{cap_half:,.0f} ({qty*0.5:g} sh) only on reversal close above ₹{t['ema20']:,.0f} or near 50 EMA (₹{t['ema50']:,.0f})."
+        bp_1 = f"Tranche 1 (0.5x = ₹{cap_half:,.0f}): Add {qty*0.5:g} shares near 50 EMA (₹{t['ema50']:,.0f}) -> new avg ₹{new_avg_half:,.0f}."
+        bp_2 = f"Hard Risk Cap: Keep strict stop below ₹{stop_floor:,.0f} (200 EMA / ATR floor) so portfolio exposure stays capped."
+    else:
+        stance = "🟡 BASING / TRANSITION REGIME (AWAIT RECLAIM TRIGGER)"
+        cro_diag = (
+            f"`{b_sym}` is in *{st_name}* (RSI *{t['rsi14']:.0f}*, {ext_200:+.1f}% vs 200 EMA, {scr_cnt}/11 Quant). "
+            f"Price has not confirmed an upward turn yet — averaging prematurely ties up capital in dead money."
+        )
+        action_rec = f"WAIT FOR CONFIRMATION: Hold existing {qty:g} shares; add 0.5x only once `{b_sym}` closes above ₹{reclaim_px:,.0f}."
+        bp_1 = f"Hold Existing: Keep {qty:g} shares (Breakeven needs +{bounce_needed:.1f}%)."
+        bp_2 = f"Trigger Entry: Deploy ₹{cap_half:,.0f} ({qty*0.5:g} sh) only on close > ₹{reclaim_px:,.0f} with >1.3x volume."
+
+    port_src = f"Portfolio DB ({qty:g} sh @ ₹{avg_p:,.2f})" if held else f"Manual Input ({qty:g} sh @ ₹{avg_p:,.2f})"
+    if cmp_v >= avg_p:
+        da_1 = f"1. *Gave Back Gains Trap*: Without a trailing stop near 20 EMA (₹{t['ema20']:,.0f}), a +{pnl_pct:.1f}% winner can turn flat in a market pullback."
+        da_2 = f"2. *Stage Lag Risk*: `{b_sym}` is in {st_name} ({scr_cnt}/11 Quant); watch if capital could compound faster in a Stage 2 breakout leader."
+        da_3 = f"3. *ATR Downside Risk*: 14D ATR is ₹{t['atr14']:.1f}; a 2.2x ATR swing tests ₹{max(0.0, cmp_v - 2.2*t['atr14']):,.0f}."
+    else:
+        da_1 = f"1. *Sunk-Cost Fallacy*: Lowering your average from ₹{avg_p:,.0f} to ₹{new_avg_full:,.0f} still doubles your rupee risk (*+₹{cap_full:,.0f}* deployed) in a stock that already broke trend."
+        da_2 = f"2. *Dead-Money Opportunity Cost*: Recovery requires *+{bounce_needed:.1f}%* (or *+{bnc_half:.1f}%* after 0.5x add); Stage 2 leaders can compound faster over the same window."
+        da_3 = f"3. *ATR Downside Risk*: 14D ATR is ₹{t['atr14']:.1f}; a 2.2x ATR swing tests ₹{max(0.0, cmp_v - 2.2*t['atr14']):,.0f} if Nifty weakens."
+
+    inv_trig = f"`{b_sym}` closes below ₹{stop_floor:,.0f} (2.2x ATR / 200 EMA breach) OR fails to reclaim ₹{reclaim_px:,.0f} within 15 sessions."
+
+    msg = (
+        f"🚑 *POSITION RESCUE & AVERAGING AUDIT*\n"
+        f"🏛️ *{p_meta['name'].upper()}* (`{b_sym}`) • Live CMP: *₹{cmp_v:,.2f}* ({t['day_chg']:+.1f}%)\n"
+        f"━━━━━━━━━━━━━━━━━━━━\n"
+        f"💼 *POSITION*: {port_src}\n"
+        f"📉 *UNREALIZED P&L*: *{'+' if pnl_rs>=0 else ''}₹{pnl_rs:,.0f}* (*{pnl_pct:+.1f}%*) | Bounce to BE: *+{bounce_needed:.1f}%*\n\n"
+        f"🚦 *RESCUE STANCE*: {stance}\n\n"
+        f"📊 *COLD HARD QUANT GEOMETRY:*\n"
+        f"• *Stage & Quant*: {st_name} | *11-Screener*: `{scr_cnt}/11` | *RS*: {rs_rat}\n"
+        f"• *MAs & RSI*: 20 EMA ₹{t['ema20']:,.0f} | 50 EMA ₹{t['ema50']:,.0f} | 200 EMA ₹{t['ema200']:,.0f} ({ext_200:+.1f}%) | RSI *{t['rsi14']:.0f}*\n"
+        f"• *Fundamentals*: ROCE *{p_meta['roce']:.1f}%* | P/E *{p_meta['pe']:.1f}x*" + (f" | Base DCF ₹{dcf_val:,.0f} ({dcf_gap:+.1f}%)" if dcf_val > 0 else "") + "\n\n"
+        f"🧮 *AVERAGING BREAKEVEN SCENARIOS:*\n"
+        f"• *0.5x Add (+{qty*0.5:g} sh = ₹{cap_half:,.0f})*: New Avg *₹{new_avg_half:,.0f}* (Needs *+{bnc_half:.1f}%* to BE)\n"
+        f"• *1.0x Add (+{qty:g} sh = ₹{cap_full:,.0f})*: New Avg *₹{new_avg_full:,.0f}* (Needs *+{bnc_full:.1f}%* to BE)\n"
+        f"• *Safer Reclaim Trigger*: Wait for close > *₹{reclaim_px:,.0f}* before adding\n\n"
+        f"🧠 *CHIEF RISK OFFICER DIAGNOSTIC:*\n"
+        f"{cro_diag}\n\n"
+        f"😈 *DEVIL'S ADVOCATE: 3 AVERAGING TRAPS TO AVOID:*\n"
+        f"{da_1}\n{da_2}\n{da_3}\n\n"
+        f"🛑 *Invalidation Trigger*: {inv_trig}\n\n"
+        f"💡 *ACTIONABLE RECOMMENDATION:*\n"
+        f"{action_rec}\n\n"
+        f"📐 *STAGED RESCUE BLUEPRINT:*\n"
+        f"• {bp_1}\n"
+        f"• {bp_2}\n"
+        f"━━━━━━━━━━━━━━━━━━━━\n"
+        f"_100% Deterministic Quant Audit • Shortcut: RESCUE <SYM> [AVG_PRICE]_"
+    )
+    return {"status": "ok", "message": msg, "symbol": b_sym, "reclaim_px": round(reclaim_px, 2)}
+
+
+def evaluate_earnings_watch(symbol_in: Optional[str] = None) -> Dict[str, Any]:
+    """
+    EARNINGS WATCH [SYMBOL]:
+    - No symbol: Fast Pre-Earnings Risk Audit across Active Portfolio Holdings ONLY.
+    - With symbol: Deep Single-Stock Pre-Earnings Risk & 4Q Trajectory Audit.
+    """
+    from backend.whatsapp_bot import get_db, resolve_company_ticker
+
+    def _get_4q_traj(b_sym: str) -> Dict[str, Any]:
+        out = {"sales_yoy": 0.0, "pat_yoy": 0.0, "opm_now": 0.0, "opm_bps": 0.0, "latest_q": "N/A"}
+        try:
+            with get_db() as conn:
+                r = conn.cursor().execute(
+                    "SELECT data_json FROM cached_financial_statements WHERE symbol = ? ORDER BY last_updated DESC LIMIT 1",
+                    (b_sym,),
+                ).fetchone()
+                if r and r[0]:
+                    fs = json.loads(r[0])
+                    q = fs.get("quarters") or {}
+                    hdrs = q.get("headers") or []
+                    if hdrs:
+                        out["latest_q"] = str(hdrs[-1])
+                    for row in (q.get("rows") or []):
+                        lbl = str(row.get("label") or "").lower()
+                        vals = row.get("values") or []
+                        nums = []
+                        for v in vals:
+                            try:
+                                nums.append(float(str(v).replace(",", "").replace("%", "").strip()))
+                            except Exception:
+                                nums.append(0.0)
+                        if len(nums) >= 5:
+                            if (lbl.startswith("sales") or lbl.startswith("revenue")) and out["sales_yoy"] == 0.0 and nums[-5] > 0:
+                                out["sales_yoy"] = (nums[-1] / nums[-5] - 1.0) * 100.0
+                            elif lbl.startswith("net profit") and out["pat_yoy"] == 0.0 and nums[-5] != 0:
+                                out["pat_yoy"] = ((nums[-1] - nums[-5]) / abs(nums[-5])) * 100.0
+                            elif lbl.startswith("opm") and out["opm_now"] == 0.0:
+                                out["opm_now"] = nums[-1]
+                                out["opm_bps"] = (nums[-1] - nums[-5]) * 100.0
+        except Exception:
+            pass
+        return out
+
+    # Single-stock deep pre-earnings audit
+    if symbol_in and symbol_in.strip():
+        res = resolve_company_ticker(symbol_in.strip())
+        yf_sym = res.get("yf_ticker") if res else f"{symbol_in.upper()}.NS"
+        b_sym = (res.get("base_symbol") if res else yf_sym.replace(".NS", "")).upper()
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as ex:
+            t = ex.submit(_snap_technicals, yf_sym, None, None).result()
+            sd = ex.submit(_run_stage_diag_sync, yf_sym).result()
+        if not t:
+            return {"status": "error", "message": f"Unable to fetch live data for `{b_sym}`."}
+        meta = _fetch_profile_meta(b_sym, yf_sym)
+        q4 = _get_4q_traj(b_sym)
+        st_num = int(sd.get("stage_number") or 2)
+        st_name = str(sd.get("stage_name") or f"Stage {st_num}")
+        scr_cnt = sum(1 for v in (sd.get("screener_status") or {}).values() if isinstance(v, dict) and v.get("qualified"))
+        ext20 = ((t["cmp"] - t["ema20"]) / t["ema20"] * 100.0) if t["ema20"] > 0 else 0.0
+        atr_pct = (t["atr14"] / t["cmp"] * 100.0) if t["cmp"] > 0 else 2.0
+
+        if st_num in (3, 4) or q4["pat_yoy"] < -10.0 or ext20 > 15.0:
+            stance = "🔴 HIGH-RISK BINARY EVENT (TRIM 25–30% INTO RESULTS)"
+            cro = f"`{b_sym}` enters earnings in *{st_name}* with *{ext20:+.1f}%* 20-EMA extension and *{q4['pat_yoy']:+.1f}%* PAT YoY ({q4['opm_bps']:+.0f} bps OPM). A slight miss triggers gap-down slippage."
+            rec = f"De-risk 25–30% before results; hold remaining 70% with post-result stop below ₹{t['ema50']:,.0f}."
+        elif st_num == 2 and q4["opm_bps"] >= 0 and q4["pat_yoy"] >= 0:
+            stance = "🟢 SAFE COMPOUNDER HOLD (EXPANSION TAILWIND)"
+            cro = f"`{b_sym}` holds *{st_name}* ({scr_cnt}/11 Quant) with positive PAT momentum (*{q4['pat_yoy']:+.1f}%* YoY) and *{q4['opm_bps']:+.0f} bps* margin trend — constructive setup."
+            rec = f"HOLD full core into earnings; add only on post-result gap-up holding > ₹{t['cmp']:,.0f} (PEAD trigger)."
+        else:
+            stance = "🟡 NEUTRAL / MARGIN WATCH (HOLD WITH STRICT STOP)"
+            cro = f"`{b_sym}` shows mixed pre-earnings signals ({st_name}, Sales *{q4['sales_yoy']:+.1f}%*, PAT *{q4['pat_yoy']:+.1f}%*, OPM *{q4['opm_bps']:+.0f} bps*). Avoid fresh leverage pre-results."
+            rec = f"Hold existing size with tight post-result invalidation below ₹{max(t['ema50'], t['cmp'] - 2.2*t['atr14']):,.0f}."
+
+        msg = (
+            f"📅 *PRE-EARNINGS VOLATILITY & RISK AUDIT*\n"
+            f"🏛️ *{meta['name'].upper()}* (`{b_sym}`) • CMP: *₹{t['cmp']:,.2f}*\n"
+            f"━━━━━━━━━━━━━━━━━━━━\n"
+            f"🚦 *EVENT STANCE*: {stance}\n\n"
+            f"📊 *EARNINGS & TECHNICAL READINESS (Last Qtr: {q4['latest_q']}):*\n"
+            f"• *Trailing Momentum*: Sales *{q4['sales_yoy']:+.1f}% YoY* | PAT *{q4['pat_yoy']:+.1f}% YoY*\n"
+            f"• *Margin Trend*: OPM *{q4['opm_now']:.1f}%* (*{q4['opm_bps']:+.0f} bps* YoY)\n"
+            f"• *Trend & Quant*: {st_name} | `{scr_cnt}/11` Quant | 20-EMA Ext *{ext20:+.1f}%*\n"
+            f"• *Event Gap Volatility*: 14D ATR *{atr_pct:.1f}%/day* (2x ATR band: *±{atr_pct*2:.1f}%*)\n\n"
+            f"🧠 *CHIEF RISK OFFICER DIAGNOSTIC:*\n{cro}\n\n"
+            f"😈 *DEVIL'S ADVOCATE: 3 EARNINGS-DAY TRAPS:*\n"
+            f"1. *Stop-Loss Slippage*: Earnings gap-downs (*±{atr_pct*2:.1f}%+*) jump straight past stop-loss orders at 9:15 AM.\n"
+            f"2. *Multiple Compression*: At *{meta['pe']:.1f}x* P/E, even inline numbers can trigger a 5–8% 'sell-the-news' drop.\n"
+            f"3. *Margin Squeeze Risk*: OPM shift (*{q4['opm_bps']:+.0f} bps*) is watched closer by institutions than headline sales.\n\n"
+            f"💡 *ACTIONABLE RECOMMENDATION:*\n{rec}\n"
+            f"━━━━━━━━━━━━━━━━━━━━\n"
+            f"_100% Deterministic Quant Audit • Shortcut: EARNINGS WATCH [SYM]_"
+        )
+        return {"status": "ok", "message": msg, "symbol": b_sym}
+
+    # Portfolio-only fast pre-earnings sweep
+    hmap = _get_holding_map()
+    if not hmap:
+        return {"status": "error", "message": "No active portfolio holdings found to audit."}
+    holdings = list(hmap.values())
+    yf_syms = [h["symbol"] if h["symbol"].endswith((".NS", ".BO")) else f"{h['symbol']}.NS" for h in holdings]
+
+    px = yf.download(yf_syms, period="6mo", progress=False, threads=True)
+    cdf = px["Close"] if (px is not None and not px.empty and "Close" in px) else pd.DataFrame()
+
+    sd_map: Dict[str, Dict[str, Any]] = {}
+    with concurrent.futures.ThreadPoolExecutor(max_workers=min(10, max(1, len(yf_syms)))) as ex:
+        futs = {ex.submit(_run_stage_diag_sync, tk): tk for tk in yf_syms}
+        for fut in concurrent.futures.as_completed(futs):
+            tk = futs[fut]
+            try:
+                sd_map[tk] = fut.result()
+            except Exception:
+                sd_map[tk] = {}
+
+    high_risk, watch_list, safe_list = [], [], []
+    for h, yf_tk in zip(holdings, yf_syms):
+        base = yf_tk.replace(".NS", "").replace(".BO", "")
+        s = cdf[yf_tk].dropna().astype(float) if (not cdf.empty and yf_tk in cdf.columns) else pd.Series(dtype=float)
+        cmp_v = float(s.iloc[-1]) if len(s) >= 1 else float(h["purchase_price"])
+        ema20 = float(s.ewm(span=20, adjust=False).mean().iloc[-1]) if len(s) >= 5 else cmp_v
+        ext20 = ((cmp_v - ema20) / ema20 * 100.0) if ema20 > 0 else 0.0
+        sd = sd_map.get(yf_tk) or {}
+        st_num = int(sd.get("stage_number") or 2)
+        q4 = _get_4q_traj(base)
+        entry = {"sym": base, "stg": st_num, "ext20": ext20, "pat": q4["pat_yoy"], "opm_bps": q4["opm_bps"], "cmp": cmp_v}
+        if st_num in (3, 4) or ext20 > 15.0 or q4["pat_yoy"] < -15.0:
+            high_risk.append(entry)
+        elif q4["opm_bps"] < -100 or q4["pat_yoy"] < 0:
+            watch_list.append(entry)
+        else:
+            safe_list.append(entry)
+
+    hr_txt = "\n".join(f"• 🔴 `{e['sym']}` (Stg {e['stg']} | 20EMA {e['ext20']:+.1f}% | PAT {e['pat']:+.0f}%)" for e in high_risk[:5]) or "• None"
+    wl_txt = "\n".join(f"• 🟡 `{e['sym']}` (Stg {e['stg']} | OPM {e['opm_bps']:+.0f}bps | PAT {e['pat']:+.0f}%)" for e in watch_list[:4]) or "• None"
+    sf_txt = ", ".join(f"`{e['sym']}`" for e in safe_list[:6]) or "None"
+
+    stance = "🔴 ELEVATED EVENT RISK" if len(high_risk) >= max(2, len(holdings) // 3) else ("🟡 SELECTIVE EVENT WATCH" if high_risk else "🟢 CONSTRUCTIVE PORTFOLIO")
+    top_risk_sym = high_risk[0]["sym"] if high_risk else (watch_list[0]["sym"] if watch_list else holdings[0]["symbol"].replace(".NS", ""))
+
+    msg = (
+        f"📅 *PORTFOLIO PRE-EARNINGS RISK SWEEP*\n"
+        f"💼 *Active Book*: {len(holdings)} Holdings (Fast Portfolio-Only Scan)\n"
+        f"━━━━━━━━━━━━━━━━━━━━\n"
+        f"🚦 *EVENT STANCE*: {stance}\n\n"
+        f"🔴 *HIGH-RISK BINARY HOLDINGS ({len(high_risk)}):*\n{hr_txt}\n\n"
+        f"🟡 *MARGIN / GROWTH WATCH ({len(watch_list)}):*\n{wl_txt}\n\n"
+        f"🟢 *COMPOUNDER HOLDS ({len(safe_list)}):* {sf_txt}\n\n"
+        f"🧠 *CHIEF RISK OFFICER DIAGNOSTIC:*\n"
+        f"*{len(high_risk)}/{len(holdings)}* holdings show elevated pre-earnings vulnerability (Stage 3/4, >15% 20-EMA stretch, or negative PAT momentum). "
+        f"Run `EARNINGS WATCH <SYM>` or `PR <SYM>` after results for post-earnings drift confirmation.\n\n"
+        f"😈 *DEVIL'S ADVOCATE: 3 PRE-RESULT RISKS:*\n"
+        f"1. *Overnight Gap Risk*: Stage 3/4 holdings suffer outsized 9:15 AM gaps on minor margin misses.\n"
+        f"2. *Extended Profit-Taking*: Stocks >15% above 20 EMA often 'sell the news' even on a beat.\n"
+        f"3. *Delayed Stop Execution*: Intraday stops cannot protect against pre-open result gaps.\n\n"
+        f"📐 *PRE-EARNINGS ACTION BLUEPRINT:*\n"
+        f"• *Trim 25–30%* in 🔴 holdings before announcement dates to lock gains/cap gap risk.\n"
+        f"• *Deep-Dive Any Stock*: Text `EARNINGS WATCH {top_risk_sym}` for full 4Q + ATR gap bounds.\n"
+        f"━━━━━━━━━━━━━━━━━━━━\n"
+        f"_100% Deterministic Quant Audit • Shortcut: EARNINGS WATCH [SYM]_"
+    )
+    return {"status": "ok", "message": msg, "top_sym": top_risk_sym}

@@ -602,6 +602,7 @@ def handle_guide_menu(recipient: Optional[str] = None) -> Dict[str, Any]:
         "• `CHECK BUY <SYM>` / `PSYCH <SYM>` ➔ Pre-Trade Behavioral Mirror\n"
         "• `SWITCH <OLD> TO <NEW>` ➔ Capital Rotation & Opportunity-Cost Audit\n"
         "• `STRESS` or `RISK AUDIT` ➔ Portfolio -10% Crash Sim & Correlation\n"
+        "• `RESCUE <SYM> [AVG]` / `EARNINGS WATCH [SYM]` ➔ Rescue & Pre-Result Audit\n"
         "• `QTR <SYM>` / `PR <SYM>` ➔ Quarterly Flash & Post-Result Swing\n"
         "• `CHART <SYM>`, `SMC <SYM>`, `BREAKS <SYM>`, `FIB <SYM>` ➔ Charts\n"
         "• `SCREEN HYBRID` / `CONFLUENCE` / `VCP` ➔ Quant & AI Screeners\n"
@@ -776,6 +777,10 @@ def handle_guide_module(module_key: str, recipient: Optional[str] = None) -> Dic
             "  └ *Example:* `SWITCH TCS TO BOSCHLTD`\n\n"
             "• `STRESS` or `RISK AUDIT` or `TAIL RISK`\n"
             "  └ Portfolio Weighted Beta, -10% Crash Sim, Stage 3/4 & Correlation Audit\n\n"
+            "• `RESCUE <SYM> [AVG_PRICE]`\n"
+            "  └ Underwater Position Rescue: Trap vs. Dip, 0.5x/1x Breakeven & Reclaim Trigger\n\n"
+            "• `EARNINGS WATCH [SYM]` or `RESULT WATCH [SYM]`\n"
+            "  └ Pre-Earnings Risk Audit across Active Portfolio (or any single stock)\n\n"
             "• `STAGE <SYM>` / `BREAK <SYM>` / `DIP <SYM>` / `PR <SYM>`\n"
             "  └ Stage 1–4 + 11-Screener, Breakout vs Fakeout, Pullback & Post-Result Check"
         )
@@ -7240,6 +7245,7 @@ def handle_switch_audit(cmd_text: str, recipient: Optional[str] = None) -> Dict[
     return send_whatsapp_interactive_buttons(res["message"], buttons=buttons, recipient=recipient)
 
 
+
 def handle_portfolio_stress_audit(recipient: Optional[str] = None) -> Dict[str, Any]:
     """STRESS / RISK AUDIT: Deterministic Portfolio Tail-Risk, Beta Crash (-10% Nifty) & Correlation Audit."""
     from backend.portfolio_risk_engine import evaluate_portfolio_stress_audit
@@ -7255,6 +7261,64 @@ def handle_portfolio_stress_audit(recipient: Optional[str] = None) -> Dict[str, 
         ("view:portfolio", "💼 Active Portfolio"),
         (f"act:psych:sell:{trim_sym}", f"🔴 Audit {trim_sym[:8]}"),
         ("nav:menu:main", "🏠 Main Menu"),
+    ]
+    return send_whatsapp_interactive_buttons(res["message"], buttons=buttons, recipient=recipient)
+
+
+def handle_rescue_audit(cmd_text: str, recipient: Optional[str] = None) -> Dict[str, Any]:
+    """RESCUE <SYM> [AVG_PRICE] [QTY]: Deterministic Underwater Position Rescue & Averaging Simulator."""
+    from backend.portfolio_risk_engine import evaluate_rescue_audit
+    cleaned = re.sub(r"^RESCUE[\s:]+", "", (cmd_text or "").strip(), flags=re.IGNORECASE).strip()
+    toks = cleaned.split()
+    sym = ""
+    nums = []
+    for t in toks:
+        if re.match(r"^\d+(?:\.\d+)?$", t):
+            nums.append(float(t))
+        elif not sym:
+            sym = t.upper()
+    if not sym:
+        return send_whatsapp_interactive_buttons(
+            "🚑 *POSITION RESCUE SIMULATOR*\nProvide a stock symbol: `RESCUE APLAPOLLO 1950` or `RESCUE TCS`.",
+            buttons=[("nav:menu:main", "🏠 Main Menu")],
+            recipient=recipient,
+        )
+    avg_ov = nums[0] if len(nums) >= 1 else None
+    qty_ov = nums[1] if len(nums) >= 2 else None
+    res = evaluate_rescue_audit(sym, avg_price_override=avg_ov, qty_override=qty_ov)
+    if res.get("status") != "ok":
+        return send_whatsapp_interactive_buttons(
+            f"⚠️ *Rescue Audit Unavailable*: {res.get('message', 'Invalid ticker')}",
+            buttons=[("view:portfolio", "💼 Active Portfolio"), ("nav:menu:main", "🏠 Main Menu")],
+            recipient=recipient,
+        )
+    b_sym = res["symbol"]
+    reclaim_px = res["reclaim_px"]
+    buttons = [
+        (f"act:alert:set:{b_sym}:ABOVE:{reclaim_px:.0f}", f"🔔 Alert ₹{reclaim_px:,.0f}"),
+        (f"act:psych:sell:{b_sym}", f"🔴 Exit Check"),
+        (f"act:chart:{b_sym}", f"📈 {b_sym[:10]} Chart"),
+    ]
+    return send_whatsapp_interactive_buttons(res["message"], buttons=buttons, recipient=recipient)
+
+
+def handle_earnings_watch(cmd_text: str = "", recipient: Optional[str] = None) -> Dict[str, Any]:
+    """EARNINGS WATCH [SYM] / RESULT WATCH [SYM]: Fast Portfolio-Only or Single-Stock Pre-Earnings Risk Audit."""
+    from backend.portfolio_risk_engine import evaluate_earnings_watch
+    cleaned = re.sub(r"^(?:EARNINGS\s+WATCH|RESULT\s+WATCH|EARNINGS|EW)[\s:]*", "", (cmd_text or "").strip(), flags=re.IGNORECASE).strip()
+    target_sym = cleaned.split()[0].upper() if cleaned else None
+    res = evaluate_earnings_watch(target_sym)
+    if res.get("status") != "ok":
+        return send_whatsapp_interactive_buttons(
+            f"⚠️ *Earnings Watch Unavailable*: {res.get('message', 'No holdings')}",
+            buttons=[("view:portfolio", "💼 Active Portfolio"), ("nav:menu:main", "🏠 Main Menu")],
+            recipient=recipient,
+        )
+    top_s = str(res.get("symbol") or res.get("top_sym") or "RELIANCE")
+    buttons = [
+        (f"run:qtr:{top_s}", f"📑 {top_s[:10]} Result"),
+        (f"act:chart:{top_s}", f"📈 {top_s[:10]} Chart"),
+        ("view:portfolio", "💼 Active Portfolio"),
     ]
     return send_whatsapp_interactive_buttons(res["message"], buttons=buttons, recipient=recipient)
 
@@ -10774,6 +10838,12 @@ def dispatch_incoming_whatsapp_message(text_body: str, sender: Optional[str] = N
 
     if upper in {"STRESS", "STRESS TEST", "PORTFOLIO STRESS", "RISK AUDIT", "TAIL RISK"}:
         return handle_portfolio_stress_audit(recipient=sender)
+
+    if upper.startswith("RESCUE ") or upper.startswith("RESCUE:"):
+        return handle_rescue_audit(cleaned, recipient=sender)
+
+    if upper in {"EARNINGS WATCH", "RESULT WATCH", "EARNINGS"} or upper.startswith("EARNINGS WATCH ") or upper.startswith("RESULT WATCH ") or upper.startswith("EW "):
+        return handle_earnings_watch(cleaned, recipient=sender)
 
     if (
         upper.startswith("Q ") or upper.startswith("Q:")

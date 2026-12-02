@@ -966,6 +966,8 @@ def generate_terminal_shortcuts_guide_pdf(output_path: str = "data/reports/ApexQ
         ("<b>CHECK BUY/SELL &lt;SYM&gt;</b>", "Pre-Trade Behavioral Mirror: 14D ATR Stop, Devil's Advocate &amp; Tranches", "<code>CHECK BUY GRANULES</code>"),
         ("<b>SWITCH &lt;OLD&gt; TO &lt;NEW&gt;</b>", "Capital Rotation Audit: Stage, 11-Scr, ROCE, 1Y Correlation &amp; Staged Blueprint", "<code>SWITCH TCS TO BOSCHLTD</code>"),
         ("<b>STRESS</b> or <b>RISK AUDIT</b>", "Portfolio Weighted Beta, -10% Nifty Crash Sim, Stage 3/4 &amp; Cluster Risk", "<code>STRESS</code> or <code>RISK AUDIT</code>"),
+        ("<b>RESCUE &lt;SYM&gt; [AVG]</b>", "Underwater Position Rescue: Stage 4 Trap Check &amp; 0.5x/1x Breakeven Math", "<code>RESCUE APLAPOLLO 1950</code>"),
+        ("<b>EARNINGS WATCH [SYM]</b>", "Pre-Earnings Risk Audit across Active Portfolio (or single stock 4Q + ATR)", "<code>EARNINGS WATCH</code>"),
         ("<b>BUY</b> / <b>SELL &lt;SYM&gt; &lt;QTY&gt; &lt;PX&gt;</b>", "Logs buy/sell trade into portfolio database with cost basis &amp; P&amp;L", "<code>BUY RELIANCE 10 2450</code>"),
         ("<b>REPORT</b> / <b>CATALYST</b>", "Dispatches PDF Portfolio Dossier or Portfolio News Catalyst Digest", "<code>REPORT</code> or <code>CATALYST</code>")
     ]
