@@ -1313,6 +1313,8 @@ def handle_run_ipo_pipeline(category: str, recipient: Optional[str] = None) -> D
         ]
         return send_whatsapp_interactive_buttons(msg, buttons=buttons, recipient=recipient)
 
+
+
     if cat == "gmp":
         gmp_list = [p for p in pipeline if (p.get("gmp_pct") or 0) > 0 or (p.get("gmp_rs") or 0) > 0]
         gmp_list.sort(key=lambda x: (float(x.get("gmp_pct", 0) or 0), float(x.get("gmp_rs", 0) or 0)), reverse=True)
@@ -6622,6 +6624,7 @@ def handle_post_result_swing_check(symbol_input: str, recipient: Optional[str] =
         )
         buttons = _swing_action_buttons(b_sym, include_result=True)
         return send_whatsapp_interactive_buttons(msg, buttons=buttons, recipient=recipient)
+
     except Exception as e:
         logger.error(f"Error in handle_post_result_swing_check for {clean_sym}: {e}", exc_info=True)
         return send_whatsapp_interactive_buttons(
@@ -7172,6 +7175,56 @@ def handle_sector_leader_check(symbol_input: str, recipient: Optional[str] = Non
         (f"act:chart:{b_sym}", f"📈 {b_sym[:10]} Chart"),
     ]
     return send_whatsapp_interactive_buttons(msg, buttons=buttons, recipient=recipient)
+
+
+def handle_switch_audit(cmd_text: str, recipient: Optional[str] = None) -> Dict[str, Any]:
+    """SWITCH <OLD> TO <NEW> / ROTATE <OLD> <NEW>: Deterministic Capital Rotation & Opportunity-Cost Audit."""
+    from backend.portfolio_risk_engine import evaluate_switch_audit
+    cleaned = re.sub(r"^(?:SWITCH|ROTATE|SWAP)[\s:]+", "", (cmd_text or "").strip(), flags=re.IGNORECASE).strip()
+    parts = re.split(r"(?i)\s+(?:to|into|for|vs|->|=>)\s+", cleaned, maxsplit=1)
+    if len(parts) < 2:
+        toks = cleaned.split()
+        parts = toks[:2] if len(toks) >= 2 else []
+    if len(parts) < 2 or not parts[0].strip() or not parts[1].strip():
+        return send_whatsapp_interactive_buttons(
+            "🔄 *CAPITAL ROTATION AUDIT*\nProvide two stocks: `SWITCH TCS TO DIXON` or `ROTATE APLAPOLLO JSWINFRA`.",
+            buttons=[("nav:menu:main", "🏠 Main Menu")],
+            recipient=recipient,
+        )
+    res = evaluate_switch_audit(parts[0].strip(), parts[1].strip())
+    if res.get("status") != "ok":
+        return send_whatsapp_interactive_buttons(
+            f"⚠️ *Switch Audit Unavailable*: {res.get('message', 'Invalid tickers')}",
+            buttons=[("nav:menu:main", "🏠 Main Menu")],
+            recipient=recipient,
+        )
+    o_sym, n_sym = res["old_sym"], res["new_sym"]
+    buttons = [
+        (f"act:battlepdf:{o_sym}:{n_sym}", f"⚔️ {o_sym[:5]} vs {n_sym[:5]} PDF"),
+        (f"act:psych:buy:{n_sym}", f"🧠 Audit {n_sym[:8]}"),
+        (f"act:chart:{n_sym}", f"📈 {n_sym[:10]} Chart"),
+    ]
+    return send_whatsapp_interactive_buttons(res["message"], buttons=buttons, recipient=recipient)
+
+
+def handle_portfolio_stress_audit(recipient: Optional[str] = None) -> Dict[str, Any]:
+    """STRESS / RISK AUDIT: Deterministic Portfolio Tail-Risk, Beta Crash (-10% Nifty) & Correlation Audit."""
+    from backend.portfolio_risk_engine import evaluate_portfolio_stress_audit
+    res = evaluate_portfolio_stress_audit()
+    if res.get("status") != "ok":
+        return send_whatsapp_interactive_buttons(
+            f"⚠️ *Portfolio Stress Audit Unavailable*: {res.get('message', 'No holdings')}",
+            buttons=[("view:portfolio", "💼 Active Portfolio"), ("nav:menu:main", "🏠 Main Menu")],
+            recipient=recipient,
+        )
+    trim_sym = str(res.get("top_trim") or "RELIANCE")
+    buttons = [
+        ("view:portfolio", "💼 Active Portfolio"),
+        (f"act:psych:sell:{trim_sym}", f"🔴 Audit {trim_sym[:8]}"),
+        ("nav:menu:main", "🏠 Main Menu"),
+    ]
+    return send_whatsapp_interactive_buttons(res["message"], buttons=buttons, recipient=recipient)
+
 
 
 def handle_stock_quarterly_results(symbol_input: str, recipient: Optional[str] = None) -> Dict[str, Any]:
@@ -9261,6 +9314,8 @@ def handle_test_alert_infy(recipient: Optional[str] = None) -> Dict[str, Any]:
             ("nav:sub:alerts", "🔔 Alert Menu")
         ]
         return send_whatsapp_interactive_buttons(msg, buttons=buttons, recipient=recipient)
+
+
     else:
         return send_whatsapp_text(msg, recipient=recipient)
 
@@ -9285,6 +9340,8 @@ def handle_alerts_cancel_menu(recipient: Optional[str] = None) -> Dict[str, Any]
             ("nav:menu:main", "🏠 Main Menu")
         ]
         return send_whatsapp_interactive_buttons(msg, buttons=buttons, recipient=recipient)
+
+
 
     rows = []
     for a in alerts[:10]:
@@ -9436,6 +9493,8 @@ def handle_set_price_alert(parsed: Dict[str, Any], recipient: Optional[str] = No
             ("nav:sub:alerts", "🔔 Alert Menu")
         ]
         return send_whatsapp_interactive_buttons(msg, buttons=buttons, recipient=recipient)
+
+
     else:
         return send_whatsapp_text(msg, recipient=recipient)
 
@@ -9453,6 +9512,8 @@ def handle_cancel_price_alert(cmd_text: str, recipient: Optional[str] = None) ->
         ("nav:sub:alerts", "🔔 Alert Menu")
     ]
     return send_whatsapp_interactive_buttons(msg, buttons=buttons, recipient=recipient)
+
+
 
 
 def handle_intraday_surge_ondemand(recipient: Optional[str] = None) -> Dict[str, Any]:
@@ -9483,6 +9544,8 @@ def handle_intraday_surge_ondemand(recipient: Optional[str] = None) -> Dict[str,
         ("nav:menu:main", "🏠 Main Menu")
     ]
     return send_whatsapp_interactive_buttons(msg, buttons=buttons, recipient=recipient)
+
+
 
 
 def handle_premarket_brief(recipient: Optional[str] = None) -> Dict[str, Any]:
@@ -9988,6 +10051,8 @@ def handle_conversational_copilot(query: str, recipient: Optional[str] = None) -
             ("nav:menu:main", "🏠 Main Menu")
         ]
         return send_whatsapp_interactive_buttons(msg, buttons=buttons, recipient=recipient)
+
+
 
     logger.info(f"[AI COPILOT] Processing multi-turn query: '{clean_prompt}' for recipient {recipient}")
 
@@ -10668,6 +10733,12 @@ def dispatch_incoming_whatsapp_message(text_body: str, sender: Optional[str] = N
         raw_target = re.sub(r"^(?:SECTOR|PEERS|PEER)[\s:]+", "", cleaned, flags=re.IGNORECASE).strip()
         if raw_target and raw_target.upper() not in {"IT", "AUTO", "BANK", "BANKS", "PHARMA", "FMCG", "METAL", "METALS", "ENERGY", "REALTY", "MEDIA", "PSU", "INFRA", "FINANCE", "RADAR"}:
             return handle_sector_leader_check(raw_target, recipient=sender)
+
+    if upper.startswith("SWITCH ") or upper.startswith("ROTATE ") or upper.startswith("SWAP "):
+        return handle_switch_audit(cleaned, recipient=sender)
+
+    if upper in {"STRESS", "STRESS TEST", "PORTFOLIO STRESS", "RISK AUDIT", "TAIL RISK"}:
+        return handle_portfolio_stress_audit(recipient=sender)
 
     if (
         upper.startswith("Q ") or upper.startswith("Q:")
