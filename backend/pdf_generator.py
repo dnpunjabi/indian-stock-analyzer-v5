@@ -4200,8 +4200,27 @@ def _extract_dossier_intelligence(clean_sym: str) -> dict:
         "base_pct": base_pct,
         "bull_pct": bull_pct,
         "rr_ratio": rr_ratio,
-        "rr_verdict": rr_verdict
+        "rr_verdict": rr_verdict,
+        "stage_diag": _fetch_stage_diagnostic_sync(f"{clean_sym}.NS"),
     }
+
+
+def _fetch_stage_diagnostic_sync(yf_ticker: str) -> Dict[str, Any]:
+    """Safely invokes backend.main.get_stage_diagnostic synchronously for PDF generation."""
+    try:
+        import asyncio
+        import concurrent.futures
+        from backend.main import get_stage_diagnostic
+        try:
+            res = asyncio.run(get_stage_diagnostic(yf_ticker))
+        except RuntimeError:
+            with concurrent.futures.ThreadPoolExecutor(max_workers=1) as ex:
+                res = ex.submit(asyncio.run, get_stage_diagnostic(yf_ticker)).result(timeout=20)
+        if isinstance(res, dict) and res.get("status") != "error":
+            return res
+    except Exception as e:
+        logger.debug(f"Stage diagnostic lookup skipped for {yf_ticker}: {e}")
+    return {}
 
 
 def cleanup_stale_reports(reports_dir: str, max_age_secs: int = 86400) -> int:
@@ -7523,21 +7542,41 @@ def generate_stock_battle_card_pdf(
             alpha_1y=float(info.get("alpha_1y") or 0.0),
             rsi_val=float(info.get("rsi_val") or 50.0),
         )
-        qual_names = []
-        if "CONFIRMED" in str(gate_v.get("min_stat", "")):
-            qual_names.append("Minervini")
-        if "CONFIRMED" in str(gate_v.get("weinstein_stat", "")):
-            qual_names.append("Weinstein")
-        if "QUALIFIED" in str(gate_v.get("moat_stat", "")):
-            qual_names.append("Moat")
-        if "OUTPERFORMER" in str(gate_v.get("rsc_stat", "")):
-            qual_names.append("RSC")
-        if "BULLISH" in str(gate_v.get("kell_stat", "")):
-            qual_names.append("Kell 10/20")
-        if "ACTIVE" in str(gate_v.get("brk_stat", "")):
-            qual_names.append("Breakout")
-        if float(info.get("rsi_val") or 50.0) >= 55.0 and gate_v.get("above_50"):
-            qual_names.append("RSI Mom")
+        sd = info.get("stage_diag") or {}
+        sd_stat = sd.get("screener_status") or {}
+        sd_labels = {
+            "weinstein_stage2": "Weinstein Stg2",
+            "vcp": "VCP",
+            "pocket_pivot": "Pocket Pivot",
+            "oliver_kell": "Kell 10/20",
+            "rs_line_new_high": "RS New High",
+            "cup_with_handle": "Cup/Handle",
+            "flat_base": "Flat Base",
+            "three_wt": "3-Wks Tight",
+            "htf": "High Tight Flag",
+            "episodic_pivot": "Episodic Pivot",
+            "undercut_and_rally": "Undercut/Rally",
+        }
+        if sd_stat:
+            qual_names = [lbl for k, lbl in sd_labels.items() if (sd_stat.get(k) or {}).get("qualified")]
+            sd_pass = len(qual_names)
+        else:
+            qual_names = []
+            if "CONFIRMED" in str(gate_v.get("min_stat", "")):
+                qual_names.append("Minervini")
+            if "CONFIRMED" in str(gate_v.get("weinstein_stat", "")):
+                qual_names.append("Weinstein")
+            if "QUALIFIED" in str(gate_v.get("moat_stat", "")):
+                qual_names.append("Moat")
+            if "OUTPERFORMER" in str(gate_v.get("rsc_stat", "")):
+                qual_names.append("RSC")
+            if "BULLISH" in str(gate_v.get("kell_stat", "")):
+                qual_names.append("Kell 10/20")
+            if "ACTIVE" in str(gate_v.get("brk_stat", "")):
+                qual_names.append("Breakout")
+            if float(info.get("rsi_val") or 50.0) >= 55.0 and gate_v.get("above_50"):
+                qual_names.append("RSI Mom")
+            sd_pass = None
         return {
             "sym": sym,
             "name": _sanitize_pdf_text(str(info.get("comp_name") or sym)),
@@ -7596,6 +7635,8 @@ def generate_stock_battle_card_pdf(
             "m_act": int(gate_v.get("momentum_count", 0)),
             "gate": gate_v,
             "qual_names": qual_names,
+            "stage_diag": sd,
+            "sd_pass": sd_pass,
         }
 
     c1 = _unpack_card(i1, s1)
@@ -7779,7 +7820,7 @@ def generate_stock_battle_card_pdf(
         [Paragraph("Entry / Trigger Zone | Stop Loss", td_lbl), Paragraph(f"Rs. {sw1['entry_low']:,.0f}–{sw1['entry_high']:,.0f} | SL Rs. {sw1['stop_loss']:,.0f}", td_num), Paragraph(f"Rs. {sw2['entry_low']:,.0f}–{sw2['entry_high']:,.0f} | SL Rs. {sw2['stop_loss']:,.0f}", td_num), Paragraph("—", td_num)],
         [Paragraph("Targets (T1 / T2) &amp; R:R", td_lbl), Paragraph(f"Rs. {sw1['t1']:,.0f} / {sw1['t2']:,.0f} (<b>1:{sw1['rr_avg']:.1f}</b>)", td_num), Paragraph(f"Rs. {sw2['t1']:,.0f} / {sw2['t2']:,.0f} (<b>1:{sw2['rr_avg']:.1f}</b>)", td_num), _w_txt(sw1["rr_avg"], sw2["rr_avg"], True)],
         [Paragraph("RSI (14) | vs 200 SMA", td_lbl), Paragraph(f"{c1['rsi']:.1f} | {((c1['cmp']-c1['sma200'])/c1['sma200']*100 if c1['sma200']>0 else 0):+.1f}%", td_num), Paragraph(f"{c2['rsi']:.1f} | {((c2['cmp']-c2['sma200'])/c2['sma200']*100 if c2['sma200']>0 else 0):+.1f}%", td_num), _w_txt(c1["rsi"], c2["rsi"], True)],
-        [Paragraph("11-Screener Quant Pass", td_lbl), Paragraph(f"Found: {c1['f_act']}/4 | Mom: {c1['m_act']}/3{q1_str}", td_num), Paragraph(f"Found: {c2['f_act']}/4 | Mom: {c2['m_act']}/3{q2_str}", td_num), _w_txt(c1["f_act"] + c1["m_act"], c2["f_act"] + c2["m_act"], True)],
+        [Paragraph("11-Screener Quant Pass", td_lbl), Paragraph(f"{c1['sd_pass']}/11 Active{q1_str}" if c1.get("sd_pass") is not None else f"Found: {c1['f_act']}/4 | Mom: {c1['m_act']}/3{q1_str}", td_num), Paragraph(f"{c2['sd_pass']}/11 Active{q2_str}" if c2.get("sd_pass") is not None else f"Found: {c2['f_act']}/4 | Mom: {c2['m_act']}/3{q2_str}", td_num), _w_txt(c1["sd_pass"] if c1.get("sd_pass") is not None else (c1["f_act"] + c1["m_act"]), c2["sd_pass"] if c2.get("sd_pass") is not None else (c2["f_act"] + c2["m_act"]), True)],
     ]
     t_sw = Table(sw_rows, colWidths=[159, 145, 145, 90])
     t_sw.setStyle(TableStyle([
@@ -7867,9 +7908,36 @@ def generate_stock_battle_card_pdf(
     ))
     story.append(Spacer(1, 3))
 
-    # Full 11-Screener Head-to-Head Matrix
+    # Full 11-Screener Head-to-Head Matrix (uses get_stage_diagnostic when available)
     g1, g2 = c1["gate"], c2["gate"]
     def _sc_status_tuple(g: dict, c_d: dict) -> list:
+        sd = c_d.get("stage_diag") or {}
+        sd_stat = sd.get("screener_status") or {}
+        if sd_stat:
+            st_num = sd.get("stage_number", 0)
+            specs = [
+                ("Stan Weinstein Stage 2", "Weekly", "weinstein_stage2"),
+                ("Mark Minervini VCP", "Daily", "vcp"),
+                ("Pocket Pivot (Gil Morales)", "Daily", "pocket_pivot"),
+                ("Oliver Kell 10/20 EMA", "Daily", "oliver_kell"),
+                ("RS Line New High", "Daily", "rs_line_new_high"),
+                ("Cup with Handle", "Weekly", "cup_with_handle"),
+                ("Flat Base Breakout", "Weekly", "flat_base"),
+                ("3-Weeks Tight (3WT)", "Weekly", "three_wt"),
+                ("High Tight Flag (HTF)", "Weekly", "htf"),
+                ("Episodic Pivot (EP)", "Daily", "episodic_pivot"),
+                ("Undercut & Rally", "Daily", "undercut_and_rally"),
+            ]
+            out_rows = []
+            for nm, tf, key in specs:
+                is_q = bool((sd_stat.get(key) or {}).get("qualified"))
+                if is_q:
+                    out_rows.append((nm, tf, "QUALIFIED", "#15803d"))
+                elif st_num == 2 and key in ("vcp", "pocket_pivot", "flat_base", "three_wt", "cup_with_handle", "rs_line_new_high"):
+                    out_rows.append((nm, tf, "WATCHLIST (STG 2)", "#0284c7"))
+                else:
+                    out_rows.append((nm, tf, "NOT QUALIFIED", "#64748b"))
+            return out_rows
         pp_stat = ("ACTIVE", "#15803d") if (g.get("above_20") and g.get("above_50")) else ("PENDING", "#b45309")
         vol_stat = ("ACCUM + RSI>55", "#15803d") if (c_d["rsi"] >= 55.0 and g.get("above_50")) else ("OBSERVED", "#0284c7")
         return [
@@ -7890,9 +7958,11 @@ def generate_stock_battle_card_pdf(
     s2_list = _sc_status_tuple(g2, c2)
 
     def _sc_rank(st_str: str) -> int:
+        if "NOT QUALIFIED" in st_str:
+            return 1
         if any(k in st_str for k in ("CONFIRMED", "ACTIVE", "QUALIFIED", "OUTPERFORMER", "BULLISH", "ACCUM")):
             return 3
-        if any(k in st_str for k in ("TIGHTENING", "INSIDE", "PARTIAL", "MODERATE", "BASING", "IN-LINE")):
+        if any(k in st_str for k in ("TIGHTENING", "INSIDE", "PARTIAL", "MODERATE", "BASING", "IN-LINE", "WATCHLIST (STG 2)")):
             return 2
         if any(k in st_str for k in ("PENDING", "WATCHLIST", "CONSOLIDATING", "FORMING", "OBSERVED")):
             return 1

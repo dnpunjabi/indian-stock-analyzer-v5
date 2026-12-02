@@ -6849,6 +6849,300 @@ def handle_breakout_check(symbol_input: str, recipient: Optional[str] = None) ->
     return send_whatsapp_interactive_buttons(msg, buttons=_swing_action_buttons(b_sym), recipient=recipient)
 
 
+def handle_sector_leader_check(symbol_input: str, recipient: Optional[str] = None) -> Dict[str, Any]:
+    """SECTOR <SYMBOL> / PEERS <SYMBOL>: Ranks Top 5 NSE sub-industry peers using Screener + get_stage_diagnostic (11 screeners)."""
+    import concurrent.futures
+    import yfinance as yf
+    import numpy as np
+    from backend.financial_statements_scraper import scrape_financial_statements
+
+    clean_sym = re.sub(r"^(?:SECTOR|PEERS|PEER)[\s:]+", "", (symbol_input or "").strip().upper(), flags=re.IGNORECASE).strip() or "RELIANCE"
+    resolved = resolve_company_ticker(clean_sym)
+    lookup_ticker = resolved.get("yf_ticker") if resolved else f"{clean_sym}.NS"
+    b_sym = resolved.get("base_symbol") if resolved else lookup_ticker.replace(".NS", "")
+    d_name = resolved.get("name") if resolved else b_sym
+
+    # 1. Extract sub-industry peers from cached_financial_statements / Screener.in (Tier 1) or cached_profiles (Tier 2)
+    fs = {}
+    try:
+        with get_db() as conn:
+            cur = conn.cursor()
+            cur.execute("SELECT data_json FROM cached_financial_statements WHERE symbol = ? ORDER BY last_updated DESC LIMIT 1", (b_sym,))
+            r_fs = cur.fetchone()
+            if r_fs and r_fs[0]:
+                fs = json.loads(r_fs[0])
+    except Exception:
+        pass
+    if not (isinstance(fs, dict) and (fs.get("peers") or {}).get("rows")):
+        try:
+            fs = scrape_financial_statements(b_sym, view="consolidated") or fs
+        except Exception:
+            pass
+
+    peers_raw = (fs.get("peers") or {}) if isinstance(fs, dict) else {}
+    p_headers = [str(h).strip() for h in (peers_raw.get("headers") or [])]
+    sector_sub_name = p_headers[0] if p_headers and len(p_headers[0]) > 2 else "Sub-Industry"
+    peer_candidates = []
+    seen_norms = set()
+
+    def _sf(v, default=0.0):
+        try:
+            if v is None or v == "":
+                return default
+            s = str(v).replace(",", "").replace("%", "").strip()
+            return float(s) if s not in ("", "-", "--", "NA", "N/A") else default
+        except Exception:
+            return default
+
+    def _col(vmap: dict, kw_list: list, vals_list: list, fb_idx: int, default=0.0) -> float:
+        for k, v in vmap.items():
+            kl = k.lower()
+            if any(kw in kl for kw in kw_list):
+                return _sf(v, default)
+        return _sf(vals_list[fb_idx] if len(vals_list) > fb_idx else None, default)
+
+    def _norm_co(name: str) -> str:
+        return re.sub(r"[^A-Z0-9]", "", str(name).upper().replace("LIMITED", "").replace("LTD", "").replace(".NS", "").replace(".BO", ""))
+
+    if peers_raw.get("rows"):
+        for r in peers_raw.get("rows", []):
+            lbl = str(r.get("label") or "").strip()
+            if not lbl or lbl.lower() in ("s.no.", "s.no", "no.", "no", "#", "company", "name", "ticker"):
+                continue
+            vals = r.get("values") or []
+            val_strs = [str(v).strip().lower() for v in vals[:4]]
+            if any(h in val_strs for h in ("company", "name", "cmp", "p/e", "mar cap")):
+                continue
+            if len(p_headers) > 1:
+                hdr_slice = p_headers[1:] if (p_headers[0].lower() in ("name", "company", "s.no.", "s.no", "") or len(vals) == len(p_headers) - 1) else p_headers
+                val_map = dict(zip(hdr_slice, vals))
+            else:
+                val_map = {}
+
+            p_cmp = _col(val_map, ["cmp"], vals, 0, 0.0)
+            p_pe = _col(val_map, ["p/e", "price to earning"], vals, 1, 0.0)
+            p_mcap = _col(val_map, ["mar cap", "market cap"], vals, 2, 0.0)
+            p_roce = _col(val_map, ["roce"], vals, 8, 0.0)
+            p_qpat = _col(val_map, ["qtr profit var", "profit var"], vals, 6, 0.0)
+            p_qsales = _col(val_map, ["qtr sales var", "sales var"], vals, 7, 0.0)
+            p_de = _col(val_map, ["debt / eq", "debt/eq"], vals, 99, 0.2)
+
+            norm_lbl = _norm_co(lbl)
+            norm_sym = _norm_co(b_sym)
+            norm_comp = _norm_co(d_name)
+            is_target = (
+                norm_sym in norm_lbl or norm_lbl in norm_sym
+                or (len(norm_sym) >= 4 and norm_lbl.startswith(norm_sym[:4]))
+                or (len(norm_comp) >= 4 and norm_lbl.startswith(norm_comp[:4]))
+            )
+            if not is_target and (p_cmp <= 0.0 or p_mcap < 50.0):
+                continue
+            if norm_lbl in seen_norms:
+                continue
+            seen_norms.add(norm_lbl)
+            res_p = resolve_company_ticker(b_sym if is_target else lbl)
+            p_sym = (res_p.get("base_symbol") if res_p else b_sym if is_target else lbl[:12].upper()).strip()
+            p_yf = (res_p.get("yf_ticker") if res_p else (lookup_ticker if is_target else f"{p_sym}.NS")).strip()
+            peer_candidates.append({
+                "name": d_name if is_target else lbl,
+                "sym": p_sym,
+                "yf": p_yf,
+                "is_target": is_target,
+                "cmp": p_cmp,
+                "pe": p_pe,
+                "mcap": p_mcap,
+                "roce": p_roce,
+                "qpat": p_qpat,
+                "qsales": p_qsales,
+                "de": p_de,
+            })
+
+    # Tier 2 fallback: cached_profiles peers (guard against generic IT fallback for non-IT stocks)
+    if not peer_candidates:
+        try:
+            with get_db() as conn:
+                cur = conn.cursor()
+                cur.execute("SELECT profile_json FROM cached_profiles WHERE symbol = ? OR symbol = ?", (lookup_ticker, f"{b_sym}.NS"))
+                prow = cur.fetchone()
+                if prow and prow[0]:
+                    pj = json.loads(prow[0])
+                    raw_peers_list = pj.get("peers") or []
+                    it_kw = ("TCS", "INFOSYS", "WIPRO", "HCL", "TECH MAHINDRA")
+                    it_hits = sum(1 for pr in raw_peers_list if any(k in str(pr.get("Name") or "").upper() for k in it_kw))
+                    if it_hits >= 3 and b_sym not in {"TCS", "INFY", "HCLTECH", "WIPRO", "TECHM", "LTIM", "COFORGE", "PERSISTENT"}:
+                        raw_peers_list = []
+                    for pr in raw_peers_list:
+                        lbl = str(pr.get("Name") or "").strip()
+                        if not lbl or lbl.lower().startswith("sector peer"):
+                            continue
+                        norm_lbl = _norm_co(lbl)
+                        if norm_lbl in seen_norms:
+                            continue
+                        seen_norms.add(norm_lbl)
+                        is_target = _norm_co(b_sym) in norm_lbl or norm_lbl in _norm_co(d_name)
+                        res_p = resolve_company_ticker(b_sym if is_target else lbl)
+                        p_sym = res_p.get("base_symbol") if res_p else (b_sym if is_target else lbl[:12].upper())
+                        p_yf = res_p.get("yf_ticker") if res_p else f"{p_sym}.NS"
+                        peer_candidates.append({
+                            "name": d_name if is_target else lbl,
+                            "sym": p_sym,
+                            "yf": p_yf,
+                            "is_target": is_target,
+                            "cmp": _sf(pr.get("CMP Rs.") or pr.get("CMP")),
+                            "pe": _sf(pr.get("P/E")),
+                            "mcap": _sf(pr.get("Mar Cap Rs.Cr.") or pr.get("Mar Cap")),
+                            "roce": _sf(pr.get("ROCE %") or pr.get("ROCE")),
+                            "qpat": _sf(pr.get("Profit Qtr YoY %") or pr.get("Qtr Profit Var %")),
+                            "qsales": _sf(pr.get("Sales Qtr YoY %") or pr.get("Qtr Sales Var %")),
+                            "de": _sf(pr.get("Debt to Equity") or pr.get("Debt / Eq"), 0.2),
+                        })
+        except Exception:
+            pass
+
+    if not peer_candidates:
+        return send_whatsapp_interactive_buttons(
+            f"⚠️ *Sub-Industry Peer Data Unavailable* for `{b_sym}` (`{sector_sub_name}`). Try `compare {b_sym} <PEER>` instead.",
+            buttons=[("nav:menu:main", "🏠 Main Menu")],
+            recipient=recipient,
+        )
+
+    # Keep target + top peers by Market Cap (max 5 total)
+    targets = [p for p in peer_candidates if p["is_target"]]
+    others = sorted([p for p in peer_candidates if not p["is_target"]], key=lambda x: x["mcap"], reverse=True)
+    top_peers = (targets[:1] + others)[:5]
+
+    # 2. Enrich all peers in parallel: get_stage_diagnostic (11 screeners + Stage + RS) & batched 1Y/3M returns
+    from backend.main import get_stage_diagnostic
+    sd_map = {}
+
+    def _run_sd(yf_tk: str) -> tuple:
+        try:
+            res = asyncio.run(get_stage_diagnostic(yf_tk))
+            return yf_tk, res if isinstance(res, dict) and res.get("status") != "error" else {}
+        except Exception:
+            return yf_tk, {}
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=5) as ex:
+        for tk_out, sd_res in ex.map(_run_sd, [p["yf"] for p in top_peers]):
+            sd_map[tk_out] = sd_res
+
+    ret_map = {}
+    try:
+        px = yf.download([p["yf"] for p in top_peers], period="1y", progress=False, threads=True)
+        if px is not None and not px.empty:
+            cdf = px["Close"] if "Close" in px else px
+            for p in top_peers:
+                tk = p["yf"]
+                s = cdf[tk].dropna() if (hasattr(cdf, "columns") and tk in cdf.columns) else (cdf.dropna() if len(top_peers) == 1 else None)
+                if s is not None and len(s) >= 20 and float(s.iloc[0]) > 0:
+                    r1y = (float(s.iloc[-1]) / float(s.iloc[0]) - 1.0) * 100.0
+                    idx_3m = max(0, len(s) - 63)
+                    r3m = (float(s.iloc[-1]) / float(s.iloc[idx_3m]) - 1.0) * 100.0 if float(s.iloc[idx_3m]) > 0 else 0.0
+                    delta = s.diff()
+                    g_s = delta.clip(lower=0).ewm(alpha=1.0 / 14.0, adjust=False).mean()
+                    l_s = (-delta.clip(upper=0)).ewm(alpha=1.0 / 14.0, adjust=False).mean()
+                    lg, ll = float(g_s.iloc[-1]), float(l_s.iloc[-1])
+                    rsi = 100.0 if ll == 0 else (100.0 - 100.0 / (1.0 + lg / ll))
+                    ret_map[tk] = {"r1y": r1y, "r3m": r3m, "rsi": rsi}
+    except Exception:
+        pass
+
+    scr_short = {
+        "weinstein_stage2": "Weinstein2",
+        "vcp": "VCP",
+        "pocket_pivot": "PocketPivot",
+        "oliver_kell": "Kell10/20",
+        "rs_line_new_high": "RS-High",
+        "cup_with_handle": "CupHandle",
+        "flat_base": "FlatBase",
+        "three_wt": "3WT",
+        "htf": "HTF",
+        "episodic_pivot": "EP",
+        "undercut_and_rally": "U&R",
+    }
+
+    for p in top_peers:
+        sd = sd_map.get(p["yf"], {})
+        met = sd.get("metrics") or {}
+        if float(met.get("current_price") or 0.0) > 0:
+            p["cmp"] = float(met["current_price"])
+        p["stage_num"] = int(sd.get("stage_number") or 0)
+        p["stage_lbl"] = f"Stage {p['stage_num']}" if p["stage_num"] else "N/A"
+        sd_stat = sd.get("screener_status") or {}
+        qual = [lbl for k, lbl in scr_short.items() if (sd_stat.get(k) or {}).get("qualified")]
+        p["scr_pass"] = len(qual)
+        p["scr_names"] = qual
+        rm = ret_map.get(p["yf"], {})
+        p["r1y"] = rm.get("r1y", 0.0)
+        p["r3m"] = rm.get("r3m", 0.0)
+        p["rsi"] = rm.get("rsi", 50.0)
+
+    # 3. Score each peer (0-100) across 6 pillars normalized within the peer group
+    def _minmax(vals: List[float], v: float, higher_better: bool = True) -> float:
+        lo, hi = min(vals), max(vals)
+        if hi - lo < 1e-6:
+            return 0.5
+        n = (v - lo) / (hi - lo)
+        return n if higher_better else (1.0 - n)
+
+    roces = [p["roce"] for p in top_peers]
+    qpats = [p["qpat"] for p in top_peers]
+    scrs = [float(p["scr_pass"]) for p in top_peers]
+    r1ys = [p["r1y"] for p in top_peers]
+    pos_pes = [p["pe"] for p in top_peers if p["pe"] > 0] or [30.0]
+
+    for p in top_peers:
+        s_roce = _minmax(roces, p["roce"], True) * 25.0
+        s_qpat = _minmax(qpats, p["qpat"], True) * 20.0
+        stg_bonus = 0.25 if p["stage_num"] == 2 else (0.10 if p["stage_num"] in (1, 3) else 0.0)
+        s_scr = (_minmax(scrs, float(p["scr_pass"]), True) * 0.75 + stg_bonus) * 15.0
+        s_mom = _minmax(r1ys, p["r1y"], True) * 15.0
+        pe_score = _minmax(pos_pes, p["pe"], False) if p["pe"] > 0 else 0.2
+        s_val = pe_score * 15.0
+        rsi_ok = 1.0 if 45.0 <= p["rsi"] <= 75.0 else (0.6 if p["rsi"] > 75.0 else 0.3)
+        de_ok = 1.0 if p["de"] <= 0.5 else (0.6 if p["de"] <= 1.0 else 0.2)
+        s_hlth = (0.5 * rsi_ok + 0.5 * de_ok) * 10.0
+        p["score"] = round(s_roce + s_qpat + s_scr + s_mom + s_val + s_hlth, 1)
+
+    ranked = sorted(top_peers, key=lambda x: x["score"], reverse=True)
+    winner = ranked[0]
+    tgt_rank = next((idx + 1 for idx, p in enumerate(ranked) if p["is_target"]), 1)
+    tgt_obj = ranked[tgt_rank - 1]
+    duel_peer = ranked[1] if winner["is_target"] and len(ranked) > 1 else winner
+
+    num_badges = ["1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣"]
+    lines = []
+    for idx, p in enumerate(ranked):
+        tag = " *(YOU)*" if p["is_target"] else ""
+        trig_str = f"   _Triggers: {' • '.join(p['scr_names'][:4])}_\n" if p["scr_names"] else ""
+        lines.append(
+            f"{num_badges[idx]} *{p['sym']}*{tag} — *Score: {p['score']:.0f}/100* | {p['stage_lbl']} | *11-Scr: {p['scr_pass']}/11*\n"
+            f"   MCap ₹{p['mcap']:,.0f} Cr | CMP ₹{p['cmp']:,.0f} | ROCE {p['roce']:.1f}% | Qtr PAT {p['qpat']:+.0f}% | P/E {p['pe']:.1f}x | 1Y {p['r1y']:+.0f}% | RSI {p['rsi']:.0f}\n"
+            f"{trig_str}"
+        )
+
+    msg = (
+        f"🏆 *SECTOR LEADER CHECK: {d_name.upper()}* (`{b_sym}`)\n"
+        f"🏭 *Sub-Industry*: {sector_sub_name}\n"
+        f"━━━━━━━━━━━━━━━━━━━━\n"
+        f"🥇 *#1 Sector Leader*: *{winner['sym']}* (Score *{winner['score']:.0f}/100* | {winner['stage_lbl']} | *{winner['scr_pass']}/11* Quant)\n"
+        f"📍 *Your Stock Rank*: *#{tgt_rank}* of {len(ranked)} (`{tgt_obj['sym']}` — *{tgt_obj['score']:.0f}/100*)\n"
+        f"💡 *Why {winner['sym']} Leads*: ROCE *{winner['roce']:.1f}%*, Qtr PAT *{winner['qpat']:+.0f}%*, 1Y *{winner['r1y']:+.0f}%*, P/E *{winner['pe']:.1f}x*.\n"
+        f"━━━━━━━━━━━━━━━━━━━━\n"
+        + "".join(lines)
+        + "━━━━━━━━━━━━━━━━━━━━\n"
+        f"_Scored on ROCE (25%), Qtr PAT (20%), 11-Screener+Stage (15%), 1Y Ret (15%), P/E (15%), Health/RSI (10%)._\n"
+        f"_Shortcuts: SECTOR <SYMBOL> | PEERS <SYMBOL>_"
+    )
+
+    buttons = [
+        (f"act:battlepdf:{b_sym}:{duel_peer['sym']}", f"⚔️ {b_sym[:5]} vs {duel_peer['sym'][:5]} PDF"),
+        (f"act:stock:ts:{winner['sym']}", f"⚡ {winner['sym'][:10]} 1P PDF"),
+        (f"act:chart:{b_sym}", f"📈 {b_sym[:10]} Chart"),
+    ]
+    return send_whatsapp_interactive_buttons(msg, buttons=buttons, recipient=recipient)
+
+
 def handle_stock_quarterly_results(symbol_input: str, recipient: Optional[str] = None) -> Dict[str, Any]:
     """
     Renders Latest Quarterly Earnings Flash Scorecard:
@@ -10296,6 +10590,11 @@ def dispatch_incoming_whatsapp_message(text_body: str, sender: Optional[str] = N
         raw_target = re.sub(r"^BREAK[\s:]+", "", cleaned, flags=re.IGNORECASE).strip()
         if raw_target:
             return handle_breakout_check(raw_target, recipient=sender)
+
+    if upper.startswith("PEERS ") or upper.startswith("PEER ") or upper.startswith("SECTOR "):
+        raw_target = re.sub(r"^(?:SECTOR|PEERS|PEER)[\s:]+", "", cleaned, flags=re.IGNORECASE).strip()
+        if raw_target and raw_target.upper() not in {"IT", "AUTO", "BANK", "BANKS", "PHARMA", "FMCG", "METAL", "METALS", "ENERGY", "REALTY", "MEDIA", "PSU", "INFRA", "FINANCE", "RADAR"}:
+            return handle_sector_leader_check(raw_target, recipient=sender)
 
     if (
         upper.startswith("Q ") or upper.startswith("Q:")
