@@ -9101,7 +9101,12 @@ def handle_closing_bell(recipient: Optional[str] = None) -> Dict[str, Any]:
     s_sign = "+" if sensex_chg >= 0 else ""
 
     vix_str = f"{vix_val:.2f} ({vix_chg:+.1f}%)" if vix_val > 0 else "N/A"
-    breadth_str = f"{adv} Adv / {dec} Dec" if (adv + dec) > 0 else "N/A"
+    adr_str = f" (ADR {adv / dec:.2f}x)" if (adv + dec) > 0 and dec > 0 else ""
+    breadth_str = f"{adv} Adv / {dec} Dec{adr_str}" if (adv + dec) > 0 else "N/A"
+    overall_pnl = total_val - total_cost
+    overall_pct = (overall_pnl / total_cost * 100.0) if total_cost > 0 else 0.0
+    ov_sign = "+" if overall_pnl >= 0 else "-"
+    ov_emoji = "🟢" if overall_pnl >= 0 else "🔴"
     body = (
         "🔔 *MARKET CLOSE & PORTFOLIO EOD (3:35 PM IST)*\n"
         "━━━━━━━━━━━━━━━━━━━━\n"
@@ -9111,6 +9116,7 @@ def handle_closing_bell(recipient: Optional[str] = None) -> Dict[str, Any]:
         f"• India VIX: {vix_str} • Breadth: {breadth_str}\n\n"
         "💼 *Your Portfolio Today:*\n"
         f"• Valuation: ₹ {total_val:,.0f}\n"
+        f"• Overall P&L: {ov_emoji} {ov_sign}₹ {abs(overall_pnl):,.0f} ({ov_sign}{abs(overall_pct):.2f}%)\n"
         f"• Today's Net P&L: {day_pnl_emoji} {day_pnl_sign}₹ {abs(total_day_pnl):,.0f} ({day_pnl_sign}{abs(day_pnl_pct):.2f}%)\n"
         f"• Day's Alpha: {alpha_emoji} {alpha_sign}{day_alpha:.2f}% vs Nifty 50\n"
         f"• Top Gainer: 🚀 {top_gainer['symbol']} ({top_gainer['pct']:+.2f}%)\n"
