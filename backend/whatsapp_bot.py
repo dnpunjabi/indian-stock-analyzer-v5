@@ -8987,6 +8987,20 @@ def handle_closing_bell(recipient: Optional[str] = None) -> Dict[str, Any]:
             sensex_price = sp
             sensex_pts = sp - pcs
             sensex_chg = (sp - pcs) / pcs * 100.0
+        # Cross-check ^BSESN against daily history if fast_info diverges >1.0% from Nifty 50 (e.g., 3:35 PM BSE glitch)
+        if abs(sensex_chg - nifty_chg) > 1.0 or sp <= 0:
+            try:
+                hs = t_s.history(period="5d", interval="1d")["Close"].dropna()
+                if len(hs) >= 2:
+                    sp_h, pcs_h = float(hs.iloc[-1]), float(hs.iloc[-2])
+                    if sp_h > 0 and pcs_h > 0:
+                        chg_h = (sp_h - pcs_h) / pcs_h * 100.0
+                        if sp <= 0 or abs(chg_h - nifty_chg) < abs(sensex_chg - nifty_chg):
+                            sensex_price = sp_h
+                            sensex_pts = sp_h - pcs_h
+                            sensex_chg = chg_h
+            except Exception:
+                pass
 
         t_v = yf.Ticker("^INDIAVIX")
         vp = float(t_v.fast_info.last_price or 0.0)
