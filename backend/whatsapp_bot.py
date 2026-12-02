@@ -6881,9 +6881,37 @@ def handle_sector_leader_check(symbol_input: str, recipient: Optional[str] = Non
 
     peers_raw = (fs.get("peers") or {}) if isinstance(fs, dict) else {}
     p_headers = [str(h).strip() for h in (peers_raw.get("headers") or [])]
-    sector_sub_name = p_headers[0] if p_headers and len(p_headers[0]) > 2 else "Sub-Industry"
+    generic_hdrs = {"name", "company", "s.no.", "s.no", "no.", "no", "#", "ticker", "symbol"}
+    sector_sub_name = p_headers[0] if (p_headers and len(p_headers[0]) > 2 and p_headers[0].lower() not in generic_hdrs) else ""
+    if not sector_sub_name:
+        try:
+            with get_db() as conn:
+                r_sec = conn.cursor().execute("SELECT json_extract(profile_json, '$.sector') FROM cached_profiles WHERE symbol = ? OR symbol = ? LIMIT 1", (lookup_ticker, f"{b_sym}.NS")).fetchone()
+                if r_sec and r_sec[0]:
+                    sector_sub_name = str(r_sec[0]).strip()
+        except Exception:
+            pass
+    if not sector_sub_name:
+        sector_sub_name = resolved.get("sector") if isinstance(resolved, dict) and resolved.get("sector") else "NSE Peers"
     peer_candidates = []
     seen_norms = set()
+    seen_syms = set()
+    pat_col_lbl = "3Y PAT" if any("profit var 3yr" in h.lower() for h in p_headers) and not any("qtr profit" in h.lower() for h in p_headers) else "Qtr PAT"
+
+    def _expand_screener_name(raw_lbl: str) -> str:
+        s = re.sub(r"\s+", " ", str(raw_lbl or "").strip())
+        for abbr, full in (
+            (r"\bEne\.?$", "Energy"),
+            (r"\bEnterp\.?$", "Enterprises"),
+            (r"\bHold\.?$", "Holdings"),
+            (r"\bPrecis\.?$", "Precision"),
+            (r"\bMothe\.?$", "Motherson"),
+            (r"\bTermi\.?$", "Terminals"),
+            (r"\bInds?\.?$", "Industries"),
+            (r"\bCorp\.?$", "Corporation"),
+        ):
+            s = re.sub(abbr, full, s, flags=re.IGNORECASE)
+        return s.rstrip(".").strip()
 
     def _sf(v, default=0.0):
         try:
@@ -6939,9 +6967,12 @@ def handle_sector_leader_check(symbol_input: str, recipient: Optional[str] = Non
                 continue
             if norm_lbl in seen_norms:
                 continue
-            seen_norms.add(norm_lbl)
-            res_p = resolve_company_ticker(b_sym if is_target else lbl)
+            res_p = resolve_company_ticker(b_sym if is_target else _expand_screener_name(lbl))
             p_sym = (res_p.get("base_symbol") if res_p else b_sym if is_target else lbl[:12].upper()).strip()
+            if p_sym in seen_syms:
+                continue
+            seen_norms.add(norm_lbl)
+            seen_syms.add(p_sym)
             p_yf = (res_p.get("yf_ticker") if res_p else (lookup_ticker if is_target else f"{p_sym}.NS")).strip()
             peer_candidates.append({
                 "name": d_name if is_target else lbl,
@@ -7117,7 +7148,7 @@ def handle_sector_leader_check(symbol_input: str, recipient: Optional[str] = Non
         trig_str = f"   _Triggers: {' • '.join(p['scr_names'][:4])}_\n" if p["scr_names"] else ""
         lines.append(
             f"{num_badges[idx]} *{p['sym']}*{tag} — *Score: {p['score']:.0f}/100* | {p['stage_lbl']} | *11-Scr: {p['scr_pass']}/11*\n"
-            f"   MCap ₹{p['mcap']:,.0f} Cr | CMP ₹{p['cmp']:,.0f} | ROCE {p['roce']:.1f}% | Qtr PAT {p['qpat']:+.0f}% | P/E {p['pe']:.1f}x | 1Y {p['r1y']:+.0f}% | RSI {p['rsi']:.0f}\n"
+            f"   MCap ₹{p['mcap']:,.0f} Cr | CMP ₹{p['cmp']:,.0f} | ROCE {p['roce']:.1f}% | {pat_col_lbl} {p['qpat']:+.0f}% | P/E {p['pe']:.1f}x | 1Y {p['r1y']:+.0f}% | RSI {p['rsi']:.0f}\n"
             f"{trig_str}"
         )
 
@@ -7127,11 +7158,11 @@ def handle_sector_leader_check(symbol_input: str, recipient: Optional[str] = Non
         f"━━━━━━━━━━━━━━━━━━━━\n"
         f"🥇 *#1 Sector Leader*: *{winner['sym']}* (Score *{winner['score']:.0f}/100* | {winner['stage_lbl']} | *{winner['scr_pass']}/11* Quant)\n"
         f"📍 *Your Stock Rank*: *#{tgt_rank}* of {len(ranked)} (`{tgt_obj['sym']}` — *{tgt_obj['score']:.0f}/100*)\n"
-        f"💡 *Why {winner['sym']} Leads*: ROCE *{winner['roce']:.1f}%*, Qtr PAT *{winner['qpat']:+.0f}%*, 1Y *{winner['r1y']:+.0f}%*, P/E *{winner['pe']:.1f}x*.\n"
+        f"💡 *Why {winner['sym']} Leads*: ROCE *{winner['roce']:.1f}%*, {pat_col_lbl} *{winner['qpat']:+.0f}%*, 1Y *{winner['r1y']:+.0f}%*, P/E *{winner['pe']:.1f}x*.\n"
         f"━━━━━━━━━━━━━━━━━━━━\n"
         + "".join(lines)
         + "━━━━━━━━━━━━━━━━━━━━\n"
-        f"_Scored on ROCE (25%), Qtr PAT (20%), 11-Screener+Stage (15%), 1Y Ret (15%), P/E (15%), Health/RSI (10%)._\n"
+        f"_Scored on ROCE (25%), {pat_col_lbl} (20%), 11-Screener+Stage (15%), 1Y Ret (15%), P/E (15%), Health/RSI (10%)._\n"
         f"_Shortcuts: SECTOR <SYMBOL> | PEERS <SYMBOL>_"
     )
 
