@@ -8965,9 +8965,10 @@ def handle_closing_bell(recipient: Optional[str] = None) -> Dict[str, Any]:
     sensex_price = 80320.0
     sensex_pts = 0.0
     sensex_chg = 0.0
-    vix_val = 12.8
-    adv = 340
-    dec = 160
+    vix_val = 0.0
+    vix_chg = 0.0
+    adv = 0
+    dec = 0
 
     try:
         t_n = yf.Ticker("^NSEI")
@@ -9003,17 +9004,36 @@ def handle_closing_bell(recipient: Optional[str] = None) -> Dict[str, Any]:
                 pass
 
         t_v = yf.Ticker("^INDIAVIX")
-        vp = float(t_v.fast_info.last_price or 0.0)
+        fi_v = t_v.fast_info
+        vp = float(fi_v.last_price or 0.0)
+        vpc = float(fi_v.previous_close or 0.0)
         if vp > 0:
             vix_val = vp
+            if vpc > 0:
+                vix_chg = ((vp - vpc) / vpc) * 100.0
+        else:
+            hv = t_v.history(period="5d", interval="1d")["Close"].dropna()
+            if len(hv) >= 2:
+                vix_val = float(hv.iloc[-1])
+                vix_chg = ((vix_val - float(hv.iloc[-2])) / float(hv.iloc[-2])) * 100.0 if float(hv.iloc[-2]) > 0 else 0.0
     except Exception as e:
         logger.warning(f"Closing bell benchmark quote warning: {e}")
 
     try:
-        from backend.agent import _MARKET_MOVERS_CACHE
-        if _MARKET_MOVERS_CACHE and "advances" in _MARKET_MOVERS_CACHE:
-            adv = _MARKET_MOVERS_CACHE.get("advances", adv)
-            dec = _MARKET_MOVERS_CACHE.get("declines", dec)
+        import concurrent.futures
+        import backend.main as bmain
+        cache_m = getattr(bmain, "_MARKET_MOVERS_CACHE", None) or {}
+        adv = int(cache_m.get("advances") or 0)
+        dec = int(cache_m.get("declines") or 0)
+        if adv == 0 and dec == 0 and hasattr(bmain, "get_market_movers"):
+            try:
+                mv = asyncio.run(bmain.get_market_movers())
+            except RuntimeError:
+                with concurrent.futures.ThreadPoolExecutor(max_workers=1) as ex:
+                    mv = ex.submit(asyncio.run, bmain.get_market_movers()).result(timeout=30)
+            if isinstance(mv, dict):
+                adv = int(mv.get("advances") or 0)
+                dec = int(mv.get("declines") or 0)
     except Exception:
         pass
 
@@ -9080,13 +9100,15 @@ def handle_closing_bell(recipient: Optional[str] = None) -> Dict[str, Any]:
     s_pts_sign = "+" if sensex_pts >= 0 else ""
     s_sign = "+" if sensex_chg >= 0 else ""
 
+    vix_str = f"{vix_val:.2f} ({vix_chg:+.1f}%)" if vix_val > 0 else "N/A"
+    breadth_str = f"{adv} Adv / {dec} Dec" if (adv + dec) > 0 else "N/A"
     body = (
         "🔔 *MARKET CLOSE & PORTFOLIO EOD (3:35 PM IST)*\n"
         "━━━━━━━━━━━━━━━━━━━━\n"
         "🏛️ *Benchmark Indices:*\n"
         f"• Nifty 50: {nifty_price:,.2f} ({n_pts_sign}{nifty_pts:,.1f} pts | {n_sign}{nifty_chg:.2f}%)\n"
         f"• Sensex: {sensex_price:,.2f} ({s_pts_sign}{sensex_pts:,.1f} pts | {s_sign}{sensex_chg:.2f}%)\n"
-        f"• India VIX: {vix_val:.2f} • Breadth: {adv} Adv / {dec} Dec\n\n"
+        f"• India VIX: {vix_str} • Breadth: {breadth_str}\n\n"
         "💼 *Your Portfolio Today:*\n"
         f"• Valuation: ₹ {total_val:,.0f}\n"
         f"• Today's Net P&L: {day_pnl_emoji} {day_pnl_sign}₹ {abs(total_day_pnl):,.0f} ({day_pnl_sign}{abs(day_pnl_pct):.2f}%)\n"

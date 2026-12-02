@@ -1701,7 +1701,17 @@ async def run_background_market_movers_updater():
             avg_small = sum(small_cap_changes) / len(small_cap_changes) if small_cap_changes else 0.0
             
             vix_item = next((i for i in parsed_indices if i["symbol"] == "^INDIAVIX"), None)
-            india_vix_val = vix_item["price"] if (vix_item and vix_item.get("price")) else 13.2
+            india_vix_val = vix_item["price"] if (vix_item and vix_item.get("price")) else 0.0
+            if not india_vix_val:
+                try:
+                    _tv = yf.Ticker("^INDIAVIX")
+                    india_vix_val = float(getattr(_tv.fast_info, "last_price", 0.0) or 0.0)
+                    if india_vix_val <= 0:
+                        _hv = _tv.history(period="5d", interval="1d")["Close"].dropna()
+                        if len(_hv) >= 1:
+                            india_vix_val = float(_hv.iloc[-1])
+                except Exception:
+                    india_vix_val = 0.0
 
             _MARKET_MOVERS_CACHE = {
                 "status": "success",
