@@ -3494,7 +3494,7 @@ def handle_stock_stage_diagnostic(symbol_input: str, recipient: Optional[str] = 
                 return "RS rating < 60 or EMA off"
             if "No institutional distribution" in r:
                 return "No institutional distribution"
-            return r[:28] if len(r) > 28 else r
+            return (r[:55].rstrip(" .,:;") if len(r) > 55 else r).strip()
         r = (reason or "").lower()
         if key == "vcp":
             if qualified:
@@ -3600,7 +3600,7 @@ def handle_stock_stage_diagnostic(symbol_input: str, recipient: Optional[str] = 
         if is_qual:
             qual_count += 1
         icon = "✅" if is_qual else "❌"
-        r_text = _clean_reason(k, audit_obj.get("reason", ""), is_qual)
+        r_text = _clean_reason(k, audit_obj.get("reason", ""), is_qual).strip()
         screener_lines.append(f"{icon} *{name}*: _{r_text}_")
 
     pivot_p = float(metrics.get("pivot_price") or (curr_p * 1.01))
