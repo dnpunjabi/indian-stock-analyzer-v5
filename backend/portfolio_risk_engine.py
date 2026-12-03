@@ -323,11 +323,18 @@ def evaluate_switch_audit(old_sym_in: str, new_sym_in: str) -> Dict[str, Any]:
 
     # Devil's Advocate 3 counter-risks
     da_1 = f"1. *Correlation & Fake Diversification*: 1Y return correlation is *{rho:+.2f}*; {'both move closely together, so switching adds churn without new sector alpha.' if rho >= 0.55 else 'rotating shifts sector beta and may trigger whipsaw if the old sector mean-reverts.'}"
-    da_2 = f"2. *Mean-Reversion Risk on `{new_b}`*: `{new_b}` is *{ext2_20:+.1f}%* from 20 EMA (RSI *{t2['rsi14']:.0f}*, 52W High dist *{t2['dist_52h']:+.1f}%*); any Nifty pullback tests ₹{t2['ema20']:,.0f} first."
-    da_3 = f"3. *Opportunity Cost on `{old_b}`*: `{old_b}` trades *{ext1_200:+.1f}%* vs 200 EMA (ROCE *{p1['roce']:.1f}%*, 1Y *{t1['ret_1y']:+.1f}%*); exiting before a 50 EMA (₹{t1['ema50']:,.0f}) reclaim risks selling near support."
+    da_2_tail = f"any Nifty pullback tests ₹{t2['ema20']:,.0f} first." if t2["cmp"] >= t2["ema20"] else f"20 EMA (₹{t2['ema20']:,.0f}) acts as overhead resistance first."
+    da_2 = f"2. *Mean-Reversion Risk on `{new_b}`*: `{new_b}` is *{ext2_20:+.1f}%* from 20 EMA (RSI *{t2['rsi14']:.0f}*, 52W High dist *{t2['dist_52h']:+.1f}%*); {da_2_tail}"
+    da_3_tail = f"exiting while it still holds above its 50 EMA (₹{t1['ema50']:,.0f}) risks cutting an intact trend too early." if t1["cmp"] >= t1["ema50"] else f"exiting before a 50 EMA (₹{t1['ema50']:,.0f}) reclaim risks selling near support."
+    da_3 = f"3. *Opportunity Cost on `{old_b}`*: `{old_b}` trades *{ext1_200:+.1f}%* vs 200 EMA (ROCE *{p1['roce']:.1f}%*, 1Y *{t1['ret_1y']:+.1f}%*); {da_3_tail}"
 
-    stop_new = max(t2["cmp"] - 2.2 * t2["atr14"], t2["ema50"] * 0.96)
-    inv_trigger = f"`{new_b}` closes below ₹{stop_new:,.0f} (-{abs((stop_new-t2['cmp'])/t2['cmp']*100):.1f}% ATR/50EMA floor) OR `{old_b}` reclaims ₹{max(t1['ema20'], t1['ema50']):,.0f} on >1.4x volume."
+    atr_stop_new = max(1.0, t2["cmp"] - 2.2 * t2["atr14"])
+    ema50_floor_new = t2["ema50"] * 0.96
+    stop_new = max(atr_stop_new, ema50_floor_new) if (t2["ema50"] > 0 and ema50_floor_new < t2["cmp"]) else atr_stop_new
+    stop_lbl_new = "ATR/50EMA floor" if (t2["ema50"] > 0 and ema50_floor_new < t2["cmp"] and stop_new == ema50_floor_new) else "2.2x ATR floor"
+    reclaim_old = max(t1["ema20"], t1["ema50"])
+    old_inv = f"`{old_b}` holds above 20 EMA (₹{t1['ema20']:,.0f}) & breaks higher" if t1["cmp"] >= reclaim_old else f"`{old_b}` reclaims ₹{reclaim_old:,.0f} on >1.4x volume"
+    inv_trigger = f"`{new_b}` closes below ₹{stop_new:,.0f} (-{abs((stop_new-t2['cmp'])/t2['cmp']*100):.1f}% {stop_lbl_new}) OR {old_inv}."
 
     rho_note = "Move together" if rho >= 0.65 else ("Moderate overlap" if rho >= 0.40 else "Low overlap — different drivers")
     msg = (

@@ -7238,7 +7238,7 @@ def handle_switch_audit(cmd_text: str, recipient: Optional[str] = None) -> Dict[
         )
     o_sym, n_sym = res["old_sym"], res["new_sym"]
     buttons = [
-        (f"act:battlepdf:{o_sym}:{n_sym}", f"⚔️ {o_sym[:5]} vs {n_sym[:5]} PDF"),
+        (f"act:battlepdf:{o_sym}:{n_sym}", f"⚔️ {o_sym[:4]} vs {n_sym[:4]} PDF"),
         (f"act:psych:buy:{n_sym}", f"🧠 Audit {n_sym[:8]}"),
         (f"act:chart:{n_sym}", f"📈 {n_sym[:10]} Chart"),
     ]
