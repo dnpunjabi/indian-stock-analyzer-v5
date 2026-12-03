@@ -8124,6 +8124,8 @@ def handle_ichart_query(symbol_input: str, mode: str = "breaks", recipient: Opti
         ema_20 = meta.get("ema_20", 0.0)
         ema_50 = meta.get("ema_50", 0.0)
         stage_badge = meta.get("stage_badge", "Stage 2 Mark-Up")
+        st_l = stage_badge.lower()
+        stage_dot = "🟢" if "stage 2" in st_l else ("🔴" if "stage 4" in st_l else ("🟠" if "stage 3" in st_l else "🟡"))
 
         if mode_clean == "breaks":
             sig = meta.get("latest_signal", "None")
@@ -8132,17 +8134,19 @@ def handle_ichart_query(symbol_input: str, mode: str = "breaks", recipient: Opti
             res = meta.get("current_resistance", curr_p * 1.05)
             n_bull = meta.get("bullish_breaks_count", 0)
             n_bear = meta.get("bearish_breaks_count", 0)
+            res_line = f"• Dynamic Resistance: ₹ {res:,.1f} (Upper pivot)" if res >= curr_p else f"• Cleared Resistance: ₹ {res:,.1f} (Now support)"
+            sup_line = f"• Structural Support: ₹ {sup:,.1f} (Cushion floor)" if sup <= curr_p else f"• Broken Support Trendline: ₹ {sup:,.1f} (Now overhead)"
 
             lines = [
                 f"⚡ *{disp_name.upper()}* (`{base_sym}`)",
                 "━━━━━━━━━━━━━━━━━━━━",
-                f"💰 *LTP*: ₹ {curr_p:,.2f} ({chg_sign}{chg_pct:.2f}%) • 🟢 *{stage_badge}*",
+                f"💰 *LTP*: ₹ {curr_p:,.2f} ({chg_sign}{chg_pct:.2f}%) • {stage_dot} *{stage_badge}*",
                 f"• 30W MA (150 SMA): ₹ {sma_150:,.1f} (Slope: {slope_30w:+.1f}%)",
                 f"• EMAs: EMA 20: ₹ {ema_20:,.1f} | EMA 50: ₹ {ema_50:,.1f}\n",
                 "⚡ *LuxAlgo Breakout Engine*:",
                 f"• Active Signal: {sig_badge} *{sig}*",
-                f"• Dynamic Resistance: ₹ {res:,.1f} (Upper pivot)",
-                f"• Structural Support: ₹ {sup:,.1f} (Cushion floor)",
+                res_line,
+                sup_line,
                 f"• Breakout Tally: {n_bull} Bullish [B] | {n_bear} Bearish [S]",
                 "━━━━━━━━━━━━━━━━━━━━",
                 "Tap below to switch indicator views:"
@@ -8163,7 +8167,7 @@ def handle_ichart_query(symbol_input: str, mode: str = "breaks", recipient: Opti
             lines = [
                 f"🏛️ *{disp_name.upper()}* (`{base_sym}`)",
                 "━━━━━━━━━━━━━━━━━━━━",
-                f"💰 *LTP*: ₹ {curr_p:,.2f} ({chg_sign}{chg_pct:.2f}%) • 🟢 *{stage_badge}*",
+                f"💰 *LTP*: ₹ {curr_p:,.2f} ({chg_sign}{chg_pct:.2f}%) • {stage_dot} *{stage_badge}*",
                 f"• 30W MA: ₹ {sma_150:,.1f} | EMA 20: ₹ {ema_20:,.1f} | EMA 50: ₹ {ema_50:,.1f}\n",
                 "🏛️ *Smart Money Concepts (SMC)*:",
                 f"• Demand Order Block: *{d_zone}* (Institutional base)",
@@ -8191,7 +8195,7 @@ def handle_ichart_query(symbol_input: str, mode: str = "breaks", recipient: Opti
             lines = [
                 f"🌀 *{disp_name.upper()}* (`{base_sym}`)",
                 "━━━━━━━━━━━━━━━━━━━━",
-                f"💰 *LTP*: ₹ {curr_p:,.2f} ({chg_sign}{chg_pct:.2f}%) • 🟢 *{stage_badge}*",
+                f"💰 *LTP*: ₹ {curr_p:,.2f} ({chg_sign}{chg_pct:.2f}%) • {stage_dot} *{stage_badge}*",
                 f"• 30W MA: ₹ {sma_150:,.1f} | EMA 20: ₹ {ema_20:,.1f} | EMA 50: ₹ {ema_50:,.1f}\n",
                 "📐 *Maxwell Auto-Fibonacci Retracement Grid*:",
                 f"• 0.236 Pullback: ₹ {f236:,.1f}",
@@ -8220,7 +8224,7 @@ def handle_ichart_query(symbol_input: str, mode: str = "breaks", recipient: Opti
             lines = [
                 f"📐 *{disp_name.upper()}* (`{base_sym}`)",
                 "━━━━━━━━━━━━━━━━━━━━",
-                f"💰 *LTP*: ₹ {curr_p:,.2f} ({chg_sign}{chg_pct:.2f}%) • 🟢 *{stage_badge}*",
+                f"💰 *LTP*: ₹ {curr_p:,.2f} ({chg_sign}{chg_pct:.2f}%) • {stage_dot} *{stage_badge}*",
                 f"• 30W MA: ₹ {sma_150:,.1f} | EMA 20: ₹ {ema_20:,.1f} | EMA 50: ₹ {ema_50:,.1f}\n",
                 "📐 *Linear Regression Trend Channel (±2.0σ)*:",
                 f"• Channel Position: *{pos_pct:.1f}%* ({pos_label})",
