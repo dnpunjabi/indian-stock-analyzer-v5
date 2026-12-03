@@ -790,23 +790,48 @@ def evaluate_earnings_watch(symbol_in: Optional[str] = None) -> Dict[str, Any]:
         ext20 = ((t["cmp"] - t["ema20"]) / t["ema20"] * 100.0) if t["ema20"] > 0 else 0.0
         atr_pct = (t["atr14"] / t["cmp"] * 100.0) if t["cmp"] > 0 else 2.0
 
+        atr_stop = max(1.0, t["cmp"] - 2.2 * t["atr14"])
+        stop_lvl = max(atr_stop, t["ema50"]) if (t["ema50"] > 0 and t["ema50"] < t["cmp"]) else atr_stop
+
+        held = _get_holding_map().get(b_sym)
+        pos_line = ""
+        if held:
+            hq = float(held["quantity"])
+            havg = float(held["purchase_price"])
+            hpnl = ((t["cmp"] - havg) / havg * 100.0) if havg > 0 else 0.0
+            pos_line = f"💼 *YOUR POSITION*: {hq:g} sh @ Avg ₹{havg:,.2f} (P&L: *{hpnl:+.1f}%*)\n"
+
+        next_dt_line = ""
+        try:
+            with get_db() as conn:
+                erow = conn.cursor().execute(
+                    "SELECT event_date, title FROM corporate_actions WHERE symbol IN (?, ?) AND LOWER(COALESCE(event_type, '') || ' ' || COALESCE(title, '')) LIKE '%earning%' AND event_date >= date('now') ORDER BY event_date ASC LIMIT 1",
+                    (b_sym, yf_sym),
+                ).fetchone()
+                if erow and erow[0]:
+                    next_dt_line = f"📆 *Next Scheduled Date*: {erow[0]} ({erow[1]})\n"
+        except Exception:
+            pass
+
         if st_num in (3, 4) or q4["pat_yoy"] < -10.0 or ext20 > 15.0:
             stance = "🔴 HIGH-RISK BINARY EVENT (TRIM 25–30% INTO RESULTS)"
             cro = f"`{b_sym}` enters earnings in *{st_name}* with *{ext20:+.1f}%* 20-EMA extension and *{q4['pat_yoy']:+.1f}%* PAT YoY ({q4['opm_bps']:+.0f} bps OPM). A slight miss triggers gap-down slippage."
-            rec = f"De-risk 25–30% before results; hold remaining 70% with post-result stop below ₹{t['ema50']:,.0f}."
+            rec = f"De-risk 25–30% before results; hold remaining 70% with post-result stop below ₹{stop_lvl:,.0f}."
         elif st_num == 2 and q4["opm_bps"] >= 0 and q4["pat_yoy"] >= 0:
-            stance = "🟢 SAFE COMPOUNDER HOLD (EXPANSION TAILWIND)"
+            tailwind_lbl = "EXPANSION TAILWIND" if q4["opm_bps"] > 0 else "STEADY MARGIN TAILWIND"
+            stance = f"🟢 SAFE COMPOUNDER HOLD ({tailwind_lbl})"
             cro = f"`{b_sym}` holds *{st_name}* ({scr_cnt}/11 Quant) with positive PAT momentum (*{q4['pat_yoy']:+.1f}%* YoY) and *{q4['opm_bps']:+.0f} bps* margin trend — constructive setup."
             rec = f"HOLD full core into earnings; add only on post-result gap-up holding > ₹{t['cmp']:,.0f} (PEAD trigger)."
         else:
             stance = "🟡 NEUTRAL / MARGIN WATCH (HOLD WITH STRICT STOP)"
             cro = f"`{b_sym}` shows mixed pre-earnings signals ({st_name}, Sales *{q4['sales_yoy']:+.1f}%*, PAT *{q4['pat_yoy']:+.1f}%*, OPM *{q4['opm_bps']:+.0f} bps*). Avoid fresh leverage pre-results."
-            rec = f"Hold existing size with tight post-result invalidation below ₹{max(t['ema50'], t['cmp'] - 2.2*t['atr14']):,.0f}."
+            rec = f"Hold existing size with tight post-result invalidation below ₹{stop_lvl:,.0f}."
 
         msg = (
             f"📅 *PRE-EARNINGS VOLATILITY & RISK AUDIT*\n"
             f"🏛️ *{meta['name'].upper()}* (`{b_sym}`) • CMP: *₹{t['cmp']:,.2f}*\n"
             f"━━━━━━━━━━━━━━━━━━━━\n"
+            f"{pos_line}{next_dt_line}"
             f"🚦 *EVENT STANCE*: {stance}\n\n"
             f"📊 *EARNINGS & TECHNICAL READINESS (Last Qtr: {q4['latest_q']}):*\n"
             f"• *Trailing Momentum*: Sales *{q4['sales_yoy']:+.1f}% YoY* | PAT *{q4['pat_yoy']:+.1f}% YoY*\n"
@@ -862,9 +887,9 @@ def evaluate_earnings_watch(symbol_in: Optional[str] = None) -> Dict[str, Any]:
         else:
             safe_list.append(entry)
 
-    hr_txt = "\n".join(f"• 🔴 `{e['sym']}` (Stg {e['stg']} | 20EMA {e['ext20']:+.1f}% | PAT {e['pat']:+.0f}%)" for e in high_risk[:5]) or "• None"
-    wl_txt = "\n".join(f"• 🟡 `{e['sym']}` (Stg {e['stg']} | OPM {e['opm_bps']:+.0f}bps | PAT {e['pat']:+.0f}%)" for e in watch_list[:4]) or "• None"
-    sf_txt = ", ".join(f"`{e['sym']}`" for e in safe_list[:6]) or "None"
+    hr_txt = "\n".join(f"• 🔴 `{e['sym']}` (Stg {e['stg']} | 20EMA {e['ext20']:+.1f}% | PAT {e['pat']:+.0f}%)" for e in high_risk) or "• None"
+    wl_txt = "\n".join(f"• 🟡 `{e['sym']}` (Stg {e['stg']} | OPM {e['opm_bps']:+.0f}bps | PAT {e['pat']:+.0f}%)" for e in watch_list) or "• None"
+    sf_txt = ", ".join(f"`{e['sym']}`" for e in safe_list) or "None"
 
     stance = "🔴 ELEVATED EVENT RISK" if len(high_risk) >= max(2, len(holdings) // 3) else ("🟡 SELECTIVE EVENT WATCH" if high_risk else "🟢 CONSTRUCTIVE PORTFOLIO")
     top_risk_sym = high_risk[0]["sym"] if high_risk else (watch_list[0]["sym"] if watch_list else holdings[0]["symbol"].replace(".NS", ""))
