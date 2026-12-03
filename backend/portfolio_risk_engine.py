@@ -729,13 +729,14 @@ def evaluate_rescue_audit(
     return {"status": "ok", "message": msg, "symbol": b_sym, "reclaim_px": round(reclaim_px, 2)}
 
 
-def evaluate_earnings_watch(symbol_in: Optional[str] = None) -> Dict[str, Any]:
+def evaluate_earnings_watch(symbol_in: Optional[str] = None, horizon: str = "swing") -> Dict[str, Any]:
     """
-    EARNINGS WATCH [SYMBOL]:
+    EARNINGS WATCH [SYMBOL] [INVEST|SWING]:
     - No symbol: Fast Pre-Earnings Risk Audit across Active Portfolio Holdings ONLY.
-    - With symbol: Deep Single-Stock Pre-Earnings Risk & 4Q Trajectory Audit.
+    - With symbol: Deep Single-Stock Pre-Earnings Risk & 4Q Trajectory Audit (Swing 2-8W or Investor 1-3Y).
     """
     from backend.whatsapp_bot import get_db, resolve_company_ticker
+    h_mode = "invest" if str(horizon or "").lower().strip() in ("invest", "investor", "lt", "long", "1-3y") else "swing"
 
     def _get_4q_traj(b_sym: str) -> Dict[str, Any]:
         out = {"sales_yoy": 0.0, "pat_yoy": 0.0, "opm_now": 0.0, "opm_bps": 0.0, "latest_q": "N/A"}
@@ -813,9 +814,49 @@ def evaluate_earnings_watch(symbol_in: Optional[str] = None) -> Dict[str, Any]:
         except Exception:
             pass
 
+        dcf_v = float(meta.get("dcf") or 0.0)
+        dcf_mos = ((dcf_v - t["cmp"]) / dcf_v * 100.0) if dcf_v > 0 else 0.0
+        dcf_line = f" | DCF ₹{dcf_v:,.0f} ({dcf_mos:+.1f}% MoS)" if dcf_v > 0 else ""
+
+        if h_mode == "invest":
+            if st_num == 4 or (q4["pat_yoy"] < -15.0 and q4["opm_bps"] < -150):
+                inv_stance = "🔴 THESIS UNDER REVIEW (WAIT FOR 1–2Q STABILIZATION)"
+                inv_cro = f"`{b_sym}` is in *{st_name}* with PAT *{q4['pat_yoy']:+.1f}%* YoY and OPM *{q4['opm_bps']:+.0f} bps*. Long-term capital should pause fresh additions until margin & profit growth stabilize."
+                inv_rec = f"HOLD off on fresh lumpsum adds; demand 1–2 quarters of OPM stabilization (> {q4['opm_now']:.1f}%) before averaging."
+            elif st_num == 2 and q4["pat_yoy"] >= 0 and q4["opm_bps"] >= -100:
+                inv_stance = "🟢 CORE COMPOUNDER HOLD (IGNORE SHORT-TERM GAP NOISE)"
+                inv_cro = f"`{b_sym}` sustains *{st_name}* with *{q4['sales_yoy']:+.1f}%* Sales YoY, *{q4['pat_yoy']:+.1f}%* PAT YoY, ROCE *{meta['roce']:.1f}%*, and OPM *{q4['opm_now']:.1f}%* ({q4['opm_bps']:+.0f} bps). Short-term post-result swings do not alter the 1–3Y compounding thesis."
+                inv_rec = f"HOLD core through results; use any post-result dip near 50 EMA (₹{t['ema50']:,.0f}) as a staggered accumulation zone if OPM stays intact."
+            else:
+                inv_stance = "🟡 MONITOR MARGINS & VALUATION (STAGGERED ONLY)"
+                inv_cro = f"`{b_sym}` shows mixed multi-quarter momentum (Sales *{q4['sales_yoy']:+.1f}%*, PAT *{q4['pat_yoy']:+.1f}%*, OPM *{q4['opm_bps']:+.0f} bps*, ROCE *{meta['roce']:.1f}%*). Let post-result numbers confirm margin durability."
+                inv_rec = f"HOLD existing core; add only if OPM holds ≥ {q4['opm_now']:.1f}% and PAT YoY accelerates next quarter."
+
+            msg = (
+                f"🏛️ *PRE-EARNINGS FUNDAMENTAL & THESIS AUDIT (1–3Y)*\n"
+                f"🏢 *{meta['name'].upper()}* (`{b_sym}`) • CMP: *₹{t['cmp']:,.2f}*\n"
+                f"━━━━━━━━━━━━━━━━━━━━\n"
+                f"{pos_line}{next_dt_line}"
+                f"🚦 *INVESTOR STANCE*: {inv_stance}\n\n"
+                f"📊 *FUNDAMENTAL & VALUATION READINESS (Last Qtr: {q4['latest_q']}):*\n"
+                f"• *4Q Compounding*: Sales *{q4['sales_yoy']:+.1f}% YoY* | PAT *{q4['pat_yoy']:+.1f}% YoY*\n"
+                f"• *Margin Durability*: OPM *{q4['opm_now']:.1f}%* (*{q4['opm_bps']:+.0f} bps* YoY)\n"
+                f"• *Quality & Valuation*: ROCE *{meta['roce']:.1f}%* | P/E *{meta['pe']:.1f}x*{dcf_line}\n"
+                f"• *Structural Regime*: {st_name} | `{scr_cnt}/11` Quant | 50 EMA ₹{t['ema50']:,.0f}\n\n"
+                f"🧠 *CHIEF INVESTMENT OFFICER DIAGNOSTIC:*\n{inv_cro}\n\n"
+                f"😈 *DEVIL'S ADVOCATE: 3 LONG-TERM THESIS RISKS:*\n"
+                f"1. *Valuation De-Rating*: At *{meta['pe']:.1f}x* P/E, any deceleration in PAT growth can compress multiples over 2–3 quarters.\n"
+                f"2. *Structural Margin Erosion*: OPM shift (*{q4['opm_bps']:+.0f} bps*) matters more than headline revenue for long-term ROCE.\n"
+                f"3. *2-Quarter Thesis Drift*: Two consecutive quarters of negative PAT YoY + Stage 3/4 breakdown invalidates the compounder thesis.\n\n"
+                f"💡 *ACTIONABLE RECOMMENDATION (1–3Y):*\n{inv_rec}\n"
+                f"━━━━━━━━━━━━━━━━━━━━\n"
+                f"_100% Deterministic Quant Audit • Shortcut: EARNINGS WATCH {b_sym} INVEST_"
+            )
+            return {"status": "ok", "message": msg, "symbol": b_sym, "horizon": "invest"}
+
         if st_num in (3, 4) or q4["pat_yoy"] < -10.0 or ext20 > 15.0:
             stance = "🔴 HIGH-RISK BINARY EVENT (TRIM 25–30% INTO RESULTS)"
-            cro = f"`{b_sym}` enters earnings in *{st_name}* with *{ext20:+.1f}%* 20-EMA extension and *{q4['pat_yoy']:+.1f}%* PAT YoY ({q4['opm_bps']:+.0f} bps OPM). A slight miss triggers gap-down slippage."
+            cro = f"`{b_sym}` enters earnings in *{st_name}* with *{ext20:+.1f}%* 20-EMA extension and *{q4['pat_yoy']:+.1f}%* PAT YoY ({q4['opm_bps']:+.0f} bps OPM). A slight miss triggers overnight gap-down slippage."
             rec = f"De-risk 25–30% before results; hold remaining 70% with post-result stop below ₹{stop_lvl:,.0f}."
         elif st_num == 2 and q4["opm_bps"] >= 0 and q4["pat_yoy"] >= 0:
             tailwind_lbl = "EXPANSION TAILWIND" if q4["opm_bps"] > 0 else "STEADY MARGIN TAILWIND"
@@ -827,8 +868,15 @@ def evaluate_earnings_watch(symbol_in: Optional[str] = None) -> Dict[str, Any]:
             cro = f"`{b_sym}` shows mixed pre-earnings signals ({st_name}, Sales *{q4['sales_yoy']:+.1f}%*, PAT *{q4['pat_yoy']:+.1f}%*, OPM *{q4['opm_bps']:+.0f} bps*). Avoid fresh leverage pre-results."
             rec = f"Hold existing size with tight post-result invalidation below ₹{stop_lvl:,.0f}."
 
+        if st_num == 2 and q4["pat_yoy"] >= 0 and q4["opm_bps"] >= -100:
+            inv_takeaway = "Core thesis intact — long-term investors (1–3Y) can ignore short-term gap noise unless OPM drops >150 bps or Stage breaks."
+        elif st_num in (3, 4) or q4["pat_yoy"] < -10.0:
+            inv_takeaway = "Structural caution — long-term investors should wait for 1–2 quarters of PAT & margin stabilization before adding."
+        else:
+            inv_takeaway = "Hold core only while ROCE & OPM hold steady; tap Investor (1–3Y) below for full thesis audit."
+
         msg = (
-            f"📅 *PRE-EARNINGS VOLATILITY & RISK AUDIT*\n"
+            f"📅 *PRE-EARNINGS VOLATILITY & RISK AUDIT (SWING)*\n"
             f"🏛️ *{meta['name'].upper()}* (`{b_sym}`) • CMP: *₹{t['cmp']:,.2f}*\n"
             f"━━━━━━━━━━━━━━━━━━━━\n"
             f"{pos_line}{next_dt_line}"
@@ -837,17 +885,18 @@ def evaluate_earnings_watch(symbol_in: Optional[str] = None) -> Dict[str, Any]:
             f"• *Trailing Momentum*: Sales *{q4['sales_yoy']:+.1f}% YoY* | PAT *{q4['pat_yoy']:+.1f}% YoY*\n"
             f"• *Margin Trend*: OPM *{q4['opm_now']:.1f}%* (*{q4['opm_bps']:+.0f} bps* YoY)\n"
             f"• *Trend & Quant*: {st_name} | `{scr_cnt}/11` Quant | 20-EMA Ext *{ext20:+.1f}%*\n"
-            f"• *Event Gap Volatility*: 14D ATR *{atr_pct:.1f}%/day* (typical 2x ATR results-day swing: *±{atr_pct*2:.1f}%*)\n\n"
+            f"• *Event Gap Volatility*: 14D ATR *{atr_pct:.1f}%/day* (typical 2x ATR overnight swing: *±{atr_pct*2:.1f}%*)\n\n"
             f"🧠 *CHIEF RISK OFFICER DIAGNOSTIC:*\n{cro}\n\n"
             f"😈 *DEVIL'S ADVOCATE: 3 EARNINGS-DAY TRAPS:*\n"
-            f"1. *Stop-Loss Slippage*: Earnings gap-downs (*±{atr_pct*2:.1f}%+*) jump straight past stop-loss orders at 9:15 AM.\n"
+            f"1. *Overnight Gap Slippage*: Post-result opening gaps (*±{atr_pct*2:.1f}%+*) can open well below standing stop-loss levels.\n"
             f"2. *Multiple Compression*: At *{meta['pe']:.1f}x* P/E, even inline numbers can trigger a 5–8% 'sell-the-news' drop.\n"
             f"3. *Margin Squeeze Risk*: OPM shift (*{q4['opm_bps']:+.0f} bps*) is watched closer by institutions than headline sales.\n\n"
-            f"💡 *ACTIONABLE RECOMMENDATION:*\n{rec}\n"
+            f"💡 *ACTIONABLE RECOMMENDATION (SWING):*\n{rec}\n\n"
+            f"🏛️ *LONG-TERM INVESTOR (1–3Y) TAKEAWAY:*\n{inv_takeaway}\n"
             f"━━━━━━━━━━━━━━━━━━━━\n"
-            f"_100% Deterministic Quant Audit • Shortcut: EARNINGS WATCH [SYM]_"
+            f"_100% Deterministic Quant Audit • Shortcut: EARNINGS WATCH [SYM] [INVEST]_"
         )
-        return {"status": "ok", "message": msg, "symbol": b_sym}
+        return {"status": "ok", "message": msg, "symbol": b_sym, "horizon": "swing"}
 
     # Portfolio-only fast pre-earnings sweep
     hmap = _get_holding_map()
@@ -906,7 +955,7 @@ def evaluate_earnings_watch(symbol_in: Optional[str] = None) -> Dict[str, Any]:
         f"*{len(high_risk)}/{len(holdings)}* holdings show elevated pre-earnings vulnerability (Stage 3/4, >15% 20-EMA stretch, or negative PAT momentum). "
         f"Run `EARNINGS WATCH <SYM>` or `PR <SYM>` after results for post-earnings drift confirmation.\n\n"
         f"😈 *DEVIL'S ADVOCATE: 3 PRE-RESULT RISKS:*\n"
-        f"1. *Overnight Gap Risk*: Stage 3/4 holdings suffer outsized 9:15 AM gaps on minor margin misses.\n"
+        f"1. *Overnight Gap Risk*: Stage 3/4 holdings suffer outsized overnight post-result gaps on minor margin misses.\n"
         f"2. *Extended Profit-Taking*: Stocks >15% above 20 EMA often 'sell the news' even on a beat.\n"
         f"3. *Delayed Stop Execution*: Intraday stops cannot protect against pre-open result gaps.\n\n"
         f"📐 *PRE-EARNINGS ACTION BLUEPRINT:*\n"

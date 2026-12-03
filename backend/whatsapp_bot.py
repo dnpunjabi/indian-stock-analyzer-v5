@@ -7262,11 +7262,22 @@ def handle_rescue_audit(cmd_text: str, recipient: Optional[str] = None) -> Dict[
 
 
 def handle_earnings_watch(cmd_text: str = "", recipient: Optional[str] = None) -> Dict[str, Any]:
-    """EARNINGS WATCH [SYM] / RESULT WATCH [SYM]: Fast Portfolio-Only or Single-Stock Pre-Earnings Risk Audit."""
+    """EARNINGS WATCH [SYM] [INVEST|SWING] / RESULT WATCH [SYM]: Fast Portfolio-Only or Single-Stock Pre-Earnings Risk Audit."""
     from backend.portfolio_risk_engine import evaluate_earnings_watch
-    cleaned = re.sub(r"^(?:EARNINGS\s+WATCH|RESULT\s+WATCH|EARNINGS|EW)[\s:]*", "", (cmd_text or "").strip(), flags=re.IGNORECASE).strip()
-    target_sym = cleaned.split()[0].upper() if cleaned else None
-    res = evaluate_earnings_watch(target_sym)
+    raw_in = (cmd_text or "").strip()
+    horizon = "swing"
+    if raw_in.lower().startswith("act:ew:"):
+        parts = raw_in.split(":")
+        horizon = parts[2].lower() if len(parts) > 2 else "swing"
+        target_sym = parts[3].upper() if len(parts) > 3 and parts[3] else None
+    else:
+        cleaned = re.sub(r"^(?:EARNINGS\s+WATCH|RESULT\s+WATCH|EARNINGS|EW)[\s:]*", "", raw_in, flags=re.IGNORECASE).strip()
+        toks = cleaned.split()
+        if any(t.upper() in ("INVEST", "INVESTOR", "LT", "LONG", "1-3Y") for t in toks):
+            horizon = "invest"
+        sym_toks = [t for t in toks if t.upper() not in ("INVEST", "INVESTOR", "LT", "LONG", "1-3Y", "SWING", "2-8W")]
+        target_sym = sym_toks[0].upper() if sym_toks else None
+    res = evaluate_earnings_watch(target_sym, horizon=horizon)
     if res.get("status") != "ok":
         return send_whatsapp_interactive_buttons(
             f"⚠️ *Earnings Watch Unavailable*: {res.get('message', 'No holdings')}",
@@ -7274,11 +7285,23 @@ def handle_earnings_watch(cmd_text: str = "", recipient: Optional[str] = None) -
             recipient=recipient,
         )
     top_s = str(res.get("symbol") or res.get("top_sym") or "RELIANCE")
-    buttons = [
-        (f"run:qtr:{top_s}", f"📑 {top_s[:10]} Result"),
-        (f"act:chart:{top_s}", f"📈 {top_s[:10]} Chart"),
-        ("view:portfolio", "💼 Active Portfolio"),
-    ]
+    if res.get("symbol"):
+        toggle_btn = (
+            (f"act:ew:swing:{top_s}", "⚡ Swing Lens (2-8W)")
+            if res.get("horizon") == "invest"
+            else (f"act:ew:invest:{top_s}", "🏛️ Investor (1-3Y)")
+        )
+        buttons = [
+            toggle_btn,
+            (f"run:qtr:{top_s}", f"📑 {top_s[:10]} Result"),
+            (f"act:chart:{top_s}", f"📈 {top_s[:10]} Chart"),
+        ]
+    else:
+        buttons = [
+            (f"run:qtr:{top_s}", f"📑 {top_s[:10]} Result"),
+            (f"act:chart:{top_s}", f"📈 {top_s[:10]} Chart"),
+            ("view:portfolio", "💼 Active Portfolio"),
+        ]
     return send_whatsapp_interactive_buttons(res["message"], buttons=buttons, recipient=recipient)
 
 
@@ -10368,7 +10391,8 @@ def dispatch_incoming_whatsapp_message(text_body: str, sender: Optional[str] = N
 
     # 1c-bis. Pre-Earnings Volatility & Risk Audit (must run BEFORE 1d `EARNINGS ` calendar matcher)
     if (
-        upper in {"EARNINGS WATCH", "RESULT WATCH"}
+        cleaned.startswith("act:ew:")
+        or upper in {"EARNINGS WATCH", "RESULT WATCH"}
         or upper.startswith("EARNINGS WATCH ")
         or upper.startswith("EARNINGS WATCH:")
         or upper.startswith("RESULT WATCH ")
