@@ -653,12 +653,15 @@ def handle_guide_module(module_key: str, recipient: Optional[str] = None) -> Dic
             "• `FIN <SYM>` or `FINANCIALS <SYM>`\n"
             "  └ 5-Year Sales CAGR, OPM % expansion, Net Profit & Free Cash Flow\n"
             "  └ *Example:* `FIN BOSCH` or `FIN TCS`\n\n"
-            "• `Q <SYM>`\n"
-            "  └ Instant quick quote & valuation check\n"
-            "  └ *Example:* `Q TCS` or `Q INFY`\n\n"
-            "• `RISK <SYM>` or `CAPTURE <SYM>`\n"
-            "  └ 12M Up/Down Market Capture & Drawdown Recovery Profile\n"
-            "  └ *Example:* `RISK BOSCHLTD`\n\n"
+            "• `Q <SYM>` / `VAL <SYM>` / `DCF <SYM>`\n"
+            "  └ Quick quote, Reverse-DCF Fair Value, MoS % & Implied Growth\n"
+            "  └ *Example:* `VAL BOSCH` or `DCF TCS`\n\n"
+            "• `TECH <SYM>` / `TIMING <SYM>` / `RISK <SYM>`\n"
+            "  └ Moving Averages, Oscillators, Up/Down Capture & Drawdown\n"
+            "  └ *Example:* `TECH BOSCHLTD` or `RISK RELIANCE`\n\n"
+            "• `TS <SYM>` / `PDF <SYM>`\n"
+            "  └ 1-Page Executive Tear Sheet or 6-Page Stock Research Dossier PDF\n"
+            "  └ *Example:* `TS JSWINFRA` or `PDF TCS`\n\n"
             "• `COMPARE <S1> VS <S2>`\n"
             "  └ Competitor benchmarking + 3-Page Battle Card PDF\n"
             "  └ *Example:* `COMPARE JSWINFRA VS ADANIPORTS`\n\n"
@@ -694,7 +697,10 @@ def handle_guide_module(module_key: str, recipient: Optional[str] = None) -> Dic
             "  └ *Example:* `FIB APLAPOLLO`\n\n"
             "• `MXWLL <SYM>` or `MAXWELL <SYM>`\n"
             "  └ Maxwell High-Frequency Cycle Oscillators\n"
-            "  └ *Example:* `MXWLL HDFCBANK`"
+            "  └ *Example:* `MXWLL HDFCBANK`\n\n"
+            "• `VISION <SYM>` or `PATTERN <SYM>`\n"
+            "  └ AI Chart Pattern & Price-Action Recognition\n"
+            "  └ *Example:* `VISION DIXON`"
         )
         buttons = [
             ("nav:sub:chart", "📈 Chart Studio"),
@@ -717,9 +723,9 @@ def handle_guide_module(module_key: str, recipient: Optional[str] = None) -> Dic
             "• `SCREEN CONTRA` / `VALUE` / `GROWTH`\n"
             "  └ Instant Style Overlays\n"
             "  └ *Example:* `SCREEN CONTRA SMALL`\n\n"
-            "• `CONFLUENCE` ➔ Apex Multi-Model Leaderboard\n"
+            "• `CONFLUENCE [SYM]` ➔ Apex Multi-Model Leaderboard (or single stock)\n"
             "• `VCP` ➔ Minervini Volatility Contraction\n"
-            "• `STAGE 2` ➔ Stan Weinstein Stage 2 Markup\n"
+            "• `STAGE 2` / `WL MATRIX` ➔ Weinstein Stage 2 & Watchlist Matrix\n"
             "• `POCKET PIVOT` ➔ Institutional Volume Surge"
         )
         buttons = [
@@ -769,9 +775,9 @@ def handle_guide_module(module_key: str, recipient: Optional[str] = None) -> Dic
         body = (
             "🛡️ *BEHAVIORAL MIRROR, ROTATION & TAIL-RISK*\n"
             "───────────────────────────\n"
-            "• `CHECK BUY <SYM>` / `CHECK SELL <SYM>` / `PSYCH <SYM>`\n"
-            "  └ Pre-Trade Behavioral Mirror, 14D ATR Stop, Devil's Advocate & Tranches\n"
-            "  └ *Example:* `CHECK BUY GRANULES`\n\n"
+            "• `CHECK BUY <SYM>` / `CHECK SELL <SYM>` / `INVEST` / `SWING`\n"
+            "  └ Pre-Trade Behavioral Mirror (Swing 2–8W or Long-Term 1–3Y), 14D ATR Stop & Tranches\n"
+            "  └ *Example:* `CHECK BUY GRANULES` or `INVEST BOSCH`\n\n"
             "• `SWITCH <OLD> TO <NEW>` or `ROTATE <OLD> <NEW>`\n"
             "  └ Capital Rotation & Opportunity-Cost Audit (ρ, Stage, 11-Scr, ROCE)\n"
             "  └ *Example:* `SWITCH TCS TO BOSCHLTD`\n\n"
@@ -781,7 +787,7 @@ def handle_guide_module(module_key: str, recipient: Optional[str] = None) -> Dic
             "  └ Underwater Position Rescue: Trap vs. Dip, 0.5x/1x Breakeven & Reclaim Trigger\n\n"
             "• `EARNINGS WATCH [SYM]` or `RESULT WATCH [SYM]`\n"
             "  └ Pre-Earnings Risk Audit across Active Portfolio (or any single stock)\n\n"
-            "• `STAGE <SYM>` / `BREAK <SYM>` / `DIP <SYM>` / `PR <SYM>`\n"
+            "• `STAGE <SYM>` / `BREAK <SYM>` / `DIP <SYM>` / `PR` (`DRIFT` / `PEAD`)\n"
             "  └ Stage 1–4 + 11-Screener, Breakout vs Fakeout, Pullback & Post-Result Check"
         )
         buttons = [
@@ -824,7 +830,8 @@ def handle_guide_module(module_key: str, recipient: Optional[str] = None) -> Dic
             "• `SL <SYM> <PRICE>`\n"
             "  └ Sets dynamic stop-loss trigger\n"
             "  └ *Example:* `SL BOSCH 48000`\n\n"
-            "• `ALERTS` ➔ Live distance to all active triggers\n\n"
+            "• `ALERTS` / `ALERT HISTORY` / `SENTINEL` ➔ Active triggers & history\n"
+            "• `CANCEL ALERT <ID>` ➔ Cancel an active price/SL sentinel\n\n"
             "• `WL` or `WATCHLIST` ➔ Primary Watchlist live quotes\n"
             "• `WL AUDIT` ➔ Valuation & momentum risk audit\n"
             "• `WL ADD <SYM>` / `WL DEL <SYM>` ➔ Manage watchlist"
@@ -845,9 +852,11 @@ def handle_guide_module(module_key: str, recipient: Optional[str] = None) -> Dic
             "• `IPO <NAME>` (e.g. `IPO SWIGGY`) ➔ Detailed prospectus, subscription & AI verdict\n"
             "• `PREMARKET` or `RADAR` ➔ Morning tactical setup & pivotal levels\n"
             "• `SURGE` ➔ Intraday volatility & momentum surge radar\n"
+            "• `CALENDAR` / `EVENTS` / `DIVIDENDS` / `EARNINGS` ➔ Corporate Actions & Dates\n"
             "• `MOVERS`, `GAINERS`, `LOSERS` ➔ Top cap-wise leaders/laggards\n"
             "• `SECTORS` ➔ Multi-timeframe sector performance heatmap\n"
-            "• `SECTOR <NAME>` (e.g. `SECTOR IT`, `SECTOR AUTO`) ➔ Constituents"
+            "• `SECTOR <NAME>` (e.g. `SECTOR IT`, `SECTOR AUTO`) ➔ Constituents\n"
+            "• `AI <QUESTION>` / `ASK <QUESTION>` / `RESET` ➔ AI Co-Pilot Q&A & Chat Reset"
         )
         buttons = [
             ("nav:hub:pulse_news", "🌐 Market Pulse"),

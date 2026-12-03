@@ -875,8 +875,8 @@ def generate_terminal_shortcuts_guide_pdf(output_path: str = "data/reports/ApexQ
         t = Table(table_data, colWidths=[140, 245, 138])
         t.setStyle(TableStyle([
             ('BACKGROUND', (0,0), (-1,0), colors.HexColor("#0f172a")),
-            ('TOPPADDING', (0,0), (-1,-1), 3),
-            ('BOTTOMPADDING', (0,0), (-1,-1), 3),
+            ('TOPPADDING', (0,0), (-1,-1), 2.3),
+            ('BOTTOMPADDING', (0,0), (-1,-1), 2.3),
             ('LEFTPADDING', (0,0), (-1,-1), 5),
             ('RIGHTPADDING', (0,0), (-1,-1), 5),
             ('GRID', (0,0), (-1,-1), 0.5, colors.HexColor("#e2e8f0")),
@@ -892,11 +892,13 @@ def generate_terminal_shortcuts_guide_pdf(output_path: str = "data/reports/ApexQ
         ("<b>&lt;SYMBOL&gt;</b> or <b>STOCK &lt;SYM&gt;</b>", "2-Message Institutional Dossier: DCF Valuation, MoS %, Piotroski, Altman Z, 50/200 SMA, Crossovers, 8 Oscillators, EMA Spectrum", "<code>RELIANCE</code> or <code>STOCK BOSCH</code>"),
         ("<b>SHP &lt;SYM&gt;</b> or <b>HOLDING</b>", "Shareholding Pattern: Promoter %, Zero-Pledge check &amp; FII vs DII quarterly institutional flow", "<code>SHP TATACHEM</code> or <code>HOLDING RELIANCE</code>"),
         ("<b>FIN &lt;SYM&gt;</b> or <b>FINANCIALS</b>", "5-Year Financial Statements: Revenue CAGR, OPM % expansion, Net Profit (PAT) &amp; Free Cash Flow", "<code>FIN BOSCH</code> or <code>FIN TCS</code>"),
-        ("<b>Q &lt;SYM&gt;</b>", "Instant quick quote, DCF margin of safety and quality check", "<code>Q TCS</code> or <code>Q INFY</code>"),
-        ("<b>RISK &lt;SYM&gt;</b> / <b>WHY &lt;SYM&gt;</b>", "12M Market Capture &amp; Drawdown Profile or Move Catalyst Diagnostic", "<code>RISK BOSCHLTD</code> or <code>WHY BEL</code>"),
+        ("<b>Q &lt;SYM&gt;</b> / <b>VAL</b> / <b>DCF</b>", "Quick quote, Reverse-DCF Fair Value, MoS % &amp; Implied Growth Expectations", "<code>VAL BOSCH</code> or <code>DCF TCS</code>"),
+        ("<b>TECH &lt;SYM&gt;</b> / <b>RISK &lt;SYM&gt;</b>", "Moving Averages, Oscillators, 12M Market Capture &amp; Drawdown Profile", "<code>TECH BOSCH</code> or <code>RISK RELIANCE</code>"),
+        ("<b>TS &lt;SYM&gt;</b> / <b>PDF &lt;SYM&gt;</b>", "1-Page Executive Tear Sheet PDF or 6-Page Stock Research Dossier PDF", "<code>TS JSWINFRA</code> or <code>PDF TCS</code>"),
+        ("<b>QTR &lt;SYM&gt;</b> / <b>WHY &lt;SYM&gt;</b>", "Quarterly Earnings Flash Scorecard &amp; Instant Move Catalyst Diagnostic", "<code>QTR BOSCH</code> or <code>WHY BEL</code>"),
         ("<b>COMPARE &lt;S1&gt; VS &lt;S2&gt;</b>", "Side-by-side 5-Arena Duel + 3-Page Institutional Battle Card PDF", "<code>COMPARE JSWINFRA VS ADANIPORTS</code>"),
         ("<b>SECTOR &lt;SYM&gt;</b> / <b>PEERS</b>", "Sub-industry Peer Leader Rank scored on ROCE, PAT, 11-Scr &amp; 1Y Return", "<code>SECTOR JSWENERGY</code>"),
-        ("<b>STAGE</b> / <b>BREAK</b> / <b>DIP</b> / <b>PR</b>", "Stage 1–4 + 11-Screener Engine, Breakout vs Fakeout, Pullback &amp; PEAD Check", "<code>BREAK DIXON</code> or <code>DIP TRENT</code>")
+        ("<b>STAGE</b> / <b>BREAK</b> / <b>DIP</b> / <b>PR</b>", "Stage 1–4 + 11-Scr, Breakout vs Fakeout, Pullback &amp; Post-Result (DRIFT/PEAD)", "<code>BREAK DIXON</code> or <code>PR TCS</code>")
     ]
     story.append(make_table(rows_dossier))
     story.append(Spacer(1, 5))
@@ -910,7 +912,7 @@ def generate_terminal_shortcuts_guide_pdf(output_path: str = "data/reports/ApexQ
         ("<b>BREAKS &lt;SYM&gt;</b>", "Multi-Timeframe Structural Breakouts: BOS, CHOCH &amp; Swing High/Low levels", "<code>BREAKS DIXON</code>"),
         ("<b>LRTC &lt;SYM&gt;</b>", "Linear Regression Trend Channel: Mean reversion SD bands &amp; slope velocity", "<code>LRTC POLYCAB</code>"),
         ("<b>FIB &lt;SYM&gt;</b> or <b>FIBONACCI</b>", "Fibonacci Retracement Scale: Non-overlapping levels &amp; momentum zone action", "<code>FIB APLAPOLLO</code>"),
-        ("<b>MXWLL &lt;SYM&gt;</b> or <b>MAXWELL</b>", "Maxwell Cycle Oscillator: High-frequency cycles &amp; inflection turning points", "<code>MXWLL HDFCBANK</code>")
+        ("<b>MXWLL &lt;SYM&gt;</b> / <b>VISION &lt;SYM&gt;</b>", "Maxwell High-Frequency Cycle Oscillators or AI Chart Pattern Recognition", "<code>MXWLL HDFCBANK</code> or <code>VISION DIXON</code>")
     ]
     story.append(make_table(rows_charts))
     story.append(Spacer(1, 5))
@@ -923,8 +925,8 @@ def generate_terminal_shortcuts_guide_pdf(output_path: str = "data/reports/ApexQ
         ("<b>SCREEN BOTTOMUP [CAP] [STYLE]</b>", "Bottom-Up: Pure Fundamentals (Cash Flow, Margin of Safety, Solvency, ROE)", "<code>SCREEN BOTTOMUP LARGE VALUE</code>"),
         ("<b>SCREEN TOPDOWN</b>", "Top-Down: Macro Sector Booms &amp; Tailwinds (Defense, Power, Infrastructure)", "<code>SCREEN TOPDOWN</code>"),
         ("<b>SCREEN CONTRA</b> / <b>VALUE</b> / <b>GROWTH</b>", "Instant Style Overlays: Oversold RSI, Low P/E with MoS, or High EPS Growth", "<code>SCREEN CONTRA SMALL</code>"),
-        ("<b>CONFLUENCE</b>", "Apex Confluence Leaderboard: Equities passing 2+ institutional algorithms", "<code>CONFLUENCE</code>"),
-        ("<b>VCP</b> / <b>STAGE 2</b> / <b>POCKET PIVOT</b>", "Pattern models: Minervini Contraction, Weinstein Stage 2, or Volume Pivots", "<code>VCP</code> or <code>STAGE 2</code>")
+        ("<b>CONFLUENCE [SYM]</b>", "Apex Confluence Leaderboard (or single-stock multi-model check)", "<code>CONFLUENCE</code> or <code>CONFLUENCE TCS</code>"),
+        ("<b>VCP</b> / <b>STAGE 2</b> / <b>WL MATRIX</b>", "Pattern models: Minervini VCP, Weinstein Stage 2, or Watchlist 11-Scr Matrix", "<code>VCP</code> or <code>WL MATRIX</code>")
     ]
     story.append(make_table(rows_screeners))
 
@@ -963,7 +965,7 @@ def generate_terminal_shortcuts_guide_pdf(output_path: str = "data/reports/ApexQ
     story.append(Spacer(1, 2))
     rows_pf = [
         ("<b>PF</b> / <b>HOLDINGS</b> / <b>CLOSE</b>", "Live Portfolio net worth, holdings drilldown &amp; 3:35 PM EOD Benchmark/P&amp;L", "<code>PF</code> or <code>CLOSE</code>"),
-        ("<b>CHECK BUY/SELL &lt;SYM&gt;</b>", "Pre-Trade Behavioral Mirror: 14D ATR Stop, Devil's Advocate &amp; Tranches", "<code>CHECK BUY GRANULES</code>"),
+        ("<b>CHECK BUY/SELL</b> / <b>INVEST</b> / <b>SWING</b>", "Pre-Trade Behavioral Mirror (Swing 2–8W or Long-Term 1–3Y), ATR Stop &amp; Tranches", "<code>CHECK BUY GRANULES</code> or <code>INVEST BOSCH</code>"),
         ("<b>SWITCH &lt;OLD&gt; TO &lt;NEW&gt;</b>", "Capital Rotation Audit: Stage, 11-Scr, ROCE, 1Y Correlation &amp; Staged Blueprint", "<code>SWITCH TCS TO BOSCHLTD</code>"),
         ("<b>STRESS</b> or <b>RISK AUDIT</b>", "Portfolio Weighted Beta, -10% Nifty Crash Sim, Stage 3/4 &amp; Cluster Risk", "<code>STRESS</code> or <code>RISK AUDIT</code>"),
         ("<b>RESCUE &lt;SYM&gt; [AVG]</b>", "Underwater Position Rescue: Stage 4 Trap Check &amp; 0.5x/1x Breakeven Math", "<code>RESCUE APLAPOLLO 1950</code>"),
@@ -981,13 +983,14 @@ def generate_terminal_shortcuts_guide_pdf(output_path: str = "data/reports/ApexQ
         ("<b>ALERT &lt;SYM&gt; ABOVE &lt;PX&gt;</b>", "Sets real-time upside price breakout trigger with WhatsApp ping", "<code>ALERT RELIANCE ABOVE 2600</code>"),
         ("<b>ALERT &lt;SYM&gt; BELOW &lt;PX&gt;</b>", "Sets downside support alert or trailing stop warning", "<code>ALERT TRENT BELOW 6800</code>"),
         ("<b>SL &lt;SYM&gt; &lt;PRICE&gt;</b>", "Sets dynamic Stop-Loss sentinel trigger on any equity", "<code>SL BOSCH 48000</code>"),
-        ("<b>ALERTS</b>", "Hub of all active price and stop-loss sentinels with live price distance", "<code>ALERTS</code>"),
-        ("<b>WL</b> or <b>WATCHLIST</b>", "Primary Watchlist quotes, day change % and 52W high distance", "<code>WL</code>"),
-        ("<b>WL AUDIT</b>", "Full algorithmic audit of primary watchlist for valuation &amp; momentum risk", "<code>WL AUDIT</code>"),
-        ("<b>PULSE</b> / <b>PREMARKET</b>", "Nifty 50, Sensex, VIX, Breadth &amp; Pre-Market tactical setup", "<code>PULSE</code>"),
+        ("<b>ALERTS</b> / <b>CANCEL ALERT &lt;ID&gt;</b>", "Active price/SL sentinels, Alert History, Sentinel status &amp; cancellation", "<code>ALERTS</code> or <code>CANCEL ALERT 12</code>"),
+        ("<b>WL</b> / <b>WL AUDIT</b> / <b>WL ADD/DEL</b>", "Watchlist live quotes, valuation/momentum audit &amp; add/remove symbols", "<code>WL AUDIT</code> or <code>WL ADD TRENT</code>"),
+        ("<b>PULSE</b> / <b>PREMARKET</b> / <b>SURGE</b>", "Nifty 50, Sensex, VIX, Breadth, Pre-Market setup &amp; Intraday Volatility Surge", "<code>PULSE</code> or <code>SURGE</code>"),
+        ("<b>CALENDAR</b> / <b>EVENTS</b> / <b>DIVIDENDS</b>", "Corporate Actions, Upcoming Earnings Dates &amp; Dividend Announcements", "<code>CALENDAR</code> or <code>EARNINGS</code>"),
+        ("<b>NEWS [SYM]</b> / <b>MOVERS</b> / <b>SECTORS</b>", "Curated RSS News sentiment, Top Gainers/Losers &amp; Sector Heatmap", "<code>NEWS TCS</code> or <code>SECTORS</code>"),
         ("<b>COMMODITIES</b> / <b>GOLD</b> / <b>CRUDE</b>", "Macro Commodities &amp; Forex: Spot Gold 24K/22K, Silver, Brent Crude &amp; USD/INR", "<code>COMMODITIES</code> or <code>GOLD</code>"),
-        ("<b>IPO</b> / <b>GMP</b>", "Active IPO pipeline, live Grey Market Premium %, subscription &amp; AI verdict", "<code>IPO</code> or <code>GMP</code>"),
-        ("<b>IPO &lt;NAME&gt;</b>", "Detailed single IPO dossier with dates, price band, lot size &amp; expected listing", "<code>IPO SWIGGY</code>")
+        ("<b>IPO</b> / <b>GMP</b> / <b>IPO &lt;NAME&gt;</b>", "Active IPO pipeline, live Grey Market Premium %, subscription &amp; dossier", "<code>IPO</code> or <code>IPO SWIGGY</code>"),
+        ("<b>AI &lt;Q&gt;</b> / <b>ASK</b> / <b>RESET</b>", "Ask Apex AI Co-Pilot any market/stock question or reset chat memory", "<code>AI WHY NIFTY UP</code> or <code>RESET</code>")
     ]
     story.append(make_table(rows_alerts))
 
