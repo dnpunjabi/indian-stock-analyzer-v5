@@ -1425,16 +1425,19 @@ def generate_stock_ichart(
     }
     mode_label = mode_titles.get(mode_clean, "INSTITUTIONAL i-CHART")
 
-    ax_head.text(0.03, 0.70, f"{disp_name.upper()} ({base_sym})", color=TEXT_WHITE,
-                 fontsize=14.5, fontweight="bold", transform=ax_head.transAxes)
+    disp_short = (disp_name.upper()[:20].rstrip() + "…") if len(disp_name) > 21 else disp_name.upper()
+    hdr_title = f"{disp_short} ({base_sym})"
+    hdr_fs = 12.5 if len(hdr_title) > 22 else 14.0
+    ax_head.text(0.03, 0.70, hdr_title, color=TEXT_WHITE,
+                 fontsize=hdr_fs, fontweight="bold", transform=ax_head.transAxes)
     ax_head.text(0.03, 0.28, mode_label, color=ACCENT_BLUE,
-                 fontsize=9.5, fontweight="bold", transform=ax_head.transAxes)
+                 fontsize=9.0, fontweight="bold", transform=ax_head.transAxes)
 
-    ax_head.text(0.48, 0.70, "LAST PRICE", color=TEXT_MUTED, fontsize=8.5, fontweight="bold", transform=ax_head.transAxes)
-    ax_head.text(0.48, 0.26, f"₹ {curr_p:,.2f} ({chg_sign}{chg_pct:.2f}%)", color=pnl_col, fontsize=13.5, fontweight="bold", transform=ax_head.transAxes)
+    ax_head.text(0.47, 0.70, "LAST PRICE", color=TEXT_MUTED, fontsize=8.5, fontweight="bold", transform=ax_head.transAxes)
+    ax_head.text(0.47, 0.26, f"₹ {curr_p:,.2f} ({chg_sign}{chg_pct:.2f}%)", color=pnl_col, fontsize=12.5, fontweight="bold", transform=ax_head.transAxes)
 
-    ax_head.text(0.76, 0.70, "30W MA (150 SMA) & STAGE", color=TEXT_MUTED, fontsize=8.5, fontweight="bold", transform=ax_head.transAxes)
-    ax_head.text(0.76, 0.26, f"₹ {curr_30w:,.1f} ({slope_30w:+.1f}%) • {stage_badge[:12]}", color=COLOR_PURPLE, fontsize=11.0, fontweight="bold", transform=ax_head.transAxes)
+    ax_head.text(0.73, 0.70, "30W MA (150 SMA) & STAGE", color=TEXT_MUTED, fontsize=8.5, fontweight="bold", transform=ax_head.transAxes)
+    ax_head.text(0.73, 0.26, f"₹ {curr_30w:,.1f} ({slope_30w:+.1f}%) • {stage_badge}", color=COLOR_PURPLE, fontsize=9.5, fontweight="bold", transform=ax_head.transAxes)
 
     # ─── 2. MAIN CANDLESTICK PANEL ───────────────────────────────────────────────
     ax_main = fig.add_subplot(gs[1])
