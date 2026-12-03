@@ -5990,7 +5990,8 @@ def generate_layman_financial_summary(
     de_ratio: Optional[float] = None,
     borrowings: Optional[float] = None,
     int_cov: Optional[float] = None,
-    roce: Optional[float] = None
+    roce: Optional[float] = None,
+    conv_ratio_valid: bool = True
 ) -> str:
     """
     Invokes Gemini LLM (via call_llm / TASK_FAST) to produce a razor-sharp,
@@ -6024,6 +6025,11 @@ def generate_layman_financial_summary(
         elif roce is not None:
             bs_info = f"Capital Efficiency (ROCE): {roce:.1f}%\n"
 
+        if conv_ratio_valid:
+            cfo_line = f"Latest {y_end} CFO: ₹{cfo_latest:,.0f} Cr vs PAT: ₹{pat_end:,.0f} Cr (Cash Conversion: {conv_ratio:.1f}%)\n"
+        else:
+            cfo_line = f"Latest {y_end} CFO: ₹{cfo_latest:,.0f} Cr vs Net Loss PAT: ₹{pat_end:,.0f} Cr (Cash Conversion N/A due to negative PAT; positive CFO shows operations still generate cash)\n"
+
         u_prompt = (
             f"Company: {comp_name} ({base_sym})\n"
             f"Audited Period: {y_start} to {y_end} ({num_years} elapsed years)\n"
@@ -6033,7 +6039,7 @@ def generate_layman_financial_summary(
             + (f" (TTM: {ttm_opm:.1f}%)\n" if ttm_opm else "\n")
             + f"Net Profit (PAT): ₹{pat_start:,.0f} Cr ({y_start}) -> ₹{pat_end:,.0f} Cr ({y_end}) ({pat_cagr:+.1f}% CAGR)"
             + (f", TTM: ₹{ttm_pat:,.0f} Cr\n" if ttm_pat else "\n")
-            + f"Latest {y_end} CFO: ₹{cfo_latest:,.0f} Cr vs PAT: ₹{pat_end:,.0f} Cr (Cash Conversion: {conv_ratio:.1f}%)\n"
+            + cfo_line
             + f"Free Cash Flow: Latest {y_end} FCF: ₹{fcf_latest:,.0f} Cr (CapEx: ~₹{capex_latest:,.0f} Cr), Cumulative {num_years}Y FCF: ₹{total_fcf:,.0f} Cr\n"
             + bs_info
         )
@@ -6045,7 +6051,10 @@ def generate_layman_financial_summary(
 
     # Deterministic fallback if LLM is offline
     growth_desc = f"Sales compounded at *{cagr:+.1f}% p.a.* while profit grew at *{pat_cagr:+.1f}% p.a.*"
-    cash_desc = f"High cash conversion (*{conv_ratio:.0f}%* of PAT converts to real bank cash)" if conv_ratio >= 80 else f"Moderate cash realization (*{conv_ratio:.0f}%* conversion)"
+    if not conv_ratio_valid:
+        cash_desc = f"Operations generated *₹{cfo_latest:,.0f} Cr* CFO despite a net loss of ₹{pat_end:,.0f} Cr" if cfo_latest > 0 else f"Both PAT (₹{pat_end:,.0f} Cr) and CFO (₹{cfo_latest:,.0f} Cr) are negative"
+    else:
+        cash_desc = f"High cash conversion (*{conv_ratio:.0f}%* of PAT converts to real bank cash)" if conv_ratio >= 80 else f"Moderate cash realization (*{conv_ratio:.0f}%* conversion)"
     fcf_desc = f"Reinvesting heavily in capacity (CapEx ~₹{capex_latest:,.0f} Cr turned latest FCF to ₹{fcf_latest:,.0f} Cr; cumulative FCF is +₹{total_fcf:,.0f} Cr)" if fcf_latest < 0 else f"Generating positive free cash flow (+₹{total_fcf:,.0f} Cr over {num_years} years)"
     bs_desc = f"virtually debt-free balance sheet (D/E {de_ratio:.2f}x)" if (de_ratio is not None and de_ratio <= 0.05) else (f"manageable leverage (D/E {de_ratio:.2f}x, ROCE {roce:.1f}%)" if (de_ratio is not None and roce is not None) else "stable capital structure")
     return (
@@ -6145,8 +6154,8 @@ def handle_stock_financials(symbol_input: str, recipient: Optional[str] = None) 
         opm_end = opm_valid[-1] if opm_valid else 0.0
         if len(opm_valid) > 1:
             opm_diff = opm_end - opm_start
-            opm_trend_desc = f"Compressed by {abs(opm_diff):.1f}%" if opm_diff < -1.5 else (
-                f"Expanded by {opm_diff:+.1f}%" if opm_diff > 1.5 else "Stable"
+            opm_trend_desc = f"Compressed by {abs(opm_diff):.1f} pp ({opm_diff*100:+.0f} bps)" if opm_diff < -1.5 else (
+                f"Expanded by {opm_diff:.1f} pp ({opm_diff*100:+.0f} bps)" if opm_diff > 1.5 else "Stable"
             )
         else:
             opm_trend_desc = "Stable"
@@ -6213,16 +6222,19 @@ def handle_stock_financials(symbol_input: str, recipient: Optional[str] = None) 
         elif borrowings_val is not None:
             de_str = f"Borrowings: ₹ {borrowings_val:,.0f} Cr"
 
-        # Interest Coverage
+        # Interest Coverage (use Operating EBIT if PBT is distorted by exceptional items)
         interest_val = pl_map.get("interest", {}).get(y_end)
         pbt_val = pl_map.get("profit before tax", {}).get(y_end)
+        depr_val = pl_map.get("depreciation", {}).get(y_end)
+        op_ebit = (op_end - depr_val) if (op_end is not None and depr_val is not None) else None
         int_cov_str = "N/A"
         int_cov = None
-        if interest_val is not None and pbt_val is not None:
-            ebit_val = pbt_val + interest_val
+        if interest_val is not None and (pbt_val is not None or op_ebit is not None):
+            ebit_pbt = (pbt_val + interest_val) if pbt_val is not None else None
+            ebit_val = op_ebit if (op_ebit is not None and op_ebit > 0 and (ebit_pbt is None or ebit_pbt <= 0)) else (ebit_pbt if ebit_pbt is not None else op_ebit)
             if interest_val <= 1:
                 int_cov_str = "🟢 *Negligible* (Near zero interest cost)"
-            else:
+            elif ebit_val is not None:
                 int_cov = ebit_val / interest_val
                 if int_cov >= 6.0:
                     int_badge = "🟢"
@@ -6233,17 +6245,32 @@ def handle_stock_financials(symbol_input: str, recipient: Optional[str] = None) 
                 else:
                     int_badge = "🔴"
                     int_desc = "High interest burden"
-                int_cov_str = f"{int_badge} *{int_cov:.1f}x* ({int_desc})"
+                int_cov_str = f"{int_badge} *{int_cov:.2f}x* ({int_desc})"
         elif interest_val is not None and interest_val <= 1:
             int_cov_str = "🟢 *Negligible* (Near zero interest cost)"
 
-        # Return on Capital Employed (ROCE)
+        # Return on Capital Employed (ROCE) — prefer Screener Ratios table, then Operating EBIT / Capital Employed
         roce_str = "N/A"
         roce = None
-        ebit_for_roce = (pbt_val + interest_val) if (pbt_val is not None and interest_val is not None) else pl_map.get("operating profit", {}).get(y_end)
-        capital_employed = (total_equity + (borrowings_val or 0)) if total_equity > 0 else 0
-        if capital_employed > 0 and ebit_for_roce is not None and ebit_for_roce > 0:
-            roce = (ebit_for_roce / capital_employed) * 100
+        try:
+            ratios_map = _map_financial_table_rows(data.get("ratios") or {})
+            roce_row = ratios_map.get("roce %") or ratios_map.get("roce") or {}
+            if roce_row:
+                roce_cand = roce_row.get(y_end)
+                if roce_cand is None:
+                    vals_r = [v for v in roce_row.values() if v is not None]
+                    roce_cand = vals_r[-1] if vals_r else None
+                if roce_cand is not None:
+                    roce = float(roce_cand)
+        except Exception:
+            pass
+        if roce is None:
+            ebit_pbt_r = (pbt_val + interest_val) if (pbt_val is not None and interest_val is not None) else None
+            ebit_for_roce = op_ebit if (op_ebit is not None and op_ebit > 0 and (ebit_pbt_r is None or ebit_pbt_r <= 0)) else (ebit_pbt_r if ebit_pbt_r is not None else op_end)
+            capital_employed = (total_equity + (borrowings_val or 0)) if total_equity > 0 else 0
+            if capital_employed > 0 and ebit_for_roce is not None:
+                roce = (ebit_for_roce / capital_employed) * 100
+        if roce is not None:
             if roce >= 20.0:
                 roce_badge = "🟢"
                 roce_desc = "High Capital Productivity"
@@ -6255,13 +6282,20 @@ def handle_stock_financials(symbol_input: str, recipient: Optional[str] = None) 
                 roce_desc = "Moderate Return on Capital"
             else:
                 roce_badge = "🔴"
-                roce_desc = "Sub-par Return on Capital"
+                roce_desc = "Low Return on Capital" if roce >= 0 else "Negative Return on Capital"
             roce_str = f"{roce_badge} *{roce:.1f}%* ({roce_desc})"
 
         # Quant Compounder Verdict (rigorous multi-condition evaluation)
         if de_ratio is not None and de_ratio > 2.0 and (int_cov is not None and int_cov < 2.0):
             v_title = "⚠️ High Debt Overhang & Solvency Risk"
             v_desc = f"Heavy balance sheet debt load (D/E: {de_ratio:.1f}x) with weak interest coverage ({int_cov:.1f}x) consuming operational cash flow."
+        elif pat_end <= 0:
+            if cfo_latest > 0:
+                v_title = "📉 Net Loss (Positive Operating Cash)"
+                v_desc = f"Reported net loss (PAT: ₹{pat_end:,.0f} Cr) due to non-cash/exceptional drag, while operations still generated ₹{cfo_latest:,.0f} Cr of positive cash flow."
+            else:
+                v_title = "🔴 Earnings & Cash Flow Deficit"
+                v_desc = f"Both net profit (₹{pat_end:,.0f} Cr) and operating cash flow (₹{cfo_latest:,.0f} Cr) are negative."
         elif (sales_start > 0 and sales_end > sales_start) and total_fcf > 0 and fcf_latest > 0 and (pat_end > pat_start) and conv_ratio >= 75:
             v_title = "💎 High-Grade Cash Compounder"
             v_desc = "Double-digit top-line growth with consistent positive free cash flow, healthy balance sheet, and expanding operational scale."
@@ -6306,7 +6340,8 @@ def handle_stock_financials(symbol_input: str, recipient: Optional[str] = None) 
             de_ratio=de_ratio,
             borrowings=borrowings_val,
             int_cov=int_cov,
-            roce=roce
+            roce=roce,
+            conv_ratio_valid=(pat_end > 0)
         )
 
         lines = [
