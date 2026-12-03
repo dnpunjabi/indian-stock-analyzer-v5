@@ -597,7 +597,7 @@ def handle_guide_menu(recipient: Optional[str] = None) -> Dict[str, Any]:
         "📖 *APEXQUANT TERMINAL CHEAT SHEET*\n"
         "Institutional Shorthand Commands & Fast-Path Syntax\n\n"
         "⚡ *TOP 15 ESSENTIAL SHORTCUTS:*\n"
-        "• `RELIANCE` or `Q BOSCH` ➔ 2-Msg Stock Dossier & Tear Sheet\n"
+        "• `RELIANCE` or `STOCK BOSCH` ➔ 2-Msg Stock Dossier & Quote\n"
         "• `COMPARE S1 VS S2` ➔ 5-Arena Duel + 3-Page Battle Card PDF\n"
         "• `SECTOR <SYM>` or `PEERS <SYM>` ➔ Sub-Industry Leader & 11-Scr Rank\n"
         "• `STAGE <SYM>` / `BREAK <SYM>` / `DIP <SYM>` ➔ Stage 1–4, Breakout & Dip\n"
@@ -655,8 +655,8 @@ def handle_guide_module(module_key: str, recipient: Optional[str] = None) -> Dic
             "• `FIN <SYM>` or `FINANCIALS <SYM>`\n"
             "  └ 5-Year Sales CAGR, OPM % expansion, Net Profit & Free Cash Flow\n"
             "  └ *Example:* `FIN BOSCH` or `FIN TCS`\n\n"
-            "• `Q <SYM>` / `VAL <SYM>` / `DCF <SYM>`\n"
-            "  └ Quick quote, Reverse-DCF Fair Value, MoS % & Implied Growth\n"
+            "• `VAL <SYM>` / `DCF <SYM>` / `EXPECTATIONS <SYM>`\n"
+            "  └ Reverse-DCF Fair Value, MoS %, P/E & Implied Growth\n"
             "  └ *Example:* `VAL BOSCH` or `DCF TCS`\n\n"
             "• `TECH <SYM>` / `TIMING <SYM>` / `RISK <SYM>`\n"
             "  └ Moving Averages, Oscillators, Up/Down Capture & Drawdown\n"
@@ -670,8 +670,8 @@ def handle_guide_module(module_key: str, recipient: Optional[str] = None) -> Dic
             "• `SECTOR <SYM>` or `PEERS <SYM>`\n"
             "  └ Sub-industry Peer Leader Rank + 11-Screener Quant Score\n"
             "  └ *Example:* `SECTOR JSWENERGY`\n\n"
-            "• `QTR <SYM>` / `RESULTS <SYM>` / `WHY <SYM>`\n"
-            "  └ Quarterly Flash Scorecard & Move Catalyst Diagnostic"
+            "• `Q <SYM>` / `QTR <SYM>` / `RESULTS <SYM>` / `WHY <SYM>`\n"
+            "  └ Quarterly Earnings Flash Scorecard & Move Catalyst Diagnostic"
         )
         buttons = [
             ("act:dossier:RELIANCE", "🏛️ Demo RELIANCE"),
@@ -7687,10 +7687,14 @@ def handle_stock_technical_timing(
         bear_cnt = 8 - bull_cnt
         spec_badge = "🟢" if bull_cnt >= 6 else ("🔴" if bear_cnt >= 6 else "⚖️")
 
+        ob_cnt = sum(1 for st in (stoch_stat, rsi_stat, cci_stat, will_stat, mfi_stat) if "overbought" in st.lower())
+        ob_note = " • ⚠️ _Extended / Overbought_" if (rsi >= 70.0 or ob_cnt >= 3) else ""
+
         lines = [
             f"⏱️ *{d_name.upper()}* (`{b_sym}`) • *TECHNICAL TIMING*",
+            f"💰 *Live CMP*: ₹ {curr_p:,.2f} ({chg_sign}{chg_pct:.2f}%)",
             "━━━━━━━━━━━━━━━━━━━━",
-            f"🎯 *Signal*: {sig_badge} *{breakout_status}*  |  *ADX (14)*: {adx:.1f} ({adx_stat})",
+            f"🎯 *Signal*: {sig_badge} *{breakout_status}*{ob_note}  |  *ADX (14)*: {adx:.1f} ({adx_stat})",
             f"• *50-Day SMA*:  ₹ {sma_50:,.1f} ({d50_str})",
             f"• *200-Day SMA*: ₹ {sma_200:,.1f} ({d200_str})\n",
             "🔄 *MOVING AVERAGE CROSSOVERS*",
@@ -7703,10 +7707,10 @@ def handle_stock_technical_timing(
             f"• RSI (14): {rsi:.1f} ({rsi_stat})  |  ROC (20): {roc_20:+.1f}% ({roc_stat})",
             f"• CCI (20): {cci_20:.1f} ({cci_stat})  |  Williams %R: {will_r:.1f} ({will_stat})",
             f"• MFI (14): {mfi:.1f} ({mfi_stat})  |  RSC vs Nifty: {rsc:+.1f}% ({rsc_stat})\n",
-            "📐 *EMA & SMA SPECTRUM*",
-            f"• Alignment: {spec_badge} *{bull_cnt} Bullish / {bear_cnt} Bearish Moving Averages*",
-            f"• Short: 5D: ₹{e5:,.0f} | 10D: ₹{e10:,.0f} | 20D: ₹{e20:,.0f} | 30D: ₹{e30:,.0f}",
-            f"• Long:  50D: ₹{e50:,.0f} | 100D: ₹{e100:,.0f} | 150D: ₹{e150:,.0f} | 200D: ₹{e200:,.0f}",
+            "📐 *EMA SPECTRUM (EXPONENTIAL MAs)*",
+            f"• Alignment: {spec_badge} *{bull_cnt} Bullish / {bear_cnt} Bearish EMAs*",
+            f"• Short EMA: 5D: ₹{e5:,.0f} | 10D: ₹{e10:,.0f} | 20D: ₹{e20:,.0f} | 30D: ₹{e30:,.0f}",
+            f"• Long EMA:  50D: ₹{e50:,.0f} | 100D: ₹{e100:,.0f} | 150D: ₹{e150:,.0f} | 200D: ₹{e200:,.0f}",
             "━━━━━━━━━━━━━━━━━━━━",
             "Tap below for ownership, financials or chart:"
         ]

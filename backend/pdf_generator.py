@@ -892,10 +892,10 @@ def generate_terminal_shortcuts_guide_pdf(output_path: str = "data/reports/ApexQ
         ("<b>&lt;SYMBOL&gt;</b> or <b>STOCK &lt;SYM&gt;</b>", "2-Message Institutional Dossier: DCF Valuation, MoS %, Piotroski, Altman Z, 50/200 SMA, Crossovers, 8 Oscillators, EMA Spectrum", "<code>RELIANCE</code> or <code>STOCK BOSCH</code>"),
         ("<b>SHP &lt;SYM&gt;</b> or <b>HOLDING</b>", "Shareholding Pattern: Promoter %, Zero-Pledge check &amp; FII vs DII quarterly institutional flow", "<code>SHP TATACHEM</code> or <code>HOLDING RELIANCE</code>"),
         ("<b>FIN &lt;SYM&gt;</b> or <b>FINANCIALS</b>", "5-Year Financial Statements: Revenue CAGR, OPM % expansion, Net Profit (PAT) &amp; Free Cash Flow", "<code>FIN BOSCH</code> or <code>FIN TCS</code>"),
-        ("<b>Q &lt;SYM&gt;</b> / <b>VAL</b> / <b>DCF</b>", "Quick quote, Reverse-DCF Fair Value, MoS % &amp; Implied Growth Expectations", "<code>VAL BOSCH</code> or <code>DCF TCS</code>"),
+        ("<b>VAL &lt;SYM&gt;</b> / <b>DCF</b> / <b>EXPECTATIONS</b>", "Reverse-DCF Fair Value, MoS %, P/E &amp; Implied Growth Expectations", "<code>VAL BOSCH</code> or <code>DCF TCS</code>"),
         ("<b>TECH &lt;SYM&gt;</b> / <b>RISK &lt;SYM&gt;</b>", "Moving Averages, Oscillators, 12M Market Capture &amp; Drawdown Profile", "<code>TECH BOSCH</code> or <code>RISK RELIANCE</code>"),
         ("<b>TS &lt;SYM&gt;</b> / <b>PDF &lt;SYM&gt;</b>", "1-Page Executive Tear Sheet PDF or 6-Page Stock Research Dossier PDF", "<code>TS JSWINFRA</code> or <code>PDF TCS</code>"),
-        ("<b>QTR &lt;SYM&gt;</b> / <b>WHY &lt;SYM&gt;</b>", "Quarterly Earnings Flash Scorecard &amp; Instant Move Catalyst Diagnostic", "<code>QTR BOSCH</code> or <code>WHY BEL</code>"),
+        ("<b>Q &lt;SYM&gt;</b> / <b>QTR</b> / <b>WHY &lt;SYM&gt;</b>", "Quarterly Earnings Flash Scorecard &amp; Instant Move Catalyst Diagnostic", "<code>Q BOSCH</code> or <code>WHY BEL</code>"),
         ("<b>COMPARE &lt;S1&gt; VS &lt;S2&gt;</b>", "Side-by-side 5-Arena Duel + 3-Page Institutional Battle Card PDF", "<code>COMPARE JSWINFRA VS ADANIPORTS</code>"),
         ("<b>SECTOR &lt;SYM&gt;</b> / <b>PEERS</b>", "Sub-industry Peer Leader Rank scored on ROCE, PAT, 11-Scr &amp; 1Y Return", "<code>SECTOR JSWENERGY</code>"),
         ("<b>STAGE</b> / <b>BREAK</b> / <b>DIP</b> / <b>PR</b>", "Stage 1–4 + 11-Scr, Breakout vs Fakeout, Pullback &amp; Post-Result (DRIFT/PEAD)", "<code>BREAK DIXON</code> or <code>PR TCS</code>")
