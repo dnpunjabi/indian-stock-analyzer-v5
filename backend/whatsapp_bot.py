@@ -2541,196 +2541,57 @@ def handle_run_scan(scan_key: str, recipient: Optional[str] = None) -> Dict[str,
     qualifying = []
 
     try:
-        with get_db() as conn:
-            cursor = conn.cursor()
-            if scan_key == "delivery_shockers":
-                cursor.execute("""
-                    SELECT d.symbol, d.delivery_percentage, d.traded_qty, d.delivery_qty, p.profile_json 
-                    FROM daily_delivery_stats d 
-                    LEFT JOIN cached_profiles p ON (d.symbol = p.symbol OR d.symbol || '.NS' = p.symbol)
-                    WHERE d.delivery_percentage >= 50.0 
-                    ORDER BY d.delivery_percentage DESC LIMIT 5
-                """)
-                for r in cursor.fetchall():
-                    sym = r["symbol"].replace(".NS", "").replace(".BO", "")
-                    p_json = r["profile_json"]
-                    curr_p = 0.0
-                    if p_json:
-                        try:
-                            p_data = json.loads(p_json)
-                            curr_p = float((p_data.get("technicals") or {}).get("current_price") or 0.0)
-                        except Exception:
-                            pass
-                    qualifying.append({
-                        "symbol": sym,
-                        "metric": f"Delivery: {r['delivery_percentage']:.1f}%",
-                        "price": curr_p,
-                        "sort": -r["delivery_percentage"]
-                    })
+        import asyncio
+        import concurrent.futures
+        from backend.main import get_technical_scans
+
+        try:
+            scan_res = asyncio.run(get_technical_scans())
+        except RuntimeError:
+            with concurrent.futures.ThreadPoolExecutor(max_workers=1) as ex:
+                scan_res = ex.submit(asyncio.run, get_technical_scans()).result(timeout=30)
+
+        raw_items = (scan_res or {}).get(scan_key) or ((scan_res or {}).get("scans") or {}).get(scan_key) or []
+        for item in raw_items:
+            sym = str(item.get("symbol") or "").replace(".NS", "").replace(".BO", "").strip()
+            if not sym:
+                continue
+            cp = float(item.get("price") or 0.0)
+            val_str = str(item.get("value") or "")
+            h52 = float(item.get("high52") or 0.0)
+            l52 = float(item.get("low52") or 0.0)
+            dh = float(item.get("dist_h") or 0.0)
+            dl = float(item.get("dist_l") or 0.0)
+
+            if scan_key == "near_high":
+                metric = f"At 52W High (Peak ₹{h52:,.1f})" if dh < 0.005 else f"Dist to 52W High: -{dh:.2f}% (Peak ₹{h52:,.1f})"
+            elif scan_key == "near_low":
+                metric = f"At 52W Low (Base ₹{l52:,.1f})" if dl < 0.005 else f"Dist to 52W Low: +{dl:.2f}% (Low ₹{l52:,.1f})"
+            elif scan_key in ("gap_up", "gap_down"):
+                metric = f"Gap: {val_str} (vs Close)"
+            elif scan_key in ("rsi_oversold", "rsi_overbought"):
+                tag = "Oversold" if scan_key == "rsi_oversold" else "Overbought"
+                metric = f"RSI-14: {val_str} ({tag})"
+            elif scan_key == "volume_shockers":
+                metric = f"Volume Surge: {val_str} 20D Avg"
+            elif scan_key == "delivery_shockers":
+                metric = f"Delivery: {val_str}"
+            elif scan_key == "golden_crossover":
+                metric = f"Golden Cross: SMA 50 ({val_str}) > 200"
+            elif scan_key in ("sma_50_pullback", "sma_100_pullback", "sma_200_pullback"):
+                lbl = scan_key.split("_")[1]
+                metric = f"SMA-{lbl} Dist: {val_str}"
+            elif scan_key in ("fib_618_support", "fib_500_support"):
+                lbl = "61.8%" if scan_key == "fib_618_support" else "50.0%"
+                metric = f"Fib {lbl} Dist: {val_str}"
             else:
-                cursor.execute("""
-                    SELECT s.symbol, s.company_name, p.profile_json 
-                    FROM screener_universe s 
-                    JOIN cached_profiles p ON s.symbol = p.symbol
-                    WHERE s.symbol NOT LIKE '%DUMMY%'
-                """)
-                rows = cursor.fetchall()
-                for r in rows:
-                    try:
-                        p = json.loads(r["profile_json"])
-                        t = p.get("technicals") or {}
-                        f = p.get("fundamentals") or {}
-                        sym = r["symbol"].replace(".NS", "").replace(".BO", "")
-                        cp = clean_float(t.get("current_price") or f.get("current_price"))
-                        if not cp:
-                            continue
+                metric = val_str
 
-                        h52 = clean_float(t.get("high_52w") or f.get("high_52week"))
-                        l52 = clean_float(t.get("low_52w") or f.get("low_52week"))
-                        op = clean_float(f.get("open") or t.get("daily_open"))
-                        pc = clean_float(f.get("previous_close") or t.get("daily_close"))
-                        rsi = clean_float(t.get("rsi"))
-                        vol = clean_float(t.get("volume_vs_avg20") or t.get("vol_ratio") or t.get("volume_ratio"))
-                        s50 = clean_float(t.get("sma_50") or f.get("sma_50"))
-                        s100 = clean_float(t.get("sma_100") or f.get("sma_100"))
-                        s200 = clean_float(t.get("sma_200") or f.get("sma_200"))
-                        fib = t.get("fib_levels") or {}
-                        f618 = clean_float(fib.get("fib_618"))
-                        f500 = clean_float(fib.get("fib_500"))
-
-                        matched = False
-                        metric = ""
-                        sort_val = 0.0
-
-                        if scan_key == "near_high" and h52 and h52 >= cp:
-                            dh = ((h52 - cp) / h52) * 100
-                            if dh <= 3.0:
-                                matched = True
-                                metric = f"At 52W High (Peak ₹{h52:,.1f})" if dh < 0.005 else f"Dist to 52W High: -{dh:.2f}% (Peak ₹{h52:,.1f})"
-                                sort_val = dh
-                        elif scan_key == "near_low" and l52 and cp >= l52:
-                            dl = ((cp - l52) / l52) * 100
-                            if dl <= 3.0:
-                                matched = True
-                                metric = f"At 52W Low (Base ₹{l52:,.1f})" if dl < 0.005 else f"Dist to 52W Low: +{dl:.2f}% (Low ₹{l52:,.1f})"
-                                sort_val = dl
-                        elif scan_key == "gap_up" and op > 0 and pc > 0:
-                            gap = ((op - pc) / pc) * 100
-                            if gap >= 1.0:
-                                matched = True
-                                metric = f"Gap Up: +{gap:.2f}% (vs Close)"
-                                sort_val = -gap
-                        elif scan_key == "gap_down" and op > 0 and pc > 0:
-                            gap = ((op - pc) / pc) * 100
-                            if gap <= -1.0:
-                                matched = True
-                                metric = f"Gap Down: {gap:.2f}% (vs Close)"
-                                sort_val = gap
-                        elif scan_key == "rsi_oversold" and rsi and rsi <= 35.0:
-                            matched = True
-                            metric = f"RSI-14: {rsi:.1f} (Deep Oversold)"
-                            sort_val = rsi
-                        elif scan_key == "rsi_overbought" and rsi and rsi >= 65.0:
-                            matched = True
-                            metric = f"RSI-14: {rsi:.1f} (Overbought)"
-                            sort_val = -rsi
-                        elif scan_key == "volume_shockers" and vol and vol >= 1.5:
-                            matched = True
-                            metric = f"Volume Surge: {vol:.2f}x 20D Avg"
-                            sort_val = -vol
-                        elif scan_key == "golden_crossover" and s50 and s200 and s50 > s200:
-                            spread = ((s50 - s200) / s200) * 100
-                            if spread <= 4.0:
-                                matched = True
-                                metric = f"Golden Cross: SMA 50 (+{spread:.1f}%) > 200"
-                                sort_val = spread
-                        elif scan_key == "sma_50_pullback" and s50:
-                            dist = ((cp - s50) / s50) * 100
-                            if abs(dist) <= 2.5:
-                                matched = True
-                                metric = f"SMA-50: ₹ {s50:,.1f} ({dist:+.2f}%)"
-                                sort_val = abs(dist)
-                        elif scan_key == "sma_100_pullback" and s100:
-                            dist = ((cp - s100) / s100) * 100
-                            if abs(dist) <= 2.5:
-                                matched = True
-                                metric = f"SMA-100: ₹ {s100:,.1f} ({dist:+.2f}%)"
-                                sort_val = abs(dist)
-                        elif scan_key == "sma_200_pullback" and s200:
-                            dist = ((cp - s200) / s200) * 100
-                            if abs(dist) <= 2.5:
-                                matched = True
-                                metric = f"SMA-200: ₹ {s200:,.1f} ({dist:+.2f}%)"
-                                sort_val = abs(dist)
-                        elif scan_key == "fib_618_support" and f618:
-                            dist = ((cp - f618) / f618) * 100
-                            if abs(dist) <= 2.5:
-                                matched = True
-                                metric = f"Fib 61.8%: ₹ {f618:,.1f} ({dist:+.2f}%)"
-                                sort_val = abs(dist)
-                        elif scan_key == "fib_500_support" and f500:
-                            dist = ((cp - f500) / f500) * 100
-                            if abs(dist) <= 2.5:
-                                matched = True
-                                metric = f"Fib 50.0%: ₹ {f500:,.1f} ({dist:+.2f}%)"
-                                sort_val = abs(dist)
-
-                        if matched:
-                            qualifying.append({
-                                "symbol": sym,
-                                "metric": metric,
-                                "price": cp,
-                                "sort": sort_val
-                            })
-                    except Exception:
-                        pass
-                qualifying.sort(key=lambda x: x["sort"])
-
-                # Refresh top candidates with live yfinance CMP (and 1Y 52W High/Low for near_high/near_low)
-                if qualifying:
-                    try:
-                        top_cands = qualifying[:10]
-                        yf_list = [f"{q['symbol']}.NS" for q in top_cands]
-                        prd = "1y" if scan_key in ("near_high", "near_low") else "5d"
-                        dl_df = yf.download(yf_list, period=prd, progress=False, threads=True)
-                        if dl_df is not None and not dl_df.empty and "Close" in dl_df:
-                            cdf = dl_df["Close"]
-                            hdf = dl_df["High"] if "High" in dl_df else cdf
-                            ldf = dl_df["Low"] if "Low" in dl_df else cdf
-                            refreshed = []
-                            for q in top_cands:
-                                tk = f"{q['symbol']}.NS"
-                                try:
-                                    cs = (cdf[tk] if isinstance(cdf, pd.DataFrame) and tk in cdf.columns else (cdf if isinstance(cdf, pd.Series) else pd.Series(dtype=float))).dropna()
-                                    if len(cs) >= 1:
-                                        live_cp = float(cs.iloc[-1])
-                                        q["price"] = live_cp
-                                        if scan_key == "near_high":
-                                            hs = (hdf[tk] if isinstance(hdf, pd.DataFrame) and tk in hdf.columns else (hdf if isinstance(hdf, pd.Series) else cs)).dropna()
-                                            live_h52 = max(float(hs.max()), live_cp) if len(hs) >= 1 else live_cp
-                                            dh = ((live_h52 - live_cp) / live_h52) * 100.0 if live_h52 > 0 else 0.0
-                                            if dh > 3.0:
-                                                continue
-                                            q["metric"] = f"At 52W High (Peak ₹{live_h52:,.1f})" if dh < 0.005 else f"Dist to 52W High: -{dh:.2f}% (Peak ₹{live_h52:,.1f})"
-                                            q["sort"] = dh
-                                        elif scan_key == "near_low":
-                                            ls = (ldf[tk] if isinstance(ldf, pd.DataFrame) and tk in ldf.columns else (ldf if isinstance(ldf, pd.Series) else cs)).dropna()
-                                            live_l52 = min(float(ls.min()), live_cp) if len(ls) >= 1 else live_cp
-                                            dl = ((live_cp - live_l52) / live_l52) * 100.0 if live_l52 > 0 else 0.0
-                                            if dl > 3.0:
-                                                continue
-                                            q["metric"] = f"At 52W Low (Base ₹{live_l52:,.1f})" if dl < 0.005 else f"Dist to 52W Low: +{dl:.2f}% (Low ₹{live_l52:,.1f})"
-                                            q["sort"] = dl
-                                    else:
-                                        continue
-                                except Exception:
-                                    continue
-                                refreshed.append(q)
-                            if refreshed:
-                                refreshed.sort(key=lambda x: x["sort"])
-                                qualifying = refreshed
-                    except Exception:
-                        pass
+            qualifying.append({
+                "symbol": sym,
+                "metric": metric,
+                "price": cp,
+            })
     except Exception as e:
         logger.error(f"Error running scan {scan_key}: {e}")
 
@@ -2751,17 +2612,19 @@ def handle_run_scan(scan_key: str, recipient: Optional[str] = None) -> Dict[str,
             recipient=recipient
         )
 
-    first_sym = qualifying[0]["symbol"]
+    total_found = len(qualifying)
+    top_items = qualifying[:15]
+    first_sym = top_items[0]["symbol"]
     lines = []
-    for idx, q in enumerate(qualifying[:4], 1):
+    for idx, q in enumerate(top_items, 1):
         p_txt = f"₹ {q['price']:,.2f} | " if q["price"] > 0 else ""
-        lines.append(f"{idx}. ⚡ *{q['symbol']}*\n   └ {p_txt}{q['metric']}")
+        lines.append(f"{idx}. ⚡ *{q['symbol']}* — {p_txt}{q['metric']}")
 
     body = (
-        f"⚡ *{title} • RESULTS*\n"
+        f"⚡ *{title} • TOP {len(top_items)} OF {total_found}*\n"
         "━━━━━━━━━━━━━━━━━━━━\n"
         f"_{desc}_\n\n"
-        + "\n\n".join(lines) + "\n"
+        + "\n".join(lines) + "\n"
         "━━━━━━━━━━━━━━━━━━━━\n"
         f"Tap `{first_sym} Chart` or explore scans:"
     )
