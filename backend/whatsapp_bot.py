@@ -10670,6 +10670,23 @@ def dispatch_incoming_whatsapp_message(text_body: str, sender: Optional[str] = N
     elif cleaned.startswith("nav:sub:screen_"):
         family = cleaned.replace("nav:sub:screen_", "")
         return handle_screeners_family(family, recipient=sender)
+    pattern_text_map = {
+        "VCP": "vcp", "MINERVINI VCP": "vcp", "VCP SCAN": "vcp", "VCP SCREENER": "vcp",
+        "POCKET PIVOT": "pocket_pivot", "POCKET PIVOTS": "pocket_pivot",
+        "CUP WITH HANDLE": "cup_with_handle", "CUP AND HANDLE": "cup_with_handle", "CUP HANDLE": "cup_with_handle",
+        "HTF": "htf", "HIGH TIGHT FLAG": "htf", "HIGH-TIGHT FLAG": "htf",
+        "FLAT BASE": "flat_base_breakout", "FLAT BASE BREAKOUT": "flat_base_breakout",
+        "3WT": "3weeks_tight", "3 WEEKS TIGHT": "3weeks_tight", "3-WEEKS TIGHT": "3weeks_tight", "3WEEKS TIGHT": "3weeks_tight",
+        "RS LINE": "rs_line_new_high", "RS NEW HIGH": "rs_line_new_high", "RS LINE NEW HIGH": "rs_line_new_high",
+        "EPISODIC PIVOT": "episodic_pivot",
+        "UNDERCUT": "undercut_and_rally", "UNDERCUT AND RALLY": "undercut_and_rally", "UNDERCUT & RALLY": "undercut_and_rally",
+        "OLIVER KELL": "oliver_kell_reversal", "WEDGE POP": "oliver_kell_reversal",
+        "MTF MATRIX": "mtf_matrix",
+        "WEINSTEIN STAGE 2": "weinstein_stage2",
+    }
+    if upper in pattern_text_map:
+        return handle_run_screener(pattern_text_map[upper], recipient=sender)
+
     elif cleaned.startswith("run:screen:"):
         screener = cleaned.replace("run:screen:", "")
         return handle_run_screener(screener, recipient=sender)
