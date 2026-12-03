@@ -8071,10 +8071,13 @@ def generate_stock_battle_card_pdf(
     story.append(Spacer(1, 5))
 
     # Bottom Execution & Allocation Takeaway Strip
-    scr_win = s1 if p_cnt1 > p_cnt2 else (s2 if p_cnt2 > p_cnt1 else lt_win)
+    scr_lbl = (
+        f"Screener Leader: <font color='#0284c7'><b>{s1 if p_cnt1 > p_cnt2 else s2}</b></font>"
+        if p_cnt1 != p_cnt2 else f"Tie ({p_cnt1}/11 each)"
+    )
     takeaway_t = Table([[Paragraph(
         f"<b>EXECUTION &amp; ALLOCATION TAKEAWAY (11-SCREENER AUDIT):</b><br/>"
-        f"• <b>Quant Screener Score:</b> <b>{s1}</b> passes <b>{p_cnt1}/11</b> active institutional triggers vs <b>{s2}</b> passing <b>{p_cnt2}/11</b> (Screener Leader: <font color='#0284c7'><b>{scr_win}</b></font>).<br/>"
+        f"• <b>Quant Screener Score:</b> <b>{s1}</b> passes <b>{p_cnt1}/11</b> active institutional triggers vs <b>{s2}</b> passing <b>{p_cnt2}/11</b> ({scr_lbl}).<br/>"
         f"• <b>Pair-Trade / Allocation Tilt:</b> Favor <font color='#15803d'><b>{lt_win}</b></font> for core 3–5Y compounding ({lt_hi:.1f} vs {lt_lo:.1f}) and <font color='#0284c7'><b>{sw_win}</b></font> for 2–8W tactical swing setups (<b>1:{max(sw1['rr_avg'], sw2['rr_avg']):.1f}</b> R:R).",
         body_st,
     )]], colWidths=[539])
@@ -8234,7 +8237,7 @@ def generate_stock_battle_card_pdf(
     qual_rows = [
         [Paragraph("SHAREHOLDING &amp; CAPITAL QUALITY SCORECARD", th_st), Paragraph(s1, th_st), Paragraph(s2, th_st), Paragraph("EDGE", th_st)],
         [Paragraph("Ownership (Prom | FII | DII | Public)", td_lbl), Paragraph(f"{c1['prom']:.1f}% | {c1['fii']:.1f}% | {c1['dii']:.1f}% | {pub1:.1f}%", td_num), Paragraph(f"{c2['prom']:.1f}% | {c2['fii']:.1f}% | {c2['dii']:.1f}% | {pub2:.1f}%", td_num), _w_txt(c1["fii"] + c1["dii"], c2["fii"] + c2["dii"], True)],
-        [Paragraph("4Q Institutional Shift (FII+DII Delta) | Pledge", td_lbl), Paragraph(f"{d_inst1:+.1f} pp | {c1['pledge']:.1f}%", td_num), Paragraph(f"{d_inst2:+.1f} pp | {c2['pledge']:.1f}%", td_num), _w_txt(d_inst1, d_inst2, True)],
+        [Paragraph("4Q Institutional Shift (FII+DII Delta) | Pledge", td_lbl), Paragraph(f"{d_inst1:+.1f} pp | {c1['pledge']:.1f}%", td_num), Paragraph(f"{d_inst2:+.1f} pp | {c2['pledge']:.1f}%", td_num), _w_txt(round(d_inst1, 1), round(d_inst2, 1), True)],
         [Paragraph("Capital Return (ROCE | ROE | CFO/PAT)", td_lbl), Paragraph(f"{c1['roce']:.1f}% | {c1['roe']:.1f}% | {c1['cfo_pat']:.2f}x", td_num), Paragraph(f"{c2['roce']:.1f}% | {c2['roe']:.1f}% | {c2['cfo_pat']:.2f}x", td_num), _w_txt(c1["roce"], c2["roce"], True)],
         [Paragraph("Balance Sheet (Altman Z | Piotroski F | D/E)", td_lbl), Paragraph(f"Z: {c1['altman_z']:.1f} | F: {c1['piotroski']}/9 | {c1['de']:.2f}x", td_num), Paragraph(f"Z: {c2['altman_z']:.1f} | F: {c2['piotroski']}/9 | {c2['de']:.2f}x", td_num), _w_txt(c1["piotroski"], c2["piotroski"], True)],
         [Paragraph("Working Capital CCC | Net Debt / Cash", td_lbl), Paragraph(f"{c1['ccc_now']:.0f}d | {_fmt_net_cash(c1['net_cash'])}", td_num), Paragraph(f"{c2['ccc_now']:.0f}d | {_fmt_net_cash(c2['net_cash'])}", td_num), _w_txt(c1["ccc_now"], c2["ccc_now"], False)],
@@ -8266,16 +8269,25 @@ def generate_stock_battle_card_pdf(
             rets = close_df_1y[[t1_c, t2_c]].pct_change().dropna()
             if len(rets) >= 20:
                 rho = float(rets[t1_c].corr(rets[t2_c]))
-                div_note = "High co-movement (concentrate in leader)" if rho >= 0.65 else ("Moderate co-movement" if rho >= 0.45 else "Low correlation (strong diversification)")
+                div_note = "High co-movement — concentrate in leader" if rho >= 0.65 else ("Moderate co-movement" if rho >= 0.40 else "Low correlation — strong diversification")
                 corr_txt = f"<b>{rho:+.2f}</b> ({div_note})"
     except Exception:
         pass
+    flip_conds = []
+    if lt_lose_c["rsi"] < 55.0:
+        flip_conds.append(f"RSI &gt; 55 (now {lt_lose_c['rsi']:.1f})")
+    elif lt_lose_c["rsi"] < max(c1["rsi"], c2["rsi"]) <= 75.0:
+        flip_conds.append(f"RS/momentum breakout (RSI {lt_lose_c['rsi']:.1f} &rarr; {max(c1['rsi'], c2['rsi']):.0f}+)")
+    if lt_lose_c["roce"] < max(c1["roce"], c2["roce"]):
+        flip_conds.append(f"ROCE &gt; {max(c1['roce'], c2['roce']):.1f}% (now {lt_lose_c['roce']:.1f}%)")
+    flip_conds.append(flip_dcf)
+    flip_txt = f"Close {score_gap:.1f}-pt score gap via " + ", or ".join(flip_conds)
     alloc_rows = [
         [Paragraph("PAIR-TRADE ALLOCATION &amp; FLIP TRIGGERS", th_st), Paragraph("RECOMMENDATION / THRESHOLD", th_st)],
         [Paragraph("Suggested Core Capital Split", td_lbl), Paragraph(f"<b>{w_hi}% {lt_win}</b> / <b>{w_lo}% {lt_lose}</b> (Composite gap: {score_gap:.1f} pts; Val edge: {val_win})", td_num)],
         [Paragraph("1Y Daily Return Correlation (&rho;)", td_lbl), Paragraph(corr_txt, td_num)],
         [Paragraph("Volatility / Drawdown Sizing", td_lbl), Paragraph(f"<b>{vol_win}</b> tolerates larger core tranche (Beta {c1['beta']:.2f}x vs {c2['beta']:.2f}x | MaxDD {c1['max_dd']:.1f}% vs {c2['max_dd']:.1f}%)", td_num)],
-        [Paragraph(f"What Flips Verdict to {lt_lose}", td_lbl), Paragraph(f"Close {score_gap:.1f}-pt score gap via RSI &gt; 55 (now {lt_lose_c['rsi']:.1f}), ROCE &gt; {max(c1['roce'], c2['roce']):.1f}%, or {flip_dcf}", td_num)],
+        [Paragraph(f"What Flips Verdict to {lt_lose}", td_lbl), Paragraph(flip_txt, td_num)],
     ]
     t_alloc = Table(alloc_rows, colWidths=[165, 374])
     t_alloc.setStyle(TableStyle([

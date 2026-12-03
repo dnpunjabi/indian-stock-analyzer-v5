@@ -9010,7 +9010,7 @@ def handle_battle_card_pdf(sym1: str, sym2: str, recipient: Optional[str] = None
     s1 = sym1.strip().upper().replace(".NS", "").replace(".BO", "")
     s2 = sym2.strip().upper().replace(".NS", "").replace(".BO", "")
     try:
-        send_whatsapp_text(f"⏳ Compiling 2-Page Institutional Battle Dossier for *{s1} vs {s2}*...", recipient=recipient)
+        send_whatsapp_text(f"⏳ Compiling 3-Page Institutional Battle Dossier for *{s1} vs {s2}*...", recipient=recipient)
         from backend.pdf_generator import generate_stock_battle_card_pdf, cleanup_stale_reports, _is_nse_market_hours
         reports_dir = os.path.join("data", "reports", "stocks")
         os.makedirs(reports_dir, exist_ok=True)
@@ -9022,15 +9022,15 @@ def handle_battle_card_pdf(sym1: str, sym2: str, recipient: Optional[str] = None
 
         send_whatsapp_document(
             file_path=pdf_path,
-            caption=f"⚔️ *APEXQUANT • {s1} vs {s2} 2-PAGE BATTLE DOSSIER*\nSide-by-Side Quant Radar, 1Y Relative Chart, 11-Screener Matrix, DCF Upside & Swing R:R.",
+            caption=f"⚔️ *APEXQUANT • {s1} vs {s2} 3-PAGE BATTLE DOSSIER*\nSide-by-Side Quant Radar, 1Y Relative Chart, 11-Screener Matrix, DCF Upside & Swing R:R.",
             filename=f"{s1}_vs_{s2}_Battle_Card.pdf",
             recipient=recipient,
         )
         return send_whatsapp_interactive_buttons(
             f"⚡ *Pull 1-Page Tear Sheet for the Winner:*",
             buttons=[
-                (f"act:stock:ts:{s1[:12]}", f"⚡ {s1[:10]} Tear Sheet"),
-                (f"act:stock:ts:{s2[:12]}", f"⚡ {s2[:10]} Tear Sheet"),
+                (f"act:stock:ts:{s1[:12]}", f"⚡ {s1[:7]} Tear Sheet"),
+                (f"act:stock:ts:{s2[:12]}", f"⚡ {s2[:7]} Tear Sheet"),
                 ("nav:menu:main", "🏠 Main Menu"),
             ],
             recipient=recipient,
