@@ -2597,13 +2597,13 @@ def handle_run_scan(scan_key: str, recipient: Optional[str] = None) -> Dict[str,
                             dh = ((h52 - cp) / h52) * 100
                             if dh <= 3.0:
                                 matched = True
-                                metric = f"Dist to 52W High: -{dh:.2f}%"
+                                metric = f"At 52W High (Peak ₹{h52:,.1f})" if dh < 0.005 else f"Dist to 52W High: -{dh:.2f}% (Peak ₹{h52:,.1f})"
                                 sort_val = dh
                         elif scan_key == "near_low" and l52 and cp >= l52:
                             dl = ((cp - l52) / l52) * 100
                             if dl <= 3.0:
                                 matched = True
-                                metric = f"Dist to 52W Low: +{dl:.2f}%"
+                                metric = f"At 52W Low (Base ₹{l52:,.1f})" if dl < 0.005 else f"Dist to 52W Low: +{dl:.2f}% (Low ₹{l52:,.1f})"
                                 sort_val = dl
                         elif scan_key == "gap_up" and op > 0 and pc > 0:
                             gap = ((op - pc) / pc) * 100
