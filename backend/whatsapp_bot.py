@@ -2551,7 +2551,7 @@ def handle_run_scan(scan_key: str, recipient: Optional[str] = None) -> Dict[str,
             scan_res = asyncio.run(get_technical_scans())
         except RuntimeError:
             with concurrent.futures.ThreadPoolExecutor(max_workers=1) as ex:
-                scan_res = ex.submit(asyncio.run, get_technical_scans()).result(timeout=30)
+                scan_res = ex.submit(asyncio.run, get_technical_scans()).result(timeout=60)
 
         raw_items = (scan_res or {}).get(scan_key) or ((scan_res or {}).get("scans") or {}).get(scan_key) or []
         for item in raw_items:
