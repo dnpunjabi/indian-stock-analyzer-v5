@@ -8827,25 +8827,9 @@ def handle_stock_comparison(query_text: str, recipient: Optional[str] = None) ->
         w_t
     ]))
 
-    # ── Arena 5: Valuation & Margin of Safety ──────────────────────
-    pe1, pe2 = p1.get("pe") or 0.0, p2.get("pe") or 0.0
-    disc1, disc2 = p1.get("pe_discount_pct") or 0.0, p2.get("pe_discount_pct") or 0.0
-
-    score_v1 = (1 if (pe1 > 0 and (pe1 < pe2 or pe2 <= 0)) else 0) + (1 if disc1 < disc2 else 0)
-    score_v2 = (1 if (pe2 > 0 and (pe2 < pe1 or pe1 <= 0)) else 0) + (1 if disc2 < disc1 else 0)
-    pe1_str = f"{pe1:.1f}x" if pe1 > 0 else "N/A"
-    pe2_str = f"{pe2:.1f}x" if pe2 > 0 else "N/A"
-
-    if score_v1 > score_v2:
-        pts1 += 1
-        w_v = f"👉 *Winner: {b1}* (Cheaper P/E: *{pe1_str}* vs {pe2_str})"
-    elif score_v2 > score_v1:
-        pts2 += 1
-        w_v = f"👉 *Winner: {b2}* (Cheaper P/E: *{pe2_str}* vs {pe1_str})"
-    else:
-        w_v = "👉 *Tie / Comparable Valuation*"
     # DCF Fair Value, Returns/Alpha/Capture & Swing Mode / R:R enrichment for Head-to-Head Battle
     dcf_line_1 = dcf_line_2 = swing_line_1 = swing_line_2 = ret_line_1 = ret_line_2 = cap_line_1 = cap_line_2 = ""
+    up_d1 = up_d2 = None
     try:
         from backend.pdf_generator import _extract_dossier_intelligence, _compute_swing_setup
         di1 = _extract_dossier_intelligence(b1)
@@ -8863,11 +8847,31 @@ def handle_stock_comparison(query_text: str, recipient: Optional[str] = None) ->
             r_str = f"1M {float(di.get('chg_1m') or 0):+.1f}% | 3M {float(di.get('chg_3m') or 0):+.1f}% | 1Y {float(di.get('chg_1y') or 0):+.1f}% | 3Y {float(di.get('chg_3y') or 0):+.1f}% | Alpha {float(di.get('alpha_1y') or 0):+.1f}%"
             c_str = f"Up {float(di.get('capture_up') or 0):.0f}% / Dn {float(di.get('capture_dn') or 0):.0f}% | MaxDD {float(di.get('max_dd') or 0):.1f}%"
             if idx_d == 0:
-                dcf_line_1, swing_line_1, ret_line_1, cap_line_1 = d_str, s_str, r_str, c_str
+                dcf_line_1, swing_line_1, ret_line_1, cap_line_1, up_d1 = d_str, s_str, r_str, c_str, up_d
             else:
-                dcf_line_2, swing_line_2, ret_line_2, cap_line_2 = d_str, s_str, r_str, c_str
+                dcf_line_2, swing_line_2, ret_line_2, cap_line_2, up_d2 = d_str, s_str, r_str, c_str, up_d
     except Exception:
         pass
+
+    # ── Arena 5: Valuation & Margin of Safety (P/E + DCF Upside + 3Y Med Discount) ─
+    pe1, pe2 = p1.get("pe") or 0.0, p2.get("pe") or 0.0
+    disc1, disc2 = p1.get("pe_discount_pct") or 0.0, p2.get("pe_discount_pct") or 0.0
+
+    score_v1 = (1 if (pe1 > 0 and (pe1 < pe2 or pe2 <= 0)) else 0) + (1 if disc1 < disc2 else 0) + (1 if (up_d1 is not None and up_d2 is not None and up_d1 > up_d2) else 0)
+    score_v2 = (1 if (pe2 > 0 and (pe2 < pe1 or pe1 <= 0)) else 0) + (1 if disc2 < disc1 else 0) + (1 if (up_d1 is not None and up_d2 is not None and up_d2 > up_d1) else 0)
+    pe1_str = f"{pe1:.1f}x" if pe1 > 0 else "N/A"
+    pe2_str = f"{pe2:.1f}x" if pe2 > 0 else "N/A"
+
+    if score_v1 > score_v2:
+        pts1 += 1
+        dcf_note = f", DCF {up_d1:+.1f}% vs {up_d2:+.1f}%" if (up_d1 is not None and up_d2 is not None) else ""
+        w_v = f"👉 *Winner: {b1}* (P/E: *{pe1_str}* vs {pe2_str}{dcf_note})"
+    elif score_v2 > score_v1:
+        pts2 += 1
+        dcf_note = f", DCF {up_d2:+.1f}% vs {up_d1:+.1f}%" if (up_d1 is not None and up_d2 is not None) else ""
+        w_v = f"👉 *Winner: {b2}* (P/E: *{pe2_str}* vs {pe1_str}{dcf_note})"
+    else:
+        w_v = "👉 *Tie / Comparable Valuation*"
 
     val_rows = [
         f"• Current P/E: {b1} *{pe1_str}*  vs  {b2} *{pe2_str}*",
@@ -8921,14 +8925,14 @@ def handle_stock_comparison(query_text: str, recipient: Optional[str] = None) ->
         u_p = (
             f"Duel: {n1} ({b1}) vs {n2} ({b2})\n"
             f"Scores: {b1}={p1['worthiness_score']}% ({p1['grade']}), {b2}={p2['worthiness_score']}% ({p2['grade']})\n"
-            f"Growth: {b1} 5Y CAGR {cagr1:.1f}%, Q YoY {q_s1:+.1f}% | {b2} 5Y CAGR {cagr2:.1f}%, Q YoY {q_s2:+.1f}%\n"
+            f"Growth: {b1} 5Y Sales CAGR {cagr1:.1f}%, Qtr Sales YoY {q_s1:+.1f}% | {b2} 5Y Sales CAGR {cagr2:.1f}%, Qtr Sales YoY {q_s2:+.1f}%\n"
             f"Moat: {b1} ROCE {roce1:.1f}%, OPM {opm1:.1f}% | {b2} ROCE {roce2:.1f}%, OPM {opm2:.1f}%\n"
             f"Balance Sheet: {b1} D/E {de1:.2f}x, 5Y FCF ₹{fcf1:,.0f} Cr | {b2} D/E {de2:.2f}x, 5Y FCF ₹{fcf2:,.0f} Cr\n"
             f"Technicals: {b1} {p1['st_name']} ({d52_1:+.1f}% to 52W) | {b2} {p2['st_name']} ({d52_2:+.1f}% to 52W)\n"
             f"Valuation: {b1} PE {pe1_str} | {b2} PE {pe2_str}\n"
             f"Points: {b1} {pts1} - {pts2} {b2}\n"
         )
-        resp = call_llm(TASK_FAST, system_prompt=sys_p, user_prompt=u_p, max_tokens=250, enable_web_search=False)
+        resp = call_llm(TASK_FAST, system_prompt=sys_p, user_prompt=u_p, max_tokens=450, enable_web_search=False)
         if resp and len(resp.strip()) > 40:
             ai_verdict = html.unescape(resp.strip())
     except Exception as e:
