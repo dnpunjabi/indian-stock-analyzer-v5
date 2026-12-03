@@ -2676,6 +2676,52 @@ def handle_run_scan(scan_key: str, recipient: Optional[str] = None) -> Dict[str,
                     except Exception:
                         pass
                 qualifying.sort(key=lambda x: x["sort"])
+
+                # Refresh top candidates with live yfinance CMP (and 1Y 52W High/Low for near_high/near_low)
+                if qualifying:
+                    try:
+                        top_cands = qualifying[:10]
+                        yf_list = [f"{q['symbol']}.NS" for q in top_cands]
+                        prd = "1y" if scan_key in ("near_high", "near_low") else "5d"
+                        dl_df = yf.download(yf_list, period=prd, progress=False, threads=True)
+                        if dl_df is not None and not dl_df.empty and "Close" in dl_df:
+                            cdf = dl_df["Close"]
+                            hdf = dl_df["High"] if "High" in dl_df else cdf
+                            ldf = dl_df["Low"] if "Low" in dl_df else cdf
+                            refreshed = []
+                            for q in top_cands:
+                                tk = f"{q['symbol']}.NS"
+                                try:
+                                    cs = (cdf[tk] if isinstance(cdf, pd.DataFrame) and tk in cdf.columns else (cdf if isinstance(cdf, pd.Series) else pd.Series(dtype=float))).dropna()
+                                    if len(cs) >= 1:
+                                        live_cp = float(cs.iloc[-1])
+                                        q["price"] = live_cp
+                                        if scan_key == "near_high":
+                                            hs = (hdf[tk] if isinstance(hdf, pd.DataFrame) and tk in hdf.columns else (hdf if isinstance(hdf, pd.Series) else cs)).dropna()
+                                            live_h52 = max(float(hs.max()), live_cp) if len(hs) >= 1 else live_cp
+                                            dh = ((live_h52 - live_cp) / live_h52) * 100.0 if live_h52 > 0 else 0.0
+                                            if dh > 3.0:
+                                                continue
+                                            q["metric"] = f"At 52W High (Peak ₹{live_h52:,.1f})" if dh < 0.005 else f"Dist to 52W High: -{dh:.2f}% (Peak ₹{live_h52:,.1f})"
+                                            q["sort"] = dh
+                                        elif scan_key == "near_low":
+                                            ls = (ldf[tk] if isinstance(ldf, pd.DataFrame) and tk in ldf.columns else (ldf if isinstance(ldf, pd.Series) else cs)).dropna()
+                                            live_l52 = min(float(ls.min()), live_cp) if len(ls) >= 1 else live_cp
+                                            dl = ((live_cp - live_l52) / live_l52) * 100.0 if live_l52 > 0 else 0.0
+                                            if dl > 3.0:
+                                                continue
+                                            q["metric"] = f"At 52W Low (Base ₹{live_l52:,.1f})" if dl < 0.005 else f"Dist to 52W Low: +{dl:.2f}% (Low ₹{live_l52:,.1f})"
+                                            q["sort"] = dl
+                                    else:
+                                        continue
+                                except Exception:
+                                    continue
+                                refreshed.append(q)
+                            if refreshed:
+                                refreshed.sort(key=lambda x: x["sort"])
+                                qualifying = refreshed
+                    except Exception:
+                        pass
     except Exception as e:
         logger.error(f"Error running scan {scan_key}: {e}")
 
@@ -2699,7 +2745,7 @@ def handle_run_scan(scan_key: str, recipient: Optional[str] = None) -> Dict[str,
     first_sym = qualifying[0]["symbol"]
     lines = []
     for idx, q in enumerate(qualifying[:4], 1):
-        p_txt = f"₹ {q['price']:,.1f} | " if q["price"] > 0 else ""
+        p_txt = f"₹ {q['price']:,.2f} | " if q["price"] > 0 else ""
         lines.append(f"{idx}. ⚡ *{q['symbol']}*\n   └ {p_txt}{q['metric']}")
 
     body = (
