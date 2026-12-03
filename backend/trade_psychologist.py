@@ -574,10 +574,10 @@ def generate_devils_advocate_thesis(
             if pnl_pct >= 0:
                 add_q = max(1.0, round(held_qty * 0.5))
                 new_blended = round(((held_qty * avg_buy_price) + (add_q * eval_price)) / (held_qty + add_q), 2)
-                pnl_erosion = round((eval_price - new_blended) * (held_qty + add_q), 2)
+                pullback_5pct = round(0.05 * eval_price * (held_qty + add_q), 2)
                 da_points.append({
                     "title": "Cost-Basis Dilution & Profit Erosion Risk",
-                    "detail": f"You currently hold {held_qty:g} shares at an average of ₹{avg_buy_price:,.2f} (+{pnl_pct:.1f}% profit). Adding {add_q:g} shares at CMP ₹{eval_price:,.2f} pulls your safe baseline cost up to ₹{new_blended:,.2f}. A routine 5% market pullback that previously left you safely in the green will now wipe out ₹{abs(pnl_erosion):,.0f} of your hard-earned unrealized gain."
+                    "detail": f"You currently hold {held_qty:g} shares at an average of ₹{avg_buy_price:,.2f} (+{pnl_pct:.1f}% profit). Adding {add_q:g} shares at CMP ₹{eval_price:,.2f} pulls your safe baseline cost up to ₹{new_blended:,.2f}. A routine 5% market pullback from ₹{eval_price:,.2f} would wipe out ₹{pullback_5pct:,.0f} of your unrealized gain."
                 })
             else:
                 da_points.append({
@@ -637,7 +637,7 @@ def generate_devils_advocate_thesis(
             elif is_held and pnl_pct >= 0:
                 add_q = max(1.0, round(held_qty * 0.5))
                 new_blended = round(((held_qty * avg_buy_price) + (add_q * eval_price)) / (held_qty + add_q), 2)
-                invalidation = f"Protective stop for the ENTIRE {held_qty + add_q:g} position MUST be raised to at least ₹{new_blended:,.2f} (or 20-EMA ₹{ema_20:,.2f}) immediately to guarantee this trade cannot become a net loss."
+                invalidation = f"Protective stop for the ENTIRE {held_qty + add_q:g}-share position MUST be raised to at least ₹{new_blended:,.2f} (or 20-EMA ₹{ema_20:,.2f}) immediately to guarantee this trade cannot become a net loss."
             else:
                 invalidation = f"{comp_name} decisively clears and sustains above ₹{pivot_price:,.2f} on volume > 1.3x 20-day average, or executes a clean low-volume retest of 20-day EMA (₹{ema_20:,.2f}) printing an immediate bullish reversal candle."
 
@@ -1105,7 +1105,7 @@ def evaluate_trade_intent(
                     )
                     recommendation = (
                         f"Limit your new tranche to at most {add_q:g} shares (50% of existing holding) to prevent building an inverted top-heavy pyramid. "
-                        f"Mandatory Risk Rule: Immediately raise your protective stop-loss for the ENTIRE {held_qty + add_q:g} position to ₹{stop_loss:,.2f} "
+                        f"Mandatory Risk Rule: Immediately raise your protective stop-loss for the ENTIRE {held_qty + add_q:g}-share position to ₹{stop_loss:,.2f} "
                         f"(or 20-EMA ₹{ema_20:,.2f}) to guarantee this winning trade never turns negative."
                     )
             else:
@@ -1436,9 +1436,13 @@ def evaluate_trade_intent(
 
     # 7c. Append Staged Tranche Blueprint to Recommendation
     if norm_action == "BUY" and status not in ["STAGE4_VETO", "EARNINGS_BLACKOUT_VETO", "STAGE4_FALLING_KNIFE", "LOSER_AVERAGING_ALERT", "STAGE4_VALUE_TRAP"]:
+        if pivot_price > 0 and abs(cmp_val - pivot_price) / pivot_price > 0.03:
+            t1_entry = f"Enter on pullback near Pivot ₹{pivot_price:,.2f} (or 20-EMA ₹{ema_20:,.2f}) with strict ATR stop ₹{stop_loss:,.2f} (-{downside_risk_pct}% from CMP)."
+        else:
+            t1_entry = f"Enter near CMP ₹{cmp_val:,.2f} (Pivot ₹{pivot_price:,.2f}) with strict ATR stop ₹{stop_loss:,.2f} (-{downside_risk_pct}%)."
         recommendation += (
             f"\n\n📐 *STAGED TRANCHE BLUEPRINT*:\n"
-            f"• Tranche 1 (Starter - 30%): Enter near CMP/Pivot ₹{pivot_price:,.2f} with strict ATR stop ₹{stop_loss:,.2f} (-{downside_risk_pct}%).\n"
+            f"• Tranche 1 (Starter - 30%): {t1_entry}\n"
             f"• Tranche 2 (Confirmation - 70%): Add remaining allocation ONLY after price clears Day 1 high with >35% delivery volume.\n"
             f"• Profit Blueprint: Bank 50% at Target 1 ₹{target_1:,.2f} (2R), let remaining 50% ride trailing the 20-EMA (₹{ema_20:,.2f})."
         )
