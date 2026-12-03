@@ -738,40 +738,77 @@ def evaluate_earnings_watch(symbol_in: Optional[str] = None, horizon: str = "swi
     from backend.whatsapp_bot import get_db, resolve_company_ticker
     h_mode = "invest" if str(horizon or "").lower().strip() in ("invest", "investor", "lt", "long", "1-3y") else "swing"
 
-    def _get_4q_traj(b_sym: str) -> Dict[str, Any]:
+    def _parse_4q_fs(fs: dict) -> Dict[str, Any]:
         out = {"sales_yoy": 0.0, "pat_yoy": 0.0, "opm_now": 0.0, "opm_bps": 0.0, "latest_q": "N/A"}
+        if not isinstance(fs, dict):
+            return out
+        q = fs.get("quarters") or {}
+        hdrs = q.get("headers") or []
+        if hdrs:
+            out["latest_q"] = str(hdrs[-1])
+        for row in (q.get("rows") or []):
+            lbl = str(row.get("label") or "").lower()
+            vals = row.get("values") or []
+            nums = []
+            for v in vals:
+                try:
+                    nums.append(float(str(v).replace(",", "").replace("%", "").strip()))
+                except Exception:
+                    nums.append(0.0)
+            if len(nums) >= 5:
+                if (lbl.startswith("sales") or lbl.startswith("revenue")) and out["sales_yoy"] == 0.0 and nums[-5] > 0:
+                    out["sales_yoy"] = (nums[-1] / nums[-5] - 1.0) * 100.0
+                elif lbl.startswith("net profit") and out["pat_yoy"] == 0.0 and nums[-5] != 0:
+                    out["pat_yoy"] = ((nums[-1] - nums[-5]) / abs(nums[-5])) * 100.0
+                elif lbl.startswith("opm") and out["opm_now"] == 0.0:
+                    out["opm_now"] = nums[-1]
+                    out["opm_bps"] = (nums[-1] - nums[-5]) * 100.0
+        return out
+
+    def _get_4q_traj(b_sym: str, allow_live_fetch: bool = False) -> Dict[str, Any]:
+        cached_fs = None
+        is_fresh = False
         try:
             with get_db() as conn:
                 r = conn.cursor().execute(
-                    "SELECT data_json FROM cached_financial_statements WHERE symbol = ? ORDER BY last_updated DESC LIMIT 1",
-                    (b_sym,),
+                    "SELECT data_json, (julianday('now') - julianday(last_updated)) AS age_days "
+                    "FROM cached_financial_statements WHERE symbol IN (?, ?) "
+                    "ORDER BY CASE WHEN view = 'consolidated' THEN 1 ELSE 2 END, last_updated DESC LIMIT 1",
+                    (b_sym, f"{b_sym}.NS"),
                 ).fetchone()
                 if r and r[0]:
-                    fs = json.loads(r[0])
-                    q = fs.get("quarters") or {}
-                    hdrs = q.get("headers") or []
-                    if hdrs:
-                        out["latest_q"] = str(hdrs[-1])
-                    for row in (q.get("rows") or []):
-                        lbl = str(row.get("label") or "").lower()
-                        vals = row.get("values") or []
-                        nums = []
-                        for v in vals:
-                            try:
-                                nums.append(float(str(v).replace(",", "").replace("%", "").strip()))
-                            except Exception:
-                                nums.append(0.0)
-                        if len(nums) >= 5:
-                            if (lbl.startswith("sales") or lbl.startswith("revenue")) and out["sales_yoy"] == 0.0 and nums[-5] > 0:
-                                out["sales_yoy"] = (nums[-1] / nums[-5] - 1.0) * 100.0
-                            elif lbl.startswith("net profit") and out["pat_yoy"] == 0.0 and nums[-5] != 0:
-                                out["pat_yoy"] = ((nums[-1] - nums[-5]) / abs(nums[-5])) * 100.0
-                            elif lbl.startswith("opm") and out["opm_now"] == 0.0:
-                                out["opm_now"] = nums[-1]
-                                out["opm_bps"] = (nums[-1] - nums[-5]) * 100.0
+                    cached_fs = json.loads(r[0])
+                    age_days = float(r[1]) if r[1] is not None else 999.0
+                    has_rows = bool((cached_fs.get("quarters") or {}).get("rows"))
+                    is_fresh = has_rows and age_days <= 30.0
         except Exception:
             pass
-        return out
+
+        if is_fresh and cached_fs:
+            return _parse_4q_fs(cached_fs)
+
+        if allow_live_fetch:
+            try:
+                from backend.financial_statements_scraper import scrape_financial_statements
+                live_fs = scrape_financial_statements(b_sym, view="consolidated")
+                if live_fs and not live_fs.get("error") and (live_fs.get("quarters") or {}).get("rows"):
+                    actual_view = "consolidated" if live_fs.get("is_consolidated") else "standalone"
+                    try:
+                        with get_db() as conn:
+                            conn.cursor().execute(
+                                "INSERT OR REPLACE INTO cached_financial_statements (symbol, view, data_json, last_updated) VALUES (?, ?, ?, datetime('now'))",
+                                (b_sym, actual_view, json.dumps(live_fs)),
+                            )
+                            conn.commit()
+                    except Exception:
+                        pass
+                    return _parse_4q_fs(live_fs)
+            except Exception as e:
+                logger.debug(f"Live Screener 4Q fetch skipped for {b_sym}: {e}")
+
+        if cached_fs and (cached_fs.get("quarters") or {}).get("rows"):
+            return _parse_4q_fs(cached_fs)
+        return {"sales_yoy": 0.0, "pat_yoy": 0.0, "opm_now": 0.0, "opm_bps": 0.0, "latest_q": "N/A"}
 
     # Single-stock deep pre-earnings audit
     if symbol_in and symbol_in.strip():
@@ -784,7 +821,7 @@ def evaluate_earnings_watch(symbol_in: Optional[str] = None, horizon: str = "swi
         if not t:
             return {"status": "error", "message": f"Unable to fetch live data for `{b_sym}`."}
         meta = _fetch_profile_meta(b_sym, yf_sym)
-        q4 = _get_4q_traj(b_sym)
+        q4 = _get_4q_traj(b_sym, allow_live_fetch=True)
         st_num = int(sd.get("stage_number") or 2)
         st_name = str(sd.get("stage_name") or f"Stage {st_num}")
         scr_cnt = sum(1 for v in (sd.get("screener_status") or {}).values() if isinstance(v, dict) and v.get("qualified"))
@@ -817,6 +854,11 @@ def evaluate_earnings_watch(symbol_in: Optional[str] = None, horizon: str = "swi
         dcf_v = float(meta.get("dcf") or 0.0)
         dcf_mos = ((dcf_v - t["cmp"]) / dcf_v * 100.0) if dcf_v > 0 else 0.0
         dcf_line = f" | DCF ₹{dcf_v:,.0f} ({dcf_mos:+.1f}% MoS)" if dcf_v > 0 else ""
+        pe_val = float(meta.get("pe") or 0.0)
+        roce_val = float(meta.get("roce") or 0.0)
+        pe_lbl = f"*{pe_val:.1f}x*" if pe_val > 0 else "*N/A*"
+        roce_lbl = f"*{roce_val:.1f}%*" if roce_val > 0 else "*N/A*"
+        pe_trap_lbl = f"At *{pe_val:.1f}x* P/E" if pe_val > 0 else "Around results"
 
         if h_mode == "invest":
             if st_num == 4 or (q4["pat_yoy"] < -15.0 and q4["opm_bps"] < -150):
@@ -825,11 +867,11 @@ def evaluate_earnings_watch(symbol_in: Optional[str] = None, horizon: str = "swi
                 inv_rec = f"HOLD off on fresh lumpsum adds; demand 1–2 quarters of OPM stabilization (> {q4['opm_now']:.1f}%) before averaging."
             elif st_num == 2 and q4["pat_yoy"] >= 0 and q4["opm_bps"] >= -100:
                 inv_stance = "🟢 CORE COMPOUNDER HOLD (IGNORE SHORT-TERM GAP NOISE)"
-                inv_cro = f"`{b_sym}` sustains *{st_name}* with *{q4['sales_yoy']:+.1f}%* Sales YoY, *{q4['pat_yoy']:+.1f}%* PAT YoY, ROCE *{meta['roce']:.1f}%*, and OPM *{q4['opm_now']:.1f}%* ({q4['opm_bps']:+.0f} bps). Short-term post-result swings do not alter the 1–3Y compounding thesis."
+                inv_cro = f"`{b_sym}` sustains *{st_name}* with *{q4['sales_yoy']:+.1f}%* Sales YoY, *{q4['pat_yoy']:+.1f}%* PAT YoY, ROCE {roce_lbl}, and OPM *{q4['opm_now']:.1f}%* ({q4['opm_bps']:+.0f} bps). Short-term post-result swings do not alter the 1–3Y compounding thesis."
                 inv_rec = f"HOLD core through results; use any post-result dip near 50 EMA (₹{t['ema50']:,.0f}) as a staggered accumulation zone if OPM stays intact."
             else:
                 inv_stance = "🟡 MONITOR MARGINS & VALUATION (STAGGERED ONLY)"
-                inv_cro = f"`{b_sym}` shows mixed multi-quarter momentum (Sales *{q4['sales_yoy']:+.1f}%*, PAT *{q4['pat_yoy']:+.1f}%*, OPM *{q4['opm_bps']:+.0f} bps*, ROCE *{meta['roce']:.1f}%*). Let post-result numbers confirm margin durability."
+                inv_cro = f"`{b_sym}` shows mixed multi-quarter momentum (Sales *{q4['sales_yoy']:+.1f}%*, PAT *{q4['pat_yoy']:+.1f}%*, OPM *{q4['opm_bps']:+.0f} bps*, ROCE {roce_lbl}). Let post-result numbers confirm margin durability."
                 inv_rec = f"HOLD existing core; add only if OPM holds ≥ {q4['opm_now']:.1f}% and PAT YoY accelerates next quarter."
 
             msg = (
@@ -841,11 +883,11 @@ def evaluate_earnings_watch(symbol_in: Optional[str] = None, horizon: str = "swi
                 f"📊 *FUNDAMENTAL & VALUATION READINESS (Last Qtr: {q4['latest_q']}):*\n"
                 f"• *4Q Compounding*: Sales *{q4['sales_yoy']:+.1f}% YoY* | PAT *{q4['pat_yoy']:+.1f}% YoY*\n"
                 f"• *Margin Durability*: OPM *{q4['opm_now']:.1f}%* (*{q4['opm_bps']:+.0f} bps* YoY)\n"
-                f"• *Quality & Valuation*: ROCE *{meta['roce']:.1f}%* | P/E *{meta['pe']:.1f}x*{dcf_line}\n"
+                f"• *Quality & Valuation*: ROCE {roce_lbl} | P/E {pe_lbl}{dcf_line}\n"
                 f"• *Structural Regime*: {st_name} | `{scr_cnt}/11` Quant | 50 EMA ₹{t['ema50']:,.0f}\n\n"
                 f"🧠 *CHIEF INVESTMENT OFFICER DIAGNOSTIC:*\n{inv_cro}\n\n"
                 f"😈 *DEVIL'S ADVOCATE: 3 LONG-TERM THESIS RISKS:*\n"
-                f"1. *Valuation De-Rating*: At *{meta['pe']:.1f}x* P/E, any deceleration in PAT growth can compress multiples over 2–3 quarters.\n"
+                f"1. *Valuation De-Rating*: {pe_trap_lbl}, any deceleration in PAT growth can compress multiples over 2–3 quarters.\n"
                 f"2. *Structural Margin Erosion*: OPM shift (*{q4['opm_bps']:+.0f} bps*) matters more than headline revenue for long-term ROCE.\n"
                 f"3. *2-Quarter Thesis Drift*: Two consecutive quarters of negative PAT YoY + Stage 3/4 breakdown invalidates the compounder thesis.\n\n"
                 f"💡 *ACTIONABLE RECOMMENDATION (1–3Y):*\n{inv_rec}\n"
@@ -889,7 +931,7 @@ def evaluate_earnings_watch(symbol_in: Optional[str] = None, horizon: str = "swi
             f"🧠 *CHIEF RISK OFFICER DIAGNOSTIC:*\n{cro}\n\n"
             f"😈 *DEVIL'S ADVOCATE: 3 EARNINGS-DAY TRAPS:*\n"
             f"1. *Overnight Gap Slippage*: Post-result opening gaps (*±{atr_pct*2:.1f}%+*) can open well below standing stop-loss levels.\n"
-            f"2. *Multiple Compression*: At *{meta['pe']:.1f}x* P/E, even inline numbers can trigger a 5–8% 'sell-the-news' drop.\n"
+            f"2. *Multiple Compression*: {pe_trap_lbl}, even inline numbers can trigger a 5–8% 'sell-the-news' drop.\n"
             f"3. *Margin Squeeze Risk*: OPM shift (*{q4['opm_bps']:+.0f} bps*) is watched closer by institutions than headline sales.\n\n"
             f"💡 *ACTIONABLE RECOMMENDATION (SWING):*\n{rec}\n\n"
             f"🏛️ *LONG-TERM INVESTOR (1–3Y) TAKEAWAY:*\n{inv_takeaway}\n"
@@ -918,6 +960,32 @@ def evaluate_earnings_watch(symbol_in: Optional[str] = None, horizon: str = "swi
             except Exception:
                 sd_map[tk] = {}
 
+    # Fast SQLite 4Q read + bounded parallel Screener backfill for missing/stale holdings (6s total cap)
+    q4_map: Dict[str, Dict[str, Any]] = {}
+    missing_4q: List[str] = []
+    for yf_tk in yf_syms:
+        base = yf_tk.replace(".NS", "").replace(".BO", "")
+        q4_cached = _get_4q_traj(base, allow_live_fetch=False)
+        if q4_cached["latest_q"] != "N/A":
+            q4_map[base] = q4_cached
+        else:
+            missing_4q.append(base)
+    if missing_4q:
+        ex_q4 = concurrent.futures.ThreadPoolExecutor(max_workers=min(4, len(missing_4q)))
+        try:
+            futs_q4 = {ex_q4.submit(_get_4q_traj, sym, True): sym for sym in missing_4q}
+            try:
+                for fut in concurrent.futures.as_completed(futs_q4, timeout=6.0):
+                    sym = futs_q4[fut]
+                    try:
+                        q4_map[sym] = fut.result()
+                    except Exception:
+                        pass
+            except concurrent.futures.TimeoutError:
+                logger.debug("Bounded 6s Screener backfill timeout hit; remaining symbols use N/A.")
+        finally:
+            ex_q4.shutdown(wait=False, cancel_futures=True)
+
     high_risk, watch_list, safe_list = [], [], []
     for h, yf_tk in zip(holdings, yf_syms):
         base = yf_tk.replace(".NS", "").replace(".BO", "")
@@ -927,7 +995,7 @@ def evaluate_earnings_watch(symbol_in: Optional[str] = None, horizon: str = "swi
         ext20 = ((cmp_v - ema20) / ema20 * 100.0) if ema20 > 0 else 0.0
         sd = sd_map.get(yf_tk) or {}
         st_num = int(sd.get("stage_number") or 2)
-        q4 = _get_4q_traj(base)
+        q4 = q4_map.get(base) or {"sales_yoy": 0.0, "pat_yoy": 0.0, "opm_now": 0.0, "opm_bps": 0.0, "latest_q": "N/A"}
         has_q = q4["latest_q"] != "N/A"
         entry = {"sym": base, "stg": st_num, "ext20": ext20, "pat": q4["pat_yoy"], "opm_bps": q4["opm_bps"], "cmp": cmp_v, "has_q": has_q}
         if st_num in (3, 4) or ext20 > 15.0 or (has_q and q4["pat_yoy"] < -15.0):
