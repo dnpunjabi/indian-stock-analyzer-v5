@@ -3835,19 +3835,19 @@ async def ask_fuzzy_ai_assistant(req: FuzzyAskRequest):
             "is_fallback": True
         }
 
-_LIVE_GAP_CACHE = {"ts": 0.0, "data": {}}
-_LIVE_GAP_TTL_SECONDS = 300
+_LIVE_SCAN_CACHE = {"ts": 0.0, "data": {}}
+_LIVE_SCAN_TTL_SECONDS = 300
 
 
-def _fetch_live_gap_ohlc(symbols):
-    """Fetch today's Open, prior trading day's Close, and live CMP in one batch via yfinance."""
+def _fetch_live_technical_snapshot(symbols):
+    """Fetch 1Y daily OHLCV in one batch via yfinance and compute live CMP, gap, 52W, RSI-14, SMAs, volume ratio, and Fib levels."""
     import time
     import pandas as pd
     import yfinance as yf
 
     now = time.time()
-    if _LIVE_GAP_CACHE["data"] and (now - _LIVE_GAP_CACHE["ts"]) < _LIVE_GAP_TTL_SECONDS:
-        return _LIVE_GAP_CACHE["data"]
+    if _LIVE_SCAN_CACHE["data"] and (now - _LIVE_SCAN_CACHE["ts"]) < _LIVE_SCAN_TTL_SECONDS:
+        return _LIVE_SCAN_CACHE["data"]
 
     clean_syms = [s for s in dict.fromkeys(symbols) if s and "DUMMY" not in s]
     if not clean_syms:
@@ -3857,38 +3857,93 @@ def _fetch_live_gap_ohlc(symbols):
     try:
         df = yf.download(
             clean_syms,
-            period="5d",
+            period="1y",
             interval="1d",
             group_by="ticker",
             progress=False,
             threads=True,
         )
         if df is None or df.empty:
-            return _LIVE_GAP_CACHE["data"]
+            return _LIVE_SCAN_CACHE["data"]
 
         is_multi = isinstance(df.columns, pd.MultiIndex)
         for sym in clean_syms:
             try:
                 sub = df[sym] if is_multi else df
-                sub = sub.dropna(subset=["Open", "Close"])
+                sub = sub.dropna(subset=["Open", "High", "Low", "Close"])
                 if len(sub) < 2:
                     continue
+                close = sub["Close"]
                 today_open = float(sub["Open"].iloc[-1])
-                prev_close = float(sub["Close"].iloc[-2])
-                live_cmp = float(sub["Close"].iloc[-1])
-                if today_open > 0 and prev_close > 0 and live_cmp > 0:
-                    result[sym] = (today_open, prev_close, live_cmp)
+                prev_close = float(close.iloc[-2])
+                live_cmp = float(close.iloc[-1])
+                high_52w = float(sub["High"].max())
+                low_52w = float(sub["Low"].min())
+                if live_cmp <= 0 or high_52w <= 0:
+                    continue
+
+                rsi_val = None
+                if len(close) >= 15:
+                    delta = close.diff()
+                    gain = delta.clip(lower=0).ewm(alpha=1 / 14, min_periods=14, adjust=False).mean()
+                    loss = (-delta.clip(upper=0)).ewm(alpha=1 / 14, min_periods=14, adjust=False).mean()
+                    last_loss = float(loss.iloc[-1])
+                    last_gain = float(gain.iloc[-1])
+                    if not pd.isna(last_gain) and not pd.isna(last_loss):
+                        if last_loss == 0:
+                            rsi_val = 100.0 if last_gain > 0 else 50.0
+                        else:
+                            rs = last_gain / last_loss
+                            rsi_val = 100.0 - (100.0 / (1.0 + rs))
+
+                vol_ratio = None
+                if "Volume" in sub and len(sub) >= 21:
+                    vol_s = sub["Volume"].dropna()
+                    if len(vol_s) >= 21:
+                        avg20 = float(vol_s.iloc[-21:-1].mean())
+                        if avg20 > 0:
+                            vol_ratio = float(vol_s.iloc[-1] / avg20)
+
+                sma50 = float(close.rolling(50).mean().iloc[-1]) if len(close) >= 50 else None
+                sma100 = float(close.rolling(100).mean().iloc[-1]) if len(close) >= 100 else None
+                sma200 = float(close.rolling(200).mean().iloc[-1]) if len(close) >= 200 else None
+                diff_52w = high_52w - low_52w
+
+                result[sym] = {
+                    "open": today_open,
+                    "prev_close": prev_close,
+                    "cmp": live_cmp,
+                    "high_52w": high_52w,
+                    "low_52w": low_52w,
+                    "rsi": rsi_val,
+                    "vol_ratio": vol_ratio,
+                    "sma_50": sma50 if sma50 and not pd.isna(sma50) else None,
+                    "sma_100": sma100 if sma100 and not pd.isna(sma100) else None,
+                    "sma_200": sma200 if sma200 and not pd.isna(sma200) else None,
+                    "fib_618": high_52w - 0.618 * diff_52w,
+                    "fib_500": high_52w - 0.500 * diff_52w,
+                }
             except Exception:
                 continue
 
         if result:
-            _LIVE_GAP_CACHE["ts"] = now
-            _LIVE_GAP_CACHE["data"] = result
+            _LIVE_SCAN_CACHE["ts"] = now
+            _LIVE_SCAN_CACHE["data"] = result
     except Exception as e:
-        print(f"Technical Scans: Live gap OHLC batch fetch failed, using cached fallback: {e}")
-        return _LIVE_GAP_CACHE["data"]
+        print(f"Technical Scans: Live 1Y OHLCV batch fetch failed, using cached fallback: {e}")
+        return _LIVE_SCAN_CACHE["data"]
 
-    return result or _LIVE_GAP_CACHE["data"]
+    return result or _LIVE_SCAN_CACHE["data"]
+
+
+def _fetch_live_gap_ohlc(symbols):
+    """Backwards-compatible wrapper returning {symbol: (open, prev_close, cmp)}."""
+    snap = _fetch_live_technical_snapshot(symbols)
+    return {
+        s: (v["open"], v["prev_close"], v["cmp"])
+        for s, v in snap.items()
+        if v.get("open", 0) > 0 and v.get("prev_close", 0) > 0 and v.get("cmp", 0) > 0
+    }
 
 
 @app.get("/api/technical-scans")
@@ -3911,7 +3966,7 @@ async def get_technical_scans():
                     WHERE s.symbol NOT LIKE '%DUMMY%'
                 """)
                 rows = cursor.fetchall()
-                live_ohlc = _fetch_live_gap_ohlc([r["symbol"] for r in rows])
+                live_snap = _fetch_live_technical_snapshot([r["symbol"] for r in rows])
                 
                 delivery_stats_map = {}
                 delivery_hist_map = {}
@@ -3980,9 +4035,10 @@ async def get_technical_scans():
                     if t.get("error") is True:
                         continue
                     
-                    cp = t.get("current_price") or f.get("current_price") or p.get("current_price")
-                    h52 = t.get("high_52w") or f.get("high_52week") or f.get("high52")
-                    l52 = t.get("low_52w") or f.get("low_52week") or f.get("low52")
+                    live = live_snap.get(symbol) or {}
+                    cp = live.get("cmp") or t.get("current_price") or f.get("current_price") or p.get("current_price")
+                    h52 = live.get("high_52w") or t.get("high_52w") or f.get("high_52week") or f.get("high52")
+                    l52 = live.get("low_52w") or t.get("low_52w") or f.get("low_52week") or f.get("low52")
                     
                     cp_val = round(clean_float(cp), 2) if (cp is not None and clean_float(cp) > 0) else None
                     h52_val = round(clean_float(h52), 2) if (h52 is not None and clean_float(h52) > 0) else None
@@ -4000,18 +4056,18 @@ async def get_technical_scans():
                     dist_h = dh_val
                     dist_l = dl_val
 
-                    rsi = t.get("rsi")
-                    vol = t.get("volume_vs_avg20") or t.get("vol_ratio") or t.get("volume_ratio") or t.get("volume_surge_multiplier")
-                    sma50 = t.get("sma_50") or t.get("sma50") or t.get("ema_50") or f.get("sma_50") or p.get("sma_50")
-                    sma100 = t.get("sma_100") or t.get("sma100") or f.get("sma_100") or p.get("sma_100")
-                    sma200 = t.get("sma_200") or t.get("sma200") or t.get("ema_200") or f.get("sma_200") or p.get("sma_200")
+                    rsi = live.get("rsi") if live.get("rsi") is not None else t.get("rsi")
+                    vol = live.get("vol_ratio") if live.get("vol_ratio") is not None else (t.get("volume_vs_avg20") or t.get("vol_ratio") or t.get("volume_ratio") or t.get("volume_surge_multiplier"))
+                    sma50 = live.get("sma_50") or t.get("sma_50") or t.get("sma50") or t.get("ema_50") or f.get("sma_50") or p.get("sma_50")
+                    sma100 = live.get("sma_100") or t.get("sma_100") or t.get("sma100") or f.get("sma_100") or p.get("sma_100")
+                    sma200 = live.get("sma_200") or t.get("sma_200") or t.get("sma200") or t.get("ema_200") or f.get("sma_200") or p.get("sma_200")
                     
                     fib = t.get("fib_levels") or {}
-                    fib_618 = fib.get("fib_618")
-                    fib_500 = fib.get("fib_500")
+                    fib_618 = live.get("fib_618") or fib.get("fib_618")
+                    fib_500 = live.get("fib_500") or fib.get("fib_500")
                     
-                    op = clean_float(f.get("open") or t.get("daily_open"))
-                    pc = clean_float(f.get("previous_close") or t.get("daily_close"))
+                    op = clean_float(live.get("open") or f.get("open") or t.get("daily_open"))
+                    pc = clean_float(live.get("prev_close") or t.get("daily_prev_close") or f.get("previous_close") or t.get("daily_close"))
                     
                     clean_sym = symbol.replace(".NS", "")
                     rsi_val = round(clean_float(rsi), 1) if (rsi is not None and clean_float(rsi) > 0) else None
@@ -4054,29 +4110,18 @@ async def get_technical_scans():
                             "sort_val": clean_float(dist_l)
                         })
                         
-                    # 3. Gap Up / Down (prefer live batch OHLC over potentially stale cached_profiles)
-                    gap_meta = item_meta
-                    gap_op, gap_pc = op, pc
-                    if symbol in live_ohlc:
-                        gap_op, gap_pc, live_cmp = live_ohlc[symbol]
-                        gap_meta = {
-                            **item_meta,
-                            "price": round(live_cmp, 2),
-                            "change_pct": round(((live_cmp - gap_pc) / gap_pc) * 100, 2) if gap_pc > 0 else item_meta["change_pct"],
-                        }
-                    else:
-                        gap_pc = clean_float(t.get("daily_prev_close") or f.get("previous_close") or t.get("daily_close"))
-                    if gap_op > 0 and gap_pc > 0:
-                        gap = ((gap_op - gap_pc) / gap_pc) * 100
+                    # 3. Gap Up / Down (uses live batch OHLC when available)
+                    if op > 0 and pc > 0:
+                        gap = ((op - pc) / pc) * 100
                         if gap >= 1.0:
                             gap_up.append({
-                                **gap_meta,
+                                **item_meta,
                                 "value": f"+{gap:.2f}%",
                                 "sort_val": gap
                             })
                         elif gap <= -1.0:
                             gap_down.append({
-                                **gap_meta,
+                                **item_meta,
                                 "value": f"{gap:.2f}%",
                                 "sort_val": gap
                             })
