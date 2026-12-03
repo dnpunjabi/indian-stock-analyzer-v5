@@ -59,7 +59,7 @@ def _fetch_profile_meta(b_sym: str, yf_sym: str) -> Dict[str, Any]:
 
 
 def _get_holding_map() -> Dict[str, Dict[str, Any]]:
-    """Loads active holdings keyed by base symbol from portfolio_items."""
+    """Loads active holdings keyed by base symbol from portfolio_items (aggregating multiple FIFO buy tranches)."""
     hmap: Dict[str, Dict[str, Any]] = {}
     try:
         from backend.whatsapp_bot import compute_active_holdings, get_db
@@ -68,10 +68,30 @@ def _get_holding_map() -> Dict[str, Dict[str, Any]]:
                 "SELECT id, symbol, name, sector, quantity, purchase_price, purchase_date, transaction_type FROM portfolio_items"
             ).fetchall()]
         for h in compute_active_holdings(rows):
-            sym = str(h.get("symbol") or "").upper()
+            sym = str(h.get("symbol") or "").strip().upper()
             base = sym.replace(".NS", "").replace(".BO", "")
-            if base and not base.startswith("TEST"):
-                hmap[base] = h
+            qty = float(h.get("quantity") or 0.0)
+            px = float(h.get("purchase_price") or 0.0)
+            if not base or base.startswith("TEST") or qty <= 0:
+                continue
+            if base not in hmap:
+                merged = dict(h)
+                merged["symbol"] = sym
+                merged["quantity"] = qty
+                merged["purchase_price"] = px
+                hmap[base] = merged
+            else:
+                prev = hmap[base]
+                old_qty = float(prev.get("quantity") or 0.0)
+                old_px = float(prev.get("purchase_price") or 0.0)
+                new_qty = old_qty + qty
+                prev["quantity"] = new_qty
+                if new_qty > 0:
+                    prev["purchase_price"] = ((old_qty * old_px) + (qty * px)) / new_qty
+                if (not prev.get("sector") or prev.get("sector") in ("General Equities", "Equities")) and h.get("sector"):
+                    prev["sector"] = h.get("sector")
+                if not prev["symbol"].endswith((".NS", ".BO")) and sym.endswith((".NS", ".BO")):
+                    prev["symbol"] = sym
     except Exception:
         pass
     return hmap
@@ -400,9 +420,12 @@ def evaluate_portfolio_stress_audit() -> Dict[str, Any]:
         st_num = int(sd.get("stage_number") or 2)
         scr_cnt = sum(1 for v in (sd.get("screener_status") or {}).values() if isinstance(v, dict) and v.get("qualified"))
         meta = _fetch_profile_meta(base, yf_tk)
+        raw_sec = str(h.get("sector") or "").strip()
+        sec_clean = meta["sector"] if (not raw_sec or raw_sec in ("General Equities", "Equities")) else raw_sec
         enriched.append({
             "sym": base,
-            "sector": str(h.get("sector") or meta["sector"] or "Equities"),
+            "sector": sec_clean or "Equities",
+            "qty": qty,
             "val": val,
             "beta": beta,
             "max_dd": max_dd,
@@ -473,7 +496,7 @@ def evaluate_portfolio_stress_audit() -> Dict[str, Any]:
         " | ".join(f"`{a}`↔`{b}` (*{r:+.2f}*)" for r, a, b in corr_pairs[:3])
         if corr_pairs else "No pair above ρ +0.45 (well-diversified)"
     )
-    stg34_str = ", ".join(f"`{e['sym']}` ({e['wt']:.1f}%, Stg {e['stage']})" for e in stg34_sorted[:4]) if stg34_sorted else "None (0%)"
+    stg34_str = ", ".join(f"`{e['sym']}` ({e['wt']:.1f}%, Stg {e['stage']})" for e in stg34_sorted) if stg34_sorted else "None (0%)"
 
     da_1 = f"1. *Hidden Factor Overlap*: {corr_pairs[0][1] + ' & ' + corr_pairs[0][2] + f' share ρ {corr_pairs[0][0]:+.2f} correlation — in a broad sell-off they drop in lockstep.' if corr_pairs else 'Even low-correlation equities spike toward ρ > 0.70 during sharp macro liquidity shocks.'}"
     da_2 = f"2. *Stage 3/4 Drag*: *{stg34_pct:.1f}%* of capital ({stg34_str}) lacks Stage 2 institutional bid and underperforms bounces."
@@ -504,7 +527,36 @@ def evaluate_portfolio_stress_audit() -> Dict[str, Any]:
         f"━━━━━━━━━━━━━━━━━━━━\n"
         f"_100% Deterministic Quant Audit • Shortcut: STRESS | RISK AUDIT_"
     )
-    return {"status": "ok", "message": msg, "top_trim": stg34_sorted[0]["sym"] if stg34_sorted else high_beta_pick["sym"]}
+
+    # Full per-script coverage matrix (100% of active holdings, sorted by weight)
+    enriched_sorted = sorted(enriched, key=lambda x: x["wt"], reverse=True)
+    stg_summary = []
+    for st in (1, 2, 3, 4):
+        st_items = [e for e in enriched_sorted if e["stage"] == st]
+        if st_items:
+            st_wt = sum(e["wt"] for e in st_items)
+            stg_summary.append(f"Stg {st}: *{st_wt:.1f}%* ({len(st_items)})")
+
+    matrix_lines = [
+        f"📋 *FULL BOOK RISK MATRIX ({len(enriched_sorted)}/{len(enriched_sorted)} SCRIPTS)*",
+        f"📊 *Stage Split*: {' | '.join(stg_summary)}",
+        "━━━━━━━━━━━━━━━━━━━━",
+    ]
+    for idx, e in enumerate(enriched_sorted, 1):
+        st_icon = "🚀" if e["stage"] == 2 else ("🟡" if e["stage"] == 1 else ("🟠" if e["stage"] == 3 else "🔴"))
+        matrix_lines.append(
+            f"{idx}. `{e['sym']}` (*{e['wt']:.1f}%* | ₹{e['val']:,.0f}) — {st_icon} Stg {e['stage']} | {e['scr']}/11 | β {e['beta']:.2f}x | DD {e['max_dd']:.1f}% | {e['sector']}"
+        )
+    matrix_lines.append("━━━━━━━━━━━━━━━━━━━━")
+    matrix_lines.append(f"_Total Weight Checked: *{sum(e['wt'] for e in enriched_sorted):.1f}%* across {len(enriched_sorted)} scripts_")
+    matrix_msg = "\n".join(matrix_lines)
+
+    return {
+        "status": "ok",
+        "message": msg,
+        "matrix_message": matrix_msg,
+        "top_trim": stg34_sorted[0]["sym"] if stg34_sorted else high_beta_pick["sym"],
+    }
 
 
 def evaluate_rescue_audit(

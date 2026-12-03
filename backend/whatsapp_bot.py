@@ -7320,6 +7320,10 @@ def handle_portfolio_stress_audit(recipient: Optional[str] = None) -> Dict[str, 
         (f"act:psych:sell:{trim_sym}", f"🔴 Audit {trim_sym[:8]}"),
         ("nav:menu:main", "🏠 Main Menu"),
     ]
+    matrix_msg = res.get("matrix_message")
+    if matrix_msg:
+        send_whatsapp_message(res["message"], recipient=recipient)
+        return send_whatsapp_interactive_buttons(matrix_msg, buttons=buttons, recipient=recipient)
     return send_whatsapp_interactive_buttons(res["message"], buttons=buttons, recipient=recipient)
 
 
