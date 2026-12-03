@@ -830,6 +830,7 @@ def calculate_technical_indicators(ticker_symbol: str, stock_obj=None) -> dict:
         "daily_high": 0.0,
         "daily_low": 0.0,
         "daily_close": 0.0,
+        "daily_prev_close": 0.0,
         "trend_50_vs_200": "Neutral",
         "rsi_status": "Neutral",
         "fib_levels": {
@@ -961,6 +962,7 @@ def calculate_technical_indicators(ticker_symbol: str, stock_obj=None) -> dict:
         result["daily_high"] = float(df['High'].iloc[-1]) if not pd.isna(df['High'].iloc[-1]) else current_price
         result["daily_low"] = float(df['Low'].iloc[-1]) if not pd.isna(df['Low'].iloc[-1]) else current_price
         result["daily_close"] = float(df['Close'].iloc[-1]) if not pd.isna(df['Close'].iloc[-1]) else current_price
+        result["daily_prev_close"] = float(df['Close'].iloc[-2]) if len(df) >= 2 and not pd.isna(df['Close'].iloc[-2]) else result["daily_close"]
         
         # All-Time High / All-Time Low
         try:
@@ -3820,8 +3822,8 @@ def _build_financial_profile(ticker_query: str) -> dict:
             "roice_pct": float(roice),
             "revenue_market_share_pct": float(rev_market_share),
             "pricing_power_proxy": str(pricing_power_proxy),
-            "open": float(info.get("open") or info.get("regularMarketOpen") or tech.get("daily_open") or current_price) if info else float(tech.get("daily_open") or current_price),
-            "previous_close": float(info.get("previousClose") or info.get("regularMarketPreviousClose") or tech.get("daily_close") or current_price) if info else float(tech.get("daily_close") or current_price),
+            "open": float(tech.get("daily_open") or (info.get("open") or info.get("regularMarketOpen") if info else 0.0) or current_price),
+            "previous_close": float(tech.get("daily_prev_close") or (info.get("previousClose") or info.get("regularMarketPreviousClose") if info else 0.0) or tech.get("daily_close") or current_price),
             "volume": float(info.get("volume") or info.get("regularMarketVolume") or tech.get("volume") or 0.0) if info else float(tech.get("volume") or 0.0),
             "average_volume": float(info.get("averageVolume") or info.get("averageVolume10Days") or tech.get("volume_avg20") or 1.0) if info else float(tech.get("volume_avg20") or 1.0),
             "day_low": float(tech.get("daily_low") or current_price) if tech else float(current_price),

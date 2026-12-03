@@ -3835,6 +3835,62 @@ async def ask_fuzzy_ai_assistant(req: FuzzyAskRequest):
             "is_fallback": True
         }
 
+_LIVE_GAP_CACHE = {"ts": 0.0, "data": {}}
+_LIVE_GAP_TTL_SECONDS = 300
+
+
+def _fetch_live_gap_ohlc(symbols):
+    """Fetch today's Open, prior trading day's Close, and live CMP in one batch via yfinance."""
+    import time
+    import pandas as pd
+    import yfinance as yf
+
+    now = time.time()
+    if _LIVE_GAP_CACHE["data"] and (now - _LIVE_GAP_CACHE["ts"]) < _LIVE_GAP_TTL_SECONDS:
+        return _LIVE_GAP_CACHE["data"]
+
+    clean_syms = [s for s in dict.fromkeys(symbols) if s and "DUMMY" not in s]
+    if not clean_syms:
+        return {}
+
+    result = {}
+    try:
+        df = yf.download(
+            clean_syms,
+            period="5d",
+            interval="1d",
+            group_by="ticker",
+            progress=False,
+            threads=True,
+        )
+        if df is None or df.empty:
+            return _LIVE_GAP_CACHE["data"]
+
+        is_multi = isinstance(df.columns, pd.MultiIndex)
+        for sym in clean_syms:
+            try:
+                sub = df[sym] if is_multi else df
+                sub = sub.dropna(subset=["Open", "Close"])
+                if len(sub) < 2:
+                    continue
+                today_open = float(sub["Open"].iloc[-1])
+                prev_close = float(sub["Close"].iloc[-2])
+                live_cmp = float(sub["Close"].iloc[-1])
+                if today_open > 0 and prev_close > 0 and live_cmp > 0:
+                    result[sym] = (today_open, prev_close, live_cmp)
+            except Exception:
+                continue
+
+        if result:
+            _LIVE_GAP_CACHE["ts"] = now
+            _LIVE_GAP_CACHE["data"] = result
+    except Exception as e:
+        print(f"Technical Scans: Live gap OHLC batch fetch failed, using cached fallback: {e}")
+        return _LIVE_GAP_CACHE["data"]
+
+    return result or _LIVE_GAP_CACHE["data"]
+
+
 @app.get("/api/technical-scans")
 async def get_technical_scans():
     """
@@ -3855,6 +3911,7 @@ async def get_technical_scans():
                     WHERE s.symbol NOT LIKE '%DUMMY%'
                 """)
                 rows = cursor.fetchall()
+                live_ohlc = _fetch_live_gap_ohlc([r["symbol"] for r in rows])
                 
                 delivery_stats_map = {}
                 delivery_hist_map = {}
@@ -3997,18 +4054,29 @@ async def get_technical_scans():
                             "sort_val": clean_float(dist_l)
                         })
                         
-                    # 3. Gap Up / Down
-                    if op > 0 and pc > 0:
-                        gap = ((op - pc) / pc) * 100
+                    # 3. Gap Up / Down (prefer live batch OHLC over potentially stale cached_profiles)
+                    gap_meta = item_meta
+                    gap_op, gap_pc = op, pc
+                    if symbol in live_ohlc:
+                        gap_op, gap_pc, live_cmp = live_ohlc[symbol]
+                        gap_meta = {
+                            **item_meta,
+                            "price": round(live_cmp, 2),
+                            "change_pct": round(((live_cmp - gap_pc) / gap_pc) * 100, 2) if gap_pc > 0 else item_meta["change_pct"],
+                        }
+                    else:
+                        gap_pc = clean_float(t.get("daily_prev_close") or f.get("previous_close") or t.get("daily_close"))
+                    if gap_op > 0 and gap_pc > 0:
+                        gap = ((gap_op - gap_pc) / gap_pc) * 100
                         if gap >= 1.0:
                             gap_up.append({
-                                **item_meta,
+                                **gap_meta,
                                 "value": f"+{gap:.2f}%",
                                 "sort_val": gap
                             })
                         elif gap <= -1.0:
                             gap_down.append({
-                                **item_meta,
+                                **gap_meta,
                                 "value": f"{gap:.2f}%",
                                 "sort_val": gap
                             })
