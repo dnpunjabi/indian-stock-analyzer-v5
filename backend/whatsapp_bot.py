@@ -5771,38 +5771,46 @@ def handle_stock_risk_profile(symbol_input: str, recipient: Optional[str] = None
         dd_days = int(dd_res.get("worst_drawdown_duration_days", 180))
 
         up_badge = "🟢" if up_cap >= 100 else "⚪"
+        up_desc = "Outperforming vs Nifty 50" if up_cap >= 100 else "Lagging Nifty 50 Rallies"
         down_badge = "🛡️" if down_cap <= 50 else ("⚠️" if down_cap >= 100 else "⚪")
         down_desc = "Protected Downside vs Nifty 50" if down_cap <= 50 else ("High Downside Sensitivity" if down_cap >= 100 else "Moderate Downside Cushion")
+        dd_badge = "🟢" if abs(max_dd) <= 15 else ("🟡" if abs(max_dd) <= 25 else "🔴")
 
         if up_cap >= 120 and down_cap <= 50:
             asym_title = "Asymmetric Alpha (Premium Profile)"
             asym_summary = f"Over the last year, {d_name} captured {up_cap:.1f}% of index gains while cushioning standard drawdowns to just {down_cap:.1f}%. This represents a classic asymmetric alpha asset with superior downside defense."
-            layman = f"This stock enjoys massive upside power during market rallies while barely flinching during market falls. High upside reward with minimal drawdown risk."
+            if abs(max_dd) >= 20:
+                layman = f"Strong upside capture in Nifty rallies and cushioned drops on market down-days, though stock-specific pullbacks still reached {max_dd:.1f}% ({dd_days}d recovery) — hold with patience."
+            else:
+                layman = f"Strong upside power during market rallies while keeping drawdowns contained ({max_dd:.1f}%). Favorable risk-reward profile."
         elif up_cap >= 100 and down_cap <= 80:
             asym_title = "Outperforming Compounder"
             asym_summary = f"Outperformed the index during bullish rallies ({up_cap:.1f}%) with defensive cushioning during market corrections ({down_cap:.1f}%)."
-            layman = f"Solid outperformer that gains more on green days and loses less on red days."
+            layman = f"Solid outperformer that gains more on green days and cushions red days (max 1Y dip: {max_dd:.1f}% over {dd_days}d)."
         elif up_cap >= 100 and down_cap > 100:
             asym_title = "High Beta Volatility"
             asym_summary = f"High beta swings: captures {up_cap:.1f}% upside but also experiences amplified downside ({down_cap:.1f}%)."
-            layman = f"Like riding a fast roller coaster with sudden, steep drops. Requires high risk tolerance."
+            layman = f"Like riding a fast roller coaster with sudden, steep drops ({max_dd:.1f}% max drawdown). Requires high risk tolerance."
         else:
             asym_title = "Defensive / Market Neutral"
-            asym_summary = f"Muted upside capture ({up_cap:.1f}%) with standard market correlation."
-            layman = f"Tracks broader market movement without excessive deviation."
+            asym_summary = f"Muted upside capture ({up_cap:.1f}%) with standard market correlation ({down_cap:.1f}% downside capture)."
+            layman = f"Tracks broader market movement without excessive upside outperformance (max 1Y dip: {max_dd:.1f}%)."
 
-        analyst_verdict = f"{'High cyclical beta swings' if abs(max_dd) >= 20 else 'Moderate cyclical swings'} (Max Drop: {abs(max_dd):.1f}%) with extended value-recovery timelines spanning {dd_days} days. Sizable risk premium requires a long-term capital focus."
+        if down_cap <= 50 and up_cap >= 120:
+            analyst_verdict = f"Strong relative market defense (Down-Capture {down_cap:.1f}% vs Up-Capture {up_cap:.1f}%), though stock-specific swings hit {max_dd:.1f}% with a {dd_days}-day recovery window."
+        else:
+            analyst_verdict = f"{'High cyclical swings' if abs(max_dd) >= 20 else 'Controlled swings'} (Max Drop: {abs(max_dd):.1f}%, Down-Capture: {down_cap:.1f}%) with a {dd_days}-day recovery timeline."
 
         lines = [
             f"🛡️ *{d_name.upper()}* (`{b_sym}`) • *RISK & CAPTURE*",
             "━━━━━━━━━━━━━━━━━━━━",
             "📊 *INTERACTIVE MARKET CAPTURE (12M)*:",
-            f"• Up-Market Capture:   {up_badge} *{up_cap:.1f}%* (Outperforming vs Nifty 50)",
+            f"• Up-Market Capture:   {up_badge} *{up_cap:.1f}%* ({up_desc})",
             f"• Down-Market Capture: {down_badge} *{down_cap:.1f}%* ({down_desc})\n",
             f"📈 *Capture Profile*: *{asym_title}*",
             f"_{asym_summary}_\n",
             "🌊 *DRAWDOWN & RISK PROFILE*:",
-            f"• *Max Drawdown (1Y)*: 🔴 *{max_dd:.1f}%* (Peak Volatility Floor)",
+            f"• *Max Drawdown (1Y)*: {dd_badge} *{max_dd:.1f}%* (Peak Volatility Floor)",
             f"• *Worst Recovery Period*: ⏳ *{dd_days} days*\n",
             "🧠 *AI RISK CHARTIST INTERPRETATION*:",
             f"• *Analyst Verdict*: {analyst_verdict}",
