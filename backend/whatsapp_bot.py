@@ -7283,27 +7283,6 @@ def handle_rescue_audit(cmd_text: str, recipient: Optional[str] = None) -> Dict[
     return send_whatsapp_interactive_buttons(res["message"], buttons=buttons, recipient=recipient)
 
 
-def handle_earnings_watch(cmd_text: str = "", recipient: Optional[str] = None) -> Dict[str, Any]:
-    """EARNINGS WATCH [SYM] / RESULT WATCH [SYM]: Fast Portfolio-Only or Single-Stock Pre-Earnings Risk Audit."""
-    from backend.portfolio_risk_engine import evaluate_earnings_watch
-    cleaned = re.sub(r"^(?:EARNINGS\s+WATCH|RESULT\s+WATCH|EARNINGS|EW)[\s:]*", "", (cmd_text or "").strip(), flags=re.IGNORECASE).strip()
-    target_sym = cleaned.split()[0].upper() if cleaned else None
-    res = evaluate_earnings_watch(target_sym)
-    if res.get("status") != "ok":
-        return send_whatsapp_interactive_buttons(
-            f"⚠️ *Earnings Watch Unavailable*: {res.get('message', 'No holdings')}",
-            buttons=[("view:portfolio", "💼 Active Portfolio"), ("nav:menu:main", "🏠 Main Menu")],
-            recipient=recipient,
-        )
-    top_s = str(res.get("symbol") or res.get("top_sym") or "RELIANCE")
-    buttons = [
-        (f"run:qtr:{top_s}", f"📑 {top_s[:10]} Result"),
-        (f"act:chart:{top_s}", f"📈 {top_s[:10]} Chart"),
-        ("view:portfolio", "💼 Active Portfolio"),
-    ]
-    return send_whatsapp_interactive_buttons(res["message"], buttons=buttons, recipient=recipient)
-
-
 def handle_portfolio_stress_audit(recipient: Optional[str] = None) -> Dict[str, Any]:
     """STRESS / RISK AUDIT: Deterministic Portfolio Tail-Risk, Beta Crash (-10% Nifty) & Correlation Audit."""
     from backend.portfolio_risk_engine import evaluate_portfolio_stress_audit
@@ -10469,6 +10448,18 @@ def dispatch_incoming_whatsapp_message(text_body: str, sender: Optional[str] = N
     ):
         return handle_closing_bell(recipient=sender)
 
+    # 1c-bis. Pre-Earnings Volatility & Risk Audit (must run BEFORE 1d `EARNINGS ` calendar matcher)
+    if (
+        upper in {"EARNINGS WATCH", "RESULT WATCH"}
+        or upper.startswith("EARNINGS WATCH ")
+        or upper.startswith("EARNINGS WATCH:")
+        or upper.startswith("RESULT WATCH ")
+        or upper.startswith("RESULT WATCH:")
+        or upper.startswith("EW ")
+        or upper.startswith("EW:")
+    ):
+        return handle_earnings_watch(cleaned, recipient=sender)
+
     # 1d. Corporate Actions & Earnings Calendar Interceptor
     if (
         cleaned in ["view:events_calendar", "run:events_calendar"]
@@ -10903,9 +10894,6 @@ def dispatch_incoming_whatsapp_message(text_body: str, sender: Optional[str] = N
 
     if upper.startswith("RESCUE ") or upper.startswith("RESCUE:"):
         return handle_rescue_audit(cleaned, recipient=sender)
-
-    if upper in {"EARNINGS WATCH", "RESULT WATCH", "EARNINGS"} or upper.startswith("EARNINGS WATCH ") or upper.startswith("RESULT WATCH ") or upper.startswith("EW "):
-        return handle_earnings_watch(cleaned, recipient=sender)
 
     if (
         upper.startswith("Q ") or upper.startswith("Q:")
