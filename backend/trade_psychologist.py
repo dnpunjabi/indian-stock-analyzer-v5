@@ -717,8 +717,12 @@ def generate_devils_advocate_thesis(
                         "detail": f"You have banked a pristine +{pnl_pct:.1f}% gain (+₹{unrealized_pnl:,.2f}) on {held_qty:g} shares. The stock is still respecting its trend. Liquidating 100% forfeits subsequent multi-month runner legs and triggers short-term tax friction. Instead of a binary exit, harvest 50% ({harv_q:g} shares) and let the remainder ride with a trailing stop below the 20-day EMA."
                     })
                     da_points.append({
-                        "title": "No Heavy Institutional Distribution",
-                        "detail": f"Selling volume is muted ({volume_ratio:.2f}x 20D average). True institutional exit is marked by massive volume spikes. Selling on quiet volume is often an emotional retail exit."
+                        "title": "No Heavy Institutional Distribution" if volume_ratio < 1.2 else "Elevated Selling Volume",
+                        "detail": (
+                            f"Selling volume is muted ({volume_ratio:.2f}x 20D average). True institutional exit is marked by massive volume spikes. Selling on quiet volume is often an emotional retail exit."
+                            if volume_ratio < 1.2
+                            else f"Volume is elevated ({volume_ratio:.2f}x 20D average), showing active institutional battle — confirm follow-through before assuming a full trend breakdown."
+                        )
                     })
                     da_points.append({
                         "title": "Trend Continuation Probability",
@@ -755,7 +759,11 @@ def generate_devils_advocate_thesis(
                     })
                     da_points.append({
                         "title": "Potential False Breakdown Shakeout",
-                        "detail": f"Volume on the pullback is {volume_ratio:.2f}x average. Whipsaws below stops on dry volume are frequently engineered shakeouts before trend continuation."
+                        "detail": (
+                            f"Volume on the pullback is muted ({volume_ratio:.2f}x average). Whipsaws below stops on dry volume are frequently engineered shakeouts before trend continuation."
+                            if volume_ratio < 1.1
+                            else f"Volume on the pullback is elevated ({volume_ratio:.2f}x average). Sharp high-volume flushes near support can mark climactic selling or institutional absorption — watch for an immediate reclaim."
+                        )
                     })
                     da_points.append({
                         "title": "Capital Rotation Opportunity Cost",
@@ -769,8 +777,12 @@ def generate_devils_advocate_thesis(
                         "detail": f"If {comp_name} is in a confirmed Stage 2 markup, selling or shorting pullbacks forfeits subsequent 15–25% runner legs. Trailing a stop below the 20-EMA captures more alpha."
                     })
                     da_points.append({
-                        "title": "No Heavy Institutional Distribution",
-                        "detail": f"Selling volume is muted ({volume_ratio:.2f}x 20D average). True institutional exit is marked by massive volume spikes. Selling on quiet volume is often an emotional retail exit."
+                        "title": "No Heavy Institutional Distribution" if volume_ratio < 1.2 else "Elevated Selling Volume",
+                        "detail": (
+                            f"Selling volume is muted ({volume_ratio:.2f}x 20D average). True institutional exit is marked by massive volume spikes. Selling on quiet volume is often an emotional retail exit."
+                            if volume_ratio < 1.2
+                            else f"Volume is elevated ({volume_ratio:.2f}x 20D average), showing active institutional battle — confirm follow-through before assuming a full trend breakdown."
+                        )
                     })
                     da_points.append({
                         "title": "Trend Continuation Geometry",
@@ -782,8 +794,12 @@ def generate_devils_advocate_thesis(
                         "detail": f"The stock is already {abs(dist_52w_high):.1f}% off its 52-week high. Initiating short/exit bets after extended drops carries high risk of getting caught in sharp short-covering relief spikes."
                     })
                     da_points.append({
-                        "title": "Volume Diminishing at Depressed Levels",
-                        "detail": f"Selling volume is drying up ({volume_ratio:.2f}x average), indicating seller exhaustion near structural demand levels."
+                        "title": "Volume Diminishing at Depressed Levels" if volume_ratio < 1.2 else "Climactic Volume Capitulation Risk",
+                        "detail": (
+                            f"Selling volume is drying up ({volume_ratio:.2f}x average), indicating seller exhaustion near structural demand levels."
+                            if volume_ratio < 1.2
+                            else f"Volume is elevated ({volume_ratio:.2f}x average) after an extended drop, signaling potential climactic capitulation where sharp relief bounces often trigger."
+                        )
                     })
                     da_points.append({
                         "title": "Asymmetric Risk-to-Reward on Downside",
@@ -1005,10 +1021,10 @@ def evaluate_trade_intent(
     if stop_loss <= 0 or abs(eval_price - stop_loss) / eval_price < 0.01:
         stop_loss = atr_stop
 
-    # Ensure Target 1 is at least 2.0x Risk (2R)
+    # Ensure Target 1 is anchored to 2.0x Risk (2R) from eval_price (avoid inflated pivot-based targets when far below pivot)
     risk_rupees = max(1.0, eval_price - stop_loss)
     min_2r_target = round(eval_price + (2.0 * risk_rupees), 2)
-    if target_1 < min_2r_target:
+    if target_1 < min_2r_target or (pivot_price > eval_price * 1.05 and target_1 > eval_price + (3.0 * risk_rupees)):
         target_1 = min_2r_target
 
     # Ensure Target 2 is at 3.5x Risk (3.5R)
@@ -1522,7 +1538,7 @@ def evaluate_trade_intent(
             f"• Volatility Risk (14D ATR): ₹{atr_val:,.2f} (Stop-Loss: ₹{stop_loss:,.2f} | -{downside_risk_pct}%)\n"
             f"• Realistic Upside Target: +{upside_target_pct}% (Target 1: ₹{target_1:,.2f} | 2R)\n"
             f"• Risk-to-Reward Ratio: 1 : {rr_ratio} ({'Favorable' if rr_ratio >= 2.0 else 'Unfavorable'})\n"
-            f"• 50-EMA Support: ₹{ema_50:,.2f}"
+            f"• {'50-EMA Support' if (ema_50 <= 0 or eval_price >= ema_50) else '50-EMA Overhead Resistance'}: ₹{ema_50:,.2f}"
         )
     else:
         pe_diff = round(((current_pe - median_pe) / median_pe) * 100.0, 1) if median_pe > 0 else 0.0
