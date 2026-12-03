@@ -341,8 +341,10 @@ def send_whatsapp_interactive_buttons(
         send_whatsapp_text(text_str, recipient=to_phone, retry_on_auth_err=retry_on_auth_err)
 
         # Step 2: Extract symbol from header if available for a clean context-aware prompt
-        sym_match = re.search(r"\(\s*`?([A-Z0-9_\.\-]+)`?\s*\)", text_str[:250])
+        sym_match = re.search(r"\(\s*`?([A-Z][A-Z0-9_\.\-]{1,14})`?\s*\)", text_str[:250])
         sym_name = sym_match.group(1).replace(".NS", "") if sym_match else ""
+        if sym_name in {"SWING", "INVEST", "FAST", "1-3Y", "2-8W"}:
+            sym_name = ""
         button_prompt = f"⚡ *Quick Actions for {sym_name}:*" if sym_name else "⚡ *Tap an action below to explore further:*"
 
         # Step 3: Send interactive buttons

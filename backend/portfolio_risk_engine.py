@@ -928,16 +928,23 @@ def evaluate_earnings_watch(symbol_in: Optional[str] = None, horizon: str = "swi
         sd = sd_map.get(yf_tk) or {}
         st_num = int(sd.get("stage_number") or 2)
         q4 = _get_4q_traj(base)
-        entry = {"sym": base, "stg": st_num, "ext20": ext20, "pat": q4["pat_yoy"], "opm_bps": q4["opm_bps"], "cmp": cmp_v}
-        if st_num in (3, 4) or ext20 > 15.0 or q4["pat_yoy"] < -15.0:
+        has_q = q4["latest_q"] != "N/A"
+        entry = {"sym": base, "stg": st_num, "ext20": ext20, "pat": q4["pat_yoy"], "opm_bps": q4["opm_bps"], "cmp": cmp_v, "has_q": has_q}
+        if st_num in (3, 4) or ext20 > 15.0 or (has_q and q4["pat_yoy"] < -15.0):
             high_risk.append(entry)
-        elif q4["opm_bps"] < -100 or q4["pat_yoy"] < 0:
+        elif has_q and (q4["opm_bps"] < -100 or q4["pat_yoy"] < 0):
             watch_list.append(entry)
         else:
             safe_list.append(entry)
 
-    hr_txt = "\n".join(f"• 🔴 `{e['sym']}` (Stg {e['stg']} | 20EMA {e['ext20']:+.1f}% | PAT {e['pat']:+.0f}%)" for e in high_risk) or "• None"
-    wl_txt = "\n".join(f"• 🟡 `{e['sym']}` (Stg {e['stg']} | OPM {e['opm_bps']:+.0f}bps | PAT {e['pat']:+.0f}%)" for e in watch_list) or "• None"
+    hr_txt = "\n".join(
+        "• 🔴 `" + e["sym"] + "` (Stg " + str(e["stg"]) + f" | 20EMA {e['ext20']:+.1f}% | PAT " + (f"{e['pat']:+.0f}%" if e["has_q"] else "N/A") + ")"
+        for e in high_risk
+    ) or "• None"
+    wl_txt = "\n".join(
+        "• 🟡 `" + e["sym"] + "` (Stg " + str(e["stg"]) + f" | OPM {e['opm_bps']:+.0f}bps | PAT " + (f"{e['pat']:+.0f}%" if e["has_q"] else "N/A") + ")"
+        for e in watch_list
+    ) or "• None"
     sf_txt = ", ".join(f"`{e['sym']}`" for e in safe_list) or "None"
 
     stance = "🔴 ELEVATED EVENT RISK" if len(high_risk) >= max(2, len(holdings) // 3) else ("🟡 SELECTIVE EVENT WATCH" if high_risk else "🟢 CONSTRUCTIVE PORTFOLIO")
@@ -957,7 +964,7 @@ def evaluate_earnings_watch(symbol_in: Optional[str] = None, horizon: str = "swi
         f"😈 *DEVIL'S ADVOCATE: 3 PRE-RESULT RISKS:*\n"
         f"1. *Overnight Gap Risk*: Stage 3/4 holdings suffer outsized overnight post-result gaps on minor margin misses.\n"
         f"2. *Extended Profit-Taking*: Stocks >15% above 20 EMA often 'sell the news' even on a beat.\n"
-        f"3. *Delayed Stop Execution*: Intraday stops cannot protect against pre-open result gaps.\n\n"
+        f"3. *Standing Stop-Loss Orders*: Overnight post-result gaps can open well below standing stop levels.\n\n"
         f"📐 *PRE-EARNINGS ACTION BLUEPRINT:*\n"
         f"• *Trim 25–30%* in 🔴 holdings before announcement dates to lock gains/cap gap risk.\n"
         f"• *Deep-Dive Any Stock*: Text `EARNINGS WATCH {top_risk_sym}` for full 4Q + ATR gap bounds.\n"
