@@ -621,11 +621,24 @@ def evaluate_rescue_audit(
     bnc_full = max(0.0, ((new_avg_full / cmp_v) - 1.0) * 100.0)
     cap_full = cmp_v * qty
 
-    reclaim_px = max(t["ema20"], t["ema50"]) if cmp_v < t["ema20"] else cmp_v * 1.01
+    if cmp_v < t["ema20"]:
+        if t["ema50"] >= t["ema20"]:
+            reclaim_px = t["ema50"]
+            reclaim_lbl = "50 EMA"
+        else:
+            reclaim_px = t["ema20"]
+            reclaim_lbl = "20 EMA"
+    else:
+        reclaim_px = cmp_v * 1.01
+        reclaim_lbl = "+1% confirmation"
+    reclaim_cap_half = reclaim_px * (qty * 0.5)
     dcf_val = p_meta["dcf"]
     dcf_gap = ((dcf_val - cmp_v) / cmp_v * 100.0) if dcf_val > 0 else 0.0
     ext_200 = ((cmp_v - t["ema200"]) / t["ema200"] * 100.0) if t["ema200"] > 0 else 0.0
-    stop_floor = max(cmp_v - 2.2 * t["atr14"], t["ema200"] * 0.95)
+    atr_floor = max(1.0, cmp_v - 2.2 * t["atr14"])
+    ema200_floor = t["ema200"] * 0.95
+    stop_floor = max(atr_floor, ema200_floor) if (t["ema200"] > 0 and ema200_floor < cmp_v) else atr_floor
+    stop_floor_lbl = "2.2x ATR / 200 EMA floor" if (t["ema200"] > 0 and ema200_floor < cmp_v and stop_floor == ema200_floor) else "2.2x ATR floor"
 
     if cmp_v >= avg_p:
         stance = "🟢 POSITION IN PROFIT (NO RESCUE NEEDED)"
@@ -637,14 +650,15 @@ def evaluate_rescue_audit(
         bp_1 = f"Protect Gains: Trail stop-loss just below 20 EMA (₹{t['ema20']:,.0f})."
         bp_2 = f"Pyramiding Only: Add only on fresh 11-Screener breakout above 52W pivot."
     elif st_num == 4 or (cmp_v < t["ema200"] and t["rsi14"] < 40.0):
-        stance = "🔴 STAGE 4 / FALLING KNIFE (DO NOT AVERAGE DOWN)"
+        stance = "🔴 STAGE 4 / FALLING KNIFE (DO NOT AVERAGE DOWN)" if st_num == 4 else "🔴 WEAK TREND / BELOW 200 EMA (DO NOT AVERAGE DOWN)"
+        trap_reason = "Averaging down into Stage 4 decline compounds losses instead of fixing them." if st_num == 4 else "Averaging down while price is weak below the 200 EMA compounds losses instead of confirming a bottom."
         cro_diag = (
             f"Behavioral trap alert: `{b_sym}` is in *{st_name}* (*{ext_200:+.1f}%* below 200 EMA ₹{t['ema200']:,.0f}, RSI *{t['rsi14']:.0f}*, {scr_cnt}/11 Quant). "
-            f"Averaging down into Stage 4 distribution compounds losses instead of fixing them."
+            f"{trap_reason}"
         )
         action_rec = f"FREEZE NEW CAPITAL: Do NOT average at ₹{cmp_v:,.2f}. Wait for a 20 EMA reclaim (> ₹{t['ema20']:,.0f}) OR run `SWITCH {b_sym} TO <LEADER>`."
         bp_1 = f"Rule 1 (Stop Bleeding): Add ₹0 while CMP stays below 20 EMA (₹{t['ema20']:,.0f}) & 50 EMA (₹{t['ema50']:,.0f})."
-        bp_2 = f"Rule 2 (Reclaim or Exit): Only add 0.5x (₹{cap_half:,.0f}) AFTER daily close > ₹{reclaim_px:,.0f}; cut if it loses ₹{cmp_v - 2.0*t['atr14']:,.0f}."
+        bp_2 = f"Rule 2 (Reclaim or Exit): Only add 0.5x (+{qty*0.5:g} sh ≈ ₹{reclaim_cap_half:,.0f}) AFTER daily close > ₹{reclaim_px:,.0f}; cut if it loses ₹{stop_floor:,.0f}."
     elif st_num == 2 and p_meta["roce"] >= 12.0:
         stance = "🟢 QUALITY STAGE 2 PULLBACK (STAGGERED RESCUE ALLOWED)"
         cro_diag = (
@@ -674,14 +688,15 @@ def evaluate_rescue_audit(
         da_2 = f"2. *Dead-Money Opportunity Cost*: Recovery requires *+{bounce_needed:.1f}%* (or *+{bnc_half:.1f}%* after 0.5x add); Stage 2 leaders can compound faster over the same window."
         da_3 = f"3. *ATR Downside Risk*: 14D ATR is ₹{t['atr14']:.1f}; a 2.2x ATR swing tests ₹{max(0.0, cmp_v - 2.2*t['atr14']):,.0f} if Nifty weakens."
 
-    inv_trig = f"`{b_sym}` closes below ₹{stop_floor:,.0f} (2.2x ATR / 200 EMA breach) OR fails to reclaim ₹{reclaim_px:,.0f} within 15 sessions."
+    inv_trig = f"`{b_sym}` closes below ₹{stop_floor:,.0f} ({stop_floor_lbl}) OR fails to reclaim ₹{reclaim_px:,.0f} within 15 sessions."
 
+    pnl_emoji = "📈" if pnl_rs >= 0 else "📉"
     msg = (
         f"🚑 *POSITION RESCUE & AVERAGING AUDIT*\n"
         f"🏛️ *{p_meta['name'].upper()}* (`{b_sym}`) • Live CMP: *₹{cmp_v:,.2f}* ({t['day_chg']:+.1f}%)\n"
         f"━━━━━━━━━━━━━━━━━━━━\n"
         f"💼 *POSITION*: {port_src}\n"
-        f"📉 *UNREALIZED P&L*: *{'+' if pnl_rs>=0 else ''}₹{pnl_rs:,.0f}* (*{pnl_pct:+.1f}%*) | Bounce to BE: *+{bounce_needed:.1f}%*\n\n"
+        f"{pnl_emoji} *UNREALIZED P&L*: *{'+' if pnl_rs>=0 else ''}₹{pnl_rs:,.0f}* (*{pnl_pct:+.1f}%*) | Bounce to BE: *+{bounce_needed:.1f}%*\n\n"
         f"🚦 *RESCUE STANCE*: {stance}\n\n"
         f"📊 *COLD HARD QUANT GEOMETRY:*\n"
         f"• *Stage & Quant*: {st_name} | *11-Screener*: `{scr_cnt}/11` | *RS*: {rs_rat}\n"
@@ -690,7 +705,7 @@ def evaluate_rescue_audit(
         f"🧮 *AVERAGING BREAKEVEN SCENARIOS (HOW AVERAGING HELPS):*\n"
         f"• *Buy Half Again (+{qty*0.5:g} sh = ₹{cap_half:,.0f})*: Lowers avg ₹{avg_p:,.0f} ➡️ *₹{new_avg_half:,.0f}* (needs *+{bnc_half:.1f}%* instead of +{bounce_needed:.1f}% to break even)\n"
         f"• *Double Qty (+{qty:g} sh = ₹{cap_full:,.0f})*: Lowers avg ₹{avg_p:,.0f} ➡️ *₹{new_avg_full:,.0f}* (needs *+{bnc_full:.1f}%* to break even)\n"
-        f"• *Safer Wait Rule*: Don't add yet — wait until price closes above *₹{reclaim_px:,.0f}* (50 EMA) to confirm trend reversal\n\n"
+        f"• *Safer Wait Rule*: Don't add yet — wait until price closes above *₹{reclaim_px:,.0f}* ({reclaim_lbl}) to confirm trend reversal\n\n"
         f"🧠 *CHIEF RISK OFFICER DIAGNOSTIC:*\n"
         f"{cro_diag}\n\n"
         f"😈 *DEVIL'S ADVOCATE: 3 AVERAGING TRAPS TO AVOID:*\n"
