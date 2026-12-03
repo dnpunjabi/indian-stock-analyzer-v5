@@ -3409,17 +3409,6 @@ def handle_stock_stage_diagnostic(symbol_input: str, recipient: Optional[str] = 
         ("cup_with_handle", "Cup with Handle"),
         ("rs_line_new_high", "RS Line New High"),
         ("undercut_and_rally", "Undercut & Rally"),
-        ("vcp", "Mark Minervini VCP & CANSLIM"),
-        ("weinstein_stage2", "Stan Weinstein Stage 2 Breakout"),
-        ("htf", "David Ryan High-Tight Flag (HTF)"),
-        ("three_wt", "3-Weeks Tight (3WT)"),
-        ("flat_base", "Modern Flat Base Breakout"),
-        ("episodic_pivot", "Kristjan Qullamaggie Episodic Pivot (EP)"),
-        ("pocket_pivot", "Gil Morales Pocket Pivot Accumulation"),
-        ("oliver_kell", "Oliver Kell 10/20 EMA Reversal & Wedge Pop"),
-        ("cup_with_handle", "William O'Neil / CANSLIM Cup with Handle"),
-        ("rs_line_new_high", "William O'Neil RS Line New High (RSNH)"),
-        ("undercut_and_rally", "Mark Minervini Undercut & Rally (U&R)"),
     ]
 
     pivot_p = float(metrics.get("pivot_price") or (curr_p * 1.01))
@@ -3606,18 +3595,13 @@ def handle_stock_stage_diagnostic(symbol_input: str, recipient: Optional[str] = 
     screener_lines = []
     qual_count = 0
     for k, name in ORDERED_SCREENERS:
-        v = screener_status.get(k, {})
-        is_qual = bool(v.get("qualified"))
         audit_obj = screener_audit.get(k) or screener_status.get(k) or {}
         is_qual = bool(audit_obj.get("qualified"))
         if is_qual:
             qual_count += 1
         icon = "✅" if is_qual else "❌"
-        r_text = _clean_reason(k, v.get("reason", ""), is_qual)
-        screener_lines.append(f"{icon} *{name}*: {r_text}")
-        status_label = "QUALIFIED" if is_qual else "REJECTED"
         r_text = _clean_reason(k, audit_obj.get("reason", ""), is_qual)
-        screener_lines.append(f"{icon} *{name}* ({status_label})\n   └ _{r_text}_")
+        screener_lines.append(f"{icon} *{name}*: _{r_text}_")
 
     pivot_p = float(metrics.get("pivot_price") or (curr_p * 1.01))
     stop_l = float(metrics.get("stop_loss") or (pivot_p * 0.95))
@@ -3636,24 +3620,18 @@ def handle_stock_stage_diagnostic(symbol_input: str, recipient: Optional[str] = 
     else:
         breakout_catalyst = "Stage 4 Capitulation downtrend. Avoid buying or averaging down on declining prices."
 
-    sl_pct = ((stop_l - pivot_p) / pivot_p * 100.0) if pivot_p > 0 else -5.0
+    sl_pct = ((stop_l - curr_p) / curr_p * 100.0) if curr_p > 0 else -5.0
     t1_pct = ((target_1 - pivot_p) / pivot_p * 100.0) if pivot_p > 0 else 10.0
     t2_pct = ((target_2 - pivot_p) / pivot_p * 100.0) if pivot_p > 0 else 20.0
     comp_disp = comp_name[:28] if comp_name != base_sym else base_sym
 
-    comp_disp = comp_name[:24] if comp_name != base_sym else base_sym
-
     body_lines = [
-        f"🔬 *{base_sym} • 11-SCREENER QUANT MATRIX*",
-        f"*{comp_disp}*",
-        "🏛️ *STAN WEINSTEIN & DAVID RYAN 4-STAGE ENGINE*",
-        f"*{comp_disp} ({base_sym})* • ₹{curr_p:,.2f} ({day_chg:+.2f}%)",
+        f"🔬 *{base_sym} • 11-SCREENER & 4-STAGE QUANT MATRIX*",
+        f"🏛️ *{comp_disp}* • Live CMP: *₹{curr_p:,.2f}* ({day_chg:+.2f}%)",
         "━━━━━━━━━━━━━━━━━━━━",
-        f"💰 *LTP*: ₹ {curr_p:,.1f} ({day_chg:+.2f}%) • {stage_badge}",
-        f"• 30W Slope: {slope:+.1f}% | 52W High Dist: {dist_high:.1f}%\n",
-        f"🎯 *11-SCREENER ALIGNMENT ({qual_count}/11 QUALIFIED)*:"
-        f"🎯 *STAGE STATUS:*\n{verdict_badge}",
-        f"📌 *Executive Summary & Recommendation:*\n_{verdict_summary}_\n",
+        f"🎯 *STAGE STATUS*: {verdict_badge}",
+        f"• *11-Screener Alignment*: `{qual_count}/11` Qualified | 30W Slope: *{slope:+.1f}%* | 52W High: *{dist_high:+.1f}%*",
+        f"📌 *Executive Summary*: _{verdict_summary}_\n",
         "📊 *KEY TECHNICAL METRICS:*",
         f"• 30-Wk MA Slope: *{slope:+.2f}%*",
         f"• 50-Day EMA: *₹{ema_50:,.2f}*",
@@ -3664,13 +3642,18 @@ def handle_stock_stage_diagnostic(symbol_input: str, recipient: Optional[str] = 
         f"🎯 *11-SCREENER QUALIFICATION ({qual_count}/11 QUALIFIED):*"
     ]
     body_lines.extend(screener_lines)
-    body_lines.append("\n🎯 *Execution Plan & Risk Guard:*")
-    body_lines.append(f"• Pivot: ₹ {pivot_p:,.1f} | SL: ₹ {stop_l:,.1f} ({sl_pct:.1f}%)")
-    body_lines.append(f"• T1: ₹ {target_1:,.1f} (+{t1_pct:.1f}%) | T2: ₹ {target_2:,.1f} (+{t2_pct:.1f}%)")
+    if stage_num in (3, 4) or curr_p < pivot_p * 0.92:
+        body_lines.append("\n🎯 *Reclaim & Risk Levels (Wait for Stage 2):*")
+        body_lines.append(f"• Reclaim Pivot: ₹ {pivot_p:,.1f} | Current Risk Floor: ₹ {stop_l:,.1f} ({sl_pct:+.1f}% vs CMP)")
+        body_lines.append(f"• Post-Reclaim Targets (from Pivot): T1 ₹ {target_1:,.1f} (+{t1_pct:.1f}%) | T2 ₹ {target_2:,.1f} (+{t2_pct:.1f}%)")
+    else:
+        body_lines.append("\n🎯 *Execution Plan & Risk Guard:*")
+        body_lines.append(f"• Pivot: ₹ {pivot_p:,.1f} | SL: ₹ {stop_l:,.1f} ({sl_pct:+.1f}% vs CMP)")
+        body_lines.append(f"• T1: ₹ {target_1:,.1f} (+{t1_pct:.1f}%) | T2: ₹ {target_2:,.1f} (+{t2_pct:.1f}%)")
     body_lines.append("\n━━━━━━━━━━━━━━━━━━━━")
     body_lines.append("📌 *KEY TAKEAWAYS & STRATEGIC ACTIONABLE INSIGHTS:*")
     body_lines.append(f"1️⃣ *Stage Cycle & Structural Position:*\nStock is currently in *{stage_name}* with a 30-week MA slope of {slope:+.2f}%. {verdict_summary}\n")
-    body_lines.append(f"2️⃣ *Key Technical Levels & Risk Plan:*\n• Pivot Resistance: *₹{pivot_p:,.2f}*\n• Protective Risk Stop: *₹{stop_l:,.2f}* ({sl_pct:.1f}%)\n• Target 1: *₹{target_1:,.2f}* (+{t1_pct:.1f}%)\n")
+    body_lines.append(f"2️⃣ *Key Technical Levels & Risk Plan:*\n• Pivot Resistance: *₹{pivot_p:,.2f}*\n• Protective Risk Stop: *₹{stop_l:,.2f}* ({sl_pct:+.1f}% vs CMP)\n• Post-Pivot Target 1: *₹{target_1:,.2f}* (+{t1_pct:.1f}% from Pivot)\n")
     body_lines.append(f"3️⃣ *Breakout Catalysts & Action Steps:*\n{breakout_catalyst}")
     body_lines.append("━━━━━━━━━━━━━━━━━━━━")
     body_lines.append("Tap below to view dark-mode chart or dossier:")
