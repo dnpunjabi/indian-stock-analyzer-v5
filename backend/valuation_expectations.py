@@ -437,7 +437,8 @@ def generate_valuation_expectations(
                 data = json.loads(row["payload_json"])
                 # Sanity guard: discard stale cache missing dual hurdles, layman summary, or with outdated EPS
                 is_valid = (
-                    "dual_growth_hurdles" in data
+                    data.get("engine_version") == 2
+                    and "dual_growth_hurdles" in data
                     and "layman_summary" in data
                     and data.get("current_pe", 0) > 0
                     and data.get("current_pe", 0) < 150
@@ -522,10 +523,10 @@ def generate_valuation_expectations(
     if bull_exit_pe <= base_exit_pe:
         bull_exit_pe = round(base_exit_pe * 1.15, 1)
 
-    # Realistic 5-Year EPS Growth Scenarios
-    bear_growth = max(5.0, round(hist_growth * 0.45, 1))  # Cyclical slowdown / margin compression
+    # Realistic 5-Year EPS Growth Scenarios (strictly monotonic: bear <= base <= bull)
     base_growth = round(hist_growth * 0.80, 1)            # Institutional base case (80% of historical pace)
-    bull_growth = round(hist_growth * 1.15, 1)            # High execution beat (115% of historical pace)
+    bear_growth = round(min(hist_growth * 0.45, base_growth), 1)  # Cyclical slowdown / margin compression
+    bull_growth = round(max(hist_growth * 1.15, base_growth), 1)  # High execution beat (115% of historical pace)
 
     bear_scenario = calculate_scenario(cmp_val, eps, bear_growth, bear_exit_pe, 5)
     base_scenario = calculate_scenario(cmp_val, eps, base_growth, base_exit_pe, 5)
@@ -565,12 +566,12 @@ def generate_valuation_expectations(
     roce = prof_data.get("roce_pct", 22.0)
     de = prof_data.get("debt_to_equity", 0.1)
 
-    sec_ind_low = f"{prof_data.get('sector', '')} {prof_data.get('industry', '')}".lower()
+    sec_ind_low = f"{prof_data.get('sector', '')} {prof_data.get('industry', '')} {comp_name}".lower()
     is_lending_fin = any(
         k in sec_ind_low for k in ("bank", "nbfc", "housing finance", "microfinance", "lending")
     ) or (de >= 0.8 and "financial" in sec_ind_low)
     is_cap_heavy = (not is_lending_fin) and (
-        de >= 1.0 or any(k in sec_ind_low for k in ("utilit", "power", "energy", "metal", "infra", "telecom", "steel", "cement", "real estate"))
+        de >= 1.0 or any(k in sec_ind_low for k in ("utilit", "power", "energy", "metal", "infra", "telecom", "steel", "cement", "real estate", "port", "shipping", "logistics", "aviation"))
     )
     elite_rich_ok = (
         (roe >= 15.0) if is_lending_fin
@@ -602,8 +603,13 @@ def generate_valuation_expectations(
             mos_status = "LOW_MARGIN_OF_SAFETY"
             mos_badge = "🔴 LOW MARGIN OF SAFETY (Priced for Perfection)"
             mos_color = "#f87171"
+            prot_note = (
+                f"rich multiple ({pe_current:.1f}x P/E) leaves little valuation cushion"
+                if (cfo_ratio >= 80.0 and de <= 0.6)
+                else f"at {pe_current:.1f}x P/E without sufficient balance sheet or cash conversion protection"
+            )
             mos_verdict = (
-                f"Elevated valuation risk. At {pe_current:.1f}x P/E without sufficient balance sheet or cash conversion protection, "
+                f"Elevated valuation risk. At {pe_current:.1f}x P/E, {prot_note}; "
                 f"any growth slowdown risks sharp multiple contraction. Market demands {implied_growth_flat}% annual growth."
             )
     elif implied_growth_flat <= (hist_growth * 0.65) and deep_bal_ok and bear_scenario["cagr_pct"] >= 4.0:
@@ -617,7 +623,11 @@ def generate_valuation_expectations(
         )
     elif implied_growth_flat > (hist_growth * 1.15) or bear_scenario["cagr_pct"] < -3.0:
         mos_status = "LOW_MARGIN_OF_SAFETY"
-        mos_badge = "🔴 LOW MARGIN OF SAFETY (Priced for Perfection)"
+        mos_badge = (
+            "🔴 LOW MARGIN OF SAFETY (Growth Execution Risk)"
+            if pe_current <= 16.0
+            else "🔴 LOW MARGIN OF SAFETY (Priced for Perfection)"
+        )
         mos_color = "#f87171"
         mos_verdict = (
             f"Demanding growth hurdle. Today's price requires {implied_growth_flat}% annual EPS growth "
@@ -658,10 +668,15 @@ def generate_valuation_expectations(
             f"({hist_growth}%/yr). Base Case expects +{base_scenario['cagr_pct']}% p.a. over 5 years. Accumulate during market pullbacks."
         )
     else:
-        layman_headline = "🔴 Plain English: Priced for Perfection — Vulnerable to De-Rating"
+        layman_headline = (
+            "🔴 Plain English: Modest Growth Hurdle vs Weak History — Execution Risk"
+            if (pe_current <= 16.0 and implied_growth_flat < 10.0)
+            else "🔴 Plain English: Priced for Perfection — Vulnerable to De-Rating"
+        )
         layman_verdict_badge = "High Expectations / Cautious"
+        growth_adj = "above-trend" if implied_growth_flat < 10.0 else "aggressive"
         layman_takeaway = (
-            f"The market demands aggressive profit growth ({implied_growth_flat}%/yr vs historical {hist_growth}%/yr) to justify current prices. "
+            f"The market demands {growth_adj} profit growth ({implied_growth_flat}%/yr vs historical {hist_growth}%/yr) to justify current prices. "
             f"Any earnings slowdown risks multiple compression. Prefer waiting for a price correction."
         )
 
@@ -677,9 +692,15 @@ def generate_valuation_expectations(
         f"or +{implied_growth_derated}%/yr if multiple derates to {bear_exit_pe:.1f}x (vs historical +{hist_growth:.1f}%/yr)."
     )
 
+    base_pe_label = "Flat PE" if abs(base_exit_pe - pe_current) < 0.2 else "Capped PE"
+    base_pe_desc = (
+        f"ZERO multiple expansion ({base_exit_pe:.1f}x exit PE)"
+        if abs(base_exit_pe - pe_current) < 0.2
+        else f"conservative multiple cap ({base_exit_pe:.1f}x vs {pe_current:.1f}x live PE)"
+    )
     if base_scenario['cagr_pct'] >= 0:
         return_plain = (
-            f"5-Year Wealth Expectation: Base Case assumes ZERO multiple expansion ({base_exit_pe:.1f}x exit PE) and +{base_growth}% EPS growth, "
+            f"5-Year Wealth Expectation: Base Case assumes {base_pe_desc} and +{base_growth}% EPS growth, "
             f"yielding around +{base_scenario['cagr_pct']}% per year (projected price: ₹{base_scenario['future_price']:,.2f})."
         )
     else:
@@ -726,7 +747,7 @@ def generate_valuation_expectations(
         f"• Valuation Verdict: {mos_verdict}\n\n"
         "📊 *5-YEAR INVESTOR RETURN ROADMAP (Expected Annualized CAGR)*:\n"
         f"• 🐻 Bear Case (+{bear_growth}% EPS | {bear_exit_pe:.1f}x PE Derating): ₹{bear_scenario['future_price']:,.2f} ({'+' if bear_scenario['cagr_pct'] >= 0 else ''}{bear_scenario['cagr_pct']}% p.a.)\n"
-        f"• ⚖️ Base Case (+{base_growth}% EPS | {base_exit_pe:.1f}x Flat PE): ₹{base_scenario['future_price']:,.2f} ({'+' if base_scenario['cagr_pct'] >= 0 else ''}{base_scenario['cagr_pct']}% p.a.)\n"
+        f"• ⚖️ Base Case (+{base_growth}% EPS | {base_exit_pe:.1f}x {base_pe_label}): ₹{base_scenario['future_price']:,.2f} ({'+' if base_scenario['cagr_pct'] >= 0 else ''}{base_scenario['cagr_pct']}% p.a.)\n"
         f"• 🐂 Bull Case (+{bull_growth}% EPS | {bull_exit_pe:.1f}x PE Re-rating): ₹{bull_scenario['future_price']:,.2f} ({'+' if bull_scenario['cagr_pct'] >= 0 else ''}{bull_scenario['cagr_pct']}% p.a.)\n"
         "*(Note: Base Case assumes zero multiple expansion—returns rely strictly on organic profit growth).*\n\n"
         "💡 *LONG-TERM ALLOCATION THESIS*:\n"
@@ -779,7 +800,7 @@ def generate_valuation_expectations(
     if mos_status == "QUALITY_MOAT_RICH_VALUATION":
         thesis_text = (
             f"{comp_name} possesses an elite structural moat, evidenced by return on capital (ROE: {prof_data['roe_pct']}% • ROCE: {prof_data['roce_pct']}%) "
-            f"and a virtually debt-free balance sheet (Debt/Equity: {prof_data['debt_to_equity']}). "
+            f"and a virtually debt-free balance sheet (Debt/Equity: {prof_data['debt_to_equity']:.2f}). "
             f"However, at a {pe_current:.1f}x multiple, the valuation is fully priced. Margin of safety comes from business quality and cash reserves, "
             f"not price discount. The Base Case offers +{base_scenario['cagr_pct']}% annualized CAGR strictly from business earnings compounding ({base_exit_pe:.1f}x flat multiple). "
             f"Long-term allocators should accumulate methodically on cyclical corrections."
@@ -792,7 +813,7 @@ def generate_valuation_expectations(
     else:
         thesis_text = (
             f"{comp_name} exhibits strong institutional compounding metrics with high capital efficiency (ROE: {prof_data['roe_pct']}% • ROCE: {prof_data['roce_pct']}%). "
-            f"The business maintains conservative balance sheet leverage (Debt/Equity: {prof_data['debt_to_equity']}), giving management significant runway to fund organic capacity expansion. "
+            f"The business maintains conservative balance sheet leverage (Debt/Equity: {prof_data['debt_to_equity']:.2f}), giving management significant runway to fund organic capacity expansion. "
             f"For disciplined long-term allocators, the Base Case provides an expected +{base_scenario['cagr_pct']}% annualized CAGR over a 5-year holding horizon. Accumulate methodically on cyclical dips."
         )
 
@@ -820,7 +841,7 @@ def generate_valuation_expectations(
             f"• Valuation Verdict: {mos_verdict}\n\n"
             "📊 *5-YEAR INVESTOR RETURN ROADMAP (Expected Annualized CAGR)*:\n"
             f"• 🐻 Bear Case (+{bear_growth}% EPS | {bear_exit_pe:.1f}x PE Derating): ₹{bear_scenario['future_price']:,.2f} ({'+' if bear_scenario['cagr_pct'] >= 0 else ''}{bear_scenario['cagr_pct']}% p.a.)\n"
-            f"• ⚖️ Base Case (+{base_growth}% EPS | {base_exit_pe:.1f}x Flat PE): ₹{base_scenario['future_price']:,.2f} ({'+' if base_scenario['cagr_pct'] >= 0 else ''}{base_scenario['cagr_pct']}% p.a.)\n"
+            f"• ⚖️ Base Case (+{base_growth}% EPS | {base_exit_pe:.1f}x {base_pe_label}): ₹{base_scenario['future_price']:,.2f} ({'+' if base_scenario['cagr_pct'] >= 0 else ''}{base_scenario['cagr_pct']}% p.a.)\n"
             f"• 🐂 Bull Case (+{bull_growth}% EPS | {bull_exit_pe:.1f}x PE Re-rating): ₹{bull_scenario['future_price']:,.2f} ({'+' if bull_scenario['cagr_pct'] >= 0 else ''}{bull_scenario['cagr_pct']}% p.a.)\n"
             "*(Note: Base Case assumes zero multiple expansion—returns rely strictly on organic profit growth).*\n\n"
             f"💡 *LONG-TERM ALLOCATION THESIS*:\n"
@@ -828,6 +849,7 @@ def generate_valuation_expectations(
         )
 
     result_payload = {
+        "engine_version": 2,
         "symbol": base_sym,
         "company_name": comp_name,
         "cmp": cmp_val,
