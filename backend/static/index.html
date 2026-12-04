@@ -1753,6 +1753,9 @@
                     <button class="nav-btn" id="tab-technical-scans-btn-desktop" data-tab-key="technical-scans" data-category="amber" onclick="window.switchTab && window.switchTab('technical-scans')" title="Technical Scans & Breakouts">
                         <span class="btn-icon">📊</span><span class="btn-text">Scans</span>
                     </button>
+                    <button class="nav-btn" id="tab-fii-buying-btn-desktop" data-tab-key="fii-buying" data-category="emerald" onclick="window.switchTab && window.switchTab('fii-buying')" title="Quarterly FII Accumulation & Live 1M Price Impact">
+                        <span class="btn-icon">🏦</span><span class="btn-text">FII Buying</span>
+                    </button>
                     <button class="nav-btn" id="tab-sector-radar-btn-desktop" data-tab-key="sector-radar" data-category="magenta" onclick="window.switchTab && window.switchTab('sector-radar')" title="Sector Momentum Radar">
                         <span class="btn-icon">🔥</span><span class="btn-text">Sector Radar</span>
                     </button>
@@ -1949,6 +1952,9 @@
                 </div>
                 <button class="nav-btn" id="tab-technical-scans-btn" data-title="Technical Scans & Breakouts">
                     <span class="btn-icon">⚡</span> <span class="btn-text">Technical Scans & Breakouts</span>
+                </button>
+                <button class="nav-btn" id="tab-fii-buying-btn" data-title="FII Buying & Early Opportunity" onclick="window.switchTab && window.switchTab('fii-buying')">
+                    <span class="btn-icon">🏦</span> <span class="btn-text">FII Buying</span>
                 </button>
 
                 <div class="nav-category-header">💼 Portfolio & Alerts</div>
@@ -2677,6 +2683,21 @@
                             <div>• <strong>Volume Z-Score:</strong> <span id="drawer-deliv-zscore" style="color: #38bdf8; font-weight: 700;">--</span></div>
                             <div>• <strong>Demat Shares:</strong> <span id="drawer-deliv-qty">--</span></div>
                             <div style="grid-column: span 2;">• <strong>Total Traded Qty:</strong> <span id="drawer-traded-qty">--</span></div>
+                        </div>
+                    </div>
+
+                    <!-- FII Buying & Price Impact Prospectus Box -->
+                    <div id="drawer-fii-box" class="tech-delivery-box" style="display: none;">
+                        <div style="font-size: 13px; font-weight: 700; color: #10b981; display: flex; align-items: center; gap: 6px;">
+                            <span>🏦</span> <span>FII Buying &amp; Price Impact (<span id="drawer-fii-qtr">Latest Qtr</span>)</span>
+                        </div>
+                        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; font-size: 12.5px; color: var(--text-primary);">
+                            <div>• <strong>FII Stake:</strong> <span id="drawer-fii-range" style="color: #10b981; font-weight: 700;">--</span></div>
+                            <div>• <strong>FII QoQ Delta:</strong> <span id="drawer-fii-delta" style="color: #10b981; font-weight: 800;">--</span></div>
+                            <div>• <strong>1M Price Impact:</strong> <span id="drawer-fii-1m" style="color: #38bdf8; font-weight: 700;">--</span></div>
+                            <div>• <strong>Stage Tag:</strong> <span id="drawer-fii-stage" style="font-weight: 700;">--</span></div>
+                            <div>• <strong>DII Stake:</strong> <span id="drawer-fii-dii">--</span></div>
+                            <div>• <strong>Cache Date:</strong> <span id="drawer-fii-updated">--</span></div>
                         </div>
                     </div>
 
@@ -8680,6 +8701,116 @@
                     </div>
 
                     <div id="shark-alerts-container"></div>
+                </div>
+            </section>
+
+            <!-- ═════════════════════════════════════════════════════════════════ -->
+            <!-- SECTION: FII BUYING & EARLY OPPORTUNITY RADAR                     -->
+            <!-- ═════════════════════════════════════════════════════════════════ -->
+            <section class="workspace-tab" id="tab-fii-buying" style="display: none; font-family: 'Inter', sans-serif;">
+                <div class="tech-scans-hero-header no-print" style="margin-bottom: 24px; border-radius: 16px; background: linear-gradient(135deg, rgba(15, 23, 42, 0.95), rgba(30, 41, 59, 0.92), rgba(15, 23, 42, 0.95)); border: 1px solid rgba(16, 185, 129, 0.35); backdrop-filter: blur(20px); padding: 22px 28px; box-shadow: 0 12px 32px -4px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.1); position: relative; overflow: hidden; font-family: 'Outfit', 'Inter', sans-serif;">
+                    <div style="position: absolute; top: -50px; right: -50px; width: 240px; height: 240px; background: radial-gradient(circle, rgba(16, 185, 129, 0.22), transparent 70%); pointer-events: none; border-radius: 50%;"></div>
+                    <div style="position: relative; z-index: 2; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 16px;">
+                        <div>
+                            <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 6px; flex-wrap: wrap;">
+                                <span style="background: rgba(16, 185, 129, 0.16); border: 1px solid rgba(16, 185, 129, 0.4); color: #34d399; font-size: 11px; font-weight: 800; padding: 3px 10px; border-radius: 4px; text-transform: uppercase; letter-spacing: 0.5px;">
+                                    FII ACCUMULATION RADAR
+                                </span>
+                                <span style="color: #94a3b8; font-size: 12px;">Quarterly FII Δ &ge; +0.5% + Live 1M Price Impact</span>
+                            </div>
+                            <h2 style="margin: 0; font-size: 20px; font-weight: 800; color: #f8fafc;">
+                                🏦 FII Buying &amp; Early Opportunity
+                            </h2>
+                            <p style="margin: 4px 0 0 0; font-size: 12.5px; color: #94a3b8; max-width: 720px;">
+                                Tracks NSE 500 equities where Foreign Institutional Investors increased stake by &ge; +0.5% QoQ (excluding fallbacks), paired with live 1-month return &amp; RSI to spot early consolidation before extended breakouts.
+                            </p>
+                        </div>
+                        <div style="display: flex; align-items: center; gap: 12px; background: rgba(0, 0, 0, 0.35); border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 10px; padding: 8px 14px;">
+                            <div style="display: flex; flex-direction: column;">
+                                <span style="font-size: 11px; font-weight: 700; color: #94a3b8; text-transform: uppercase;">Rule Filter</span>
+                                <span style="font-size: 13.5px; font-weight: 800; color: #34d399; font-family: monospace;">FII Δ &ge; +0.5%</span>
+                            </div>
+                            <div style="width: 1px; height: 26px; background: rgba(255,255,255,0.1);"></div>
+                            <div style="display: flex; flex-direction: column; align-items: flex-end;">
+                                <span style="font-size: 11px; font-weight: 700; color: #94a3b8; text-transform: uppercase;">Price Feed</span>
+                                <span style="font-size: 12.5px; font-weight: 800; color: #38bdf8;">LIVE OHLCV</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="card" style="padding: 24px; box-sizing: border-box; display: flex; flex-direction: column; gap: 18px;">
+                    <div class="sector-radar-header-wrap" style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border-glass); padding-bottom: 14px; flex-wrap: wrap; gap: 12px;">
+                        <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                            <input type="text" id="fii-buying-search" placeholder="🔍 Search symbol / sector..." style="background: var(--bg-glass-input); border: 1px solid var(--border-glass); border-radius: 6px; padding: 6px 12px; color: var(--text-primary); font-size: 13.5px; width: 200px; outline: none;">
+                            <span id="fii-buying-count-badge" class="events-count-badge" style="background: var(--color-primary); color: #000; font-size: 13px; font-weight: 700; padding: 2px 10px; border-radius: 10px;">0 Stocks</span>
+                        </div>
+                        <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
+                            <span id="fii-buying-sync-time" style="font-size: 13px; color: var(--text-muted); font-family: 'Inter';">Not synced yet</span>
+                            <button id="fii-buying-refresh-btn" class="btn-secondary" style="font-family: 'Outfit'; font-weight: 600; font-size: 13.5px; height: 32px; padding: 0 14px; border-radius: 6px; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; background: var(--bg-glass); border: 1px solid var(--border-glass); color: var(--text-secondary);">
+                                ↻ Refresh FII Scan
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Opportunity Stage Filter Pills -->
+                    <div style="display: flex; gap: 8px; flex-wrap: wrap; padding-bottom: 10px; border-bottom: 1px solid var(--border-glass);">
+                        <button id="fii-stage-pill-all" class="tech-scan-tab-btn active" style="background: rgba(16, 185, 129, 0.16); border: 1px solid rgba(16, 185, 129, 0.45); color: var(--text-primary); padding: 5px 12px; font-size: 13px; border-radius: 6px; cursor: pointer; font-weight: 700;">
+                            All Qualifying (<span id="fii-count-all">0</span>)
+                        </button>
+                        <button id="fii-stage-pill-early" class="tech-scan-tab-btn" style="background: transparent; border: 1px solid var(--border-glass); color: var(--text-secondary); padding: 5px 12px; font-size: 13px; border-radius: 6px; cursor: pointer; font-weight: 700;">
+                            🟢 Early (&le;+8% 1M) (<span id="fii-count-early">0</span>)
+                        </button>
+                        <button id="fii-stage-pill-breakout" class="tech-scan-tab-btn" style="background: transparent; border: 1px solid var(--border-glass); color: var(--text-secondary); padding: 5px 12px; font-size: 13px; border-radius: 6px; cursor: pointer; font-weight: 700;">
+                            🚀 Breakout (+8% to +25%) (<span id="fii-count-breakout">0</span>)
+                        </button>
+                        <button id="fii-stage-pill-extended" class="tech-scan-tab-btn" style="background: transparent; border: 1px solid var(--border-glass); color: var(--text-secondary); padding: 5px 12px; font-size: 13px; border-radius: 6px; cursor: pointer; font-weight: 700;">
+                            ⚠️ Extended (&gt;+25% / RSI&gt;72) (<span id="fii-count-extended">0</span>)
+                        </button>
+                    </div>
+
+                    <!-- Scrollable Responsive Table -->
+                    <div class="tech-scans-table-container" style="overflow-x: auto; width: 100%; border-radius: 8px; border: 1px solid var(--border-glass);">
+                        <table style="width: 100%; border-collapse: collapse; text-align: left; font-size: 13.5px; font-family: 'Inter', sans-serif;">
+                            <thead>
+                                <tr class="sticky-tech-scan-header" style="border-bottom: 1px solid var(--border-glass); color: var(--text-secondary); font-weight: 700; height: 36px; text-transform: uppercase; font-size: 12.5px; user-select: none;">
+                                    <th class="col-hide-mobile" style="width: 40px; padding: 6px 12px;">#</th>
+                                    <th class="fii-sortable-header" data-sort="symbol" style="width: 100px; padding: 6px 12px; cursor: pointer;">Ticker <span class="sort-direction"></span></th>
+                                    <th class="fii-sortable-header" data-sort="name" style="padding: 6px 12px; cursor: pointer;">Company Name <span class="sort-direction"></span></th>
+                                    <th class="fii-sortable-header col-hide-mobile" data-sort="sector" style="width: 140px; padding: 6px 12px; cursor: pointer;">Sector <span class="sort-direction"></span></th>
+                                    <th class="fii-sortable-header col-hide-mobile" data-sort="segment" style="width: 95px; padding: 6px 12px; cursor: pointer;">Cap <span class="sort-direction"></span></th>
+                                    <th class="fii-sortable-header" data-sort="price" style="width: 115px; padding: 6px 12px; text-align: right; cursor: pointer;">CMP / Chg <span class="sort-direction"></span></th>
+                                    <th class="fii-sortable-header" data-sort="fii_delta" style="width: 155px; padding: 6px 12px; text-align: right; cursor: pointer;">FII Δ (Prev→Curr) <span class="sort-direction"></span></th>
+                                    <th class="fii-sortable-header" data-sort="move_1m_pct" style="width: 105px; padding: 6px 12px; text-align: right; cursor: pointer;">1M Impact <span class="sort-direction"></span></th>
+                                    <th class="fii-sortable-header" data-sort="stage" style="width: 155px; padding: 6px 12px; text-align: center; cursor: pointer;">Opportunity <span class="sort-direction"></span></th>
+                                </tr>
+                            </thead>
+                            <tbody id="fii-buying-table-body">
+                                <tr>
+                                    <td colspan="9" class="recent-research-empty" style="padding: 32px 0; text-align: center;">Open FII Buying tab to load institutional accumulation signals...</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <!-- Full Pagination Controls (All Qualifying Records) -->
+                    <div id="fii-buying-pagination" class="no-print" style="display: none; justify-content: space-between; align-items: center; padding: 10px 15px; background: rgba(255,255,255,0.02); border: 1px solid var(--border-glass); border-radius: 8px; flex-wrap: wrap; gap: 10px;">
+                        <button class="btn-secondary" id="fii-buying-prev-btn" style="font-size: 13px; padding: 4px 12px; height: auto;" disabled>◀ Prev</button>
+                        <div style="display: flex; align-items: center; gap: 15px; flex-wrap: wrap;">
+                            <span id="fii-buying-page-info" style="font-size: 13.5px; font-weight: 600; color: var(--text-secondary);">Page 1 of 1</span>
+                            <div style="display: flex; align-items: center; gap: 6px; border-left: 1px solid var(--border-glass); padding-left: 15px;">
+                                <span style="font-size: 13px; color: var(--text-secondary);">Records per page:</span>
+                                <select id="fii-buying-pagesize-select" style="background: var(--bg-glass-input); border: 1px solid var(--border-glass); color: var(--text-primary); border-radius: 4px; padding: 2px 8px; font-size: 13px; cursor: pointer; outline: none; height: 26px;">
+                                    <option value="5">5</option>
+                                    <option value="10" selected>10</option>
+                                    <option value="20">20</option>
+                                    <option value="50">50</option>
+                                    <option value="100">100</option>
+                                </select>
+                            </div>
+                        </div>
+                        <button class="btn-secondary" id="fii-buying-next-btn" style="font-size: 13px; padding: 4px 12px; height: auto;" disabled>Next ▶</button>
+                    </div>
                 </div>
             </section>
 
@@ -14958,6 +15089,7 @@
                                         <span class="rs-nl-template-pill" data-template="Scan for stocks with delivery percentage above 55% and delivery Z-Score above 2.0" style="font-size: 12.5px; padding: 3px 6px; border-radius: 4px; background: rgba(255,255,255,0.02); border: 1px solid var(--border-glass); color: var(--text-secondary); cursor: pointer; transition: all 0.2s; display: inline-block;">🏛️ Institutional Absorption</span>
                                         <span class="rs-nl-template-pill" data-template="Scan for stocks with VSA setup confirming demand and volume ratio above 1.5" style="font-size: 12.5px; padding: 3px 6px; border-radius: 4px; background: rgba(255,255,255,0.02); border: 1px solid var(--border-glass); color: var(--text-secondary); cursor: pointer; transition: all 0.2s; display: inline-block;">📊 VSA Smart Money Demand</span>
                                         <span class="rs-nl-template-pill" data-template="Scan for stocks with institutional holding above 30%" style="font-size: 12.5px; padding: 3px 6px; border-radius: 4px; background: rgba(255,255,255,0.02); border: 1px solid var(--border-glass); color: var(--text-secondary); cursor: pointer; transition: all 0.2s; display: inline-block;">💼 Heavy Institutional Holding</span>
+                                        <span class="rs-nl-template-pill" data-template="Scan for stocks with quarterly FII buying >= 0.5%" style="font-size: 12.5px; padding: 3px 6px; border-radius: 4px; background: rgba(255,255,255,0.02); border: 1px solid var(--border-glass); color: var(--text-secondary); cursor: pointer; transition: all 0.2s; display: inline-block;">🏦 FII Accumulation (+0.5% QoQ)</span>
                                         <span class="rs-nl-template-pill" data-template="Scan for stocks with volume less than 0.5x average inside a tight price consolidation" style="font-size: 12.5px; padding: 3px 6px; border-radius: 4px; background: rgba(255,255,255,0.02); border: 1px solid var(--border-glass); color: var(--text-secondary); cursor: pointer; transition: all 0.2s; display: inline-block;">📊 Dry Volume Consolidation</span>
                                     </div>
                                 </details>
@@ -15077,6 +15209,7 @@
                                     <option value="COMBO_SHORT_TERM_REVERSION">Combo: Short Pullback in Uptrend (Below SMA50 + SMA200)</option>
                                     <option value="COMBO_BB_SQUEEZE_BREAK">Combo: BB Squeeze Breakout (Narrow Bands + Vol Surge)</option>
                                     <option value="COMBO_CONTRARIAN_VALUE">Combo: Contrarian Value Play (PE < 12 + Below SMA200 + RSI < 30)</option>
+                                    <option value="COMBO_FII_BUYING">Combo: FII Buying Accumulation (+0.5% QoQ)</option>
                                 </select>
                                 <div id="rule-scanner-strategy-guide" style="font-size: 12.5px; color: var(--text-secondary); line-height: 1.35; margin-top: 6px; padding: 8px 10px; border-radius: 6px; background: rgba(255, 255, 255, 0.02); border: 1px dashed var(--border-glass); box-sizing: border-box; transition: all 0.2s ease;">
                                     <span id="rule-scanner-strategy-text"><strong>RSI-14:</strong> Scans the universe for stocks crossing momentum boundaries. RSI &lt; 30 captures oversold candidates with potential reversal setups.</span>
@@ -18539,6 +18672,7 @@
     <!-- Modernization Custom Layer -->
     <script src="modernizer.js?v=8.53"></script>
     <script src="shark_radar.js?v=5.0.6"></script>
+    <script src="fii_buying.js?v=5.0.0"></script>
 
     <!-- Mobile Frosted Glass Slide-up Details Bottom Sheet -->
     <div id="mobile-details-bottom-sheet" class="mobile-bottom-sheet no-print" style="display: none;">

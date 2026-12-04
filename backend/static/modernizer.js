@@ -500,7 +500,8 @@
             'tab-watchlist-btn': 'list',
             'tab-portfolio-btn': 'pie-chart',
             'tab-alerts-btn': 'bell',
-            'tab-learning-btn': 'graduation-cap'
+            'tab-learning-btn': 'graduation-cap',
+            'tab-fii-buying-btn': 'landmark'
         };
 
         // Replace emojis in side navigations
@@ -6340,7 +6341,8 @@
             sma_100_pullback: { header: 'SMA-100 Dist', drawerLabel: 'SMA-100 Dist', badge: '100MA Support', badgeClass: 'pullback-100', sentimentClass: 'buy', sentimentText: '100MA SUPPORT' },
             sma_200_pullback: { header: 'SMA-200 Dist', drawerLabel: 'SMA-200 Dist', badge: '200MA Support', badgeClass: 'pullback-200', sentimentClass: 'buy', sentimentText: '200MA SUPPORT' },
             fib_618_support: { header: 'Fib 61.8% Dist', drawerLabel: 'Fib 61.8% Dist', badge: '61.8% Fib', badgeClass: 'fib-618', sentimentClass: 'buy', sentimentText: '61.8% FIB' },
-            fib_500_support: { header: 'Fib 50.0% Dist', drawerLabel: 'Fib 50.0% Dist', badge: '50.0% Fib', badgeClass: 'fib-500', sentimentClass: 'buy', sentimentText: '50.0% FIB' }
+            fib_500_support: { header: 'Fib 50.0% Dist', drawerLabel: 'Fib 50.0% Dist', badge: '50.0% Fib', badgeClass: 'fib-500', sentimentClass: 'buy', sentimentText: '50.0% FIB' },
+            fii_buying: { header: 'FII QoQ Δ', drawerLabel: 'FII QoQ Delta', badge: 'FII Buying', badgeClass: 'buy', sentimentClass: 'buy', sentimentText: 'FII BUYING' }
         };
         const getTechnicalScanMeta = (scanKey) => TECHNICAL_SCAN_META[scanKey] || {
             header: 'Scan Detail', drawerLabel: 'Scan Detail', badge: 'BULLISH', badgeClass: 'momentum-bull', sentimentClass: 'buy', sentimentText: 'BULLISH'
@@ -6860,8 +6862,15 @@
 
                 if (symEl) symEl.innerText = cleanSym;
                 if (badgeEl) {
-                    badgeEl.className = `signal-badge ${scanMeta.sentimentClass}`;
-                    badgeEl.innerText = scanMeta.sentimentText;
+                    const isFiiStage = resolvedScan === 'fii_buying' && item.stage;
+                    const badgeCls = isFiiStage
+                        ? (item.stage === 'EARLY' ? 'buy' : (item.stage === 'BREAKOUT' ? 'volume-surge' : 'hold'))
+                        : scanMeta.sentimentClass;
+                    const badgeTxt = isFiiStage
+                        ? (item.stage === 'EARLY' ? '🟢 EARLY' : (item.stage === 'BREAKOUT' ? '🚀 BREAKOUT' : '⚠️ EXTENDED'))
+                        : scanMeta.sentimentText;
+                    badgeEl.className = `signal-badge ${badgeCls}`;
+                    badgeEl.innerText = badgeTxt;
                 }
                 if (nameEl) nameEl.innerText = compName;
                 if (cmpEl) cmpEl.innerText = `₹${item.price || '--'}`;
@@ -6908,6 +6917,39 @@
                         if (tradedEl) tradedEl.innerText = item.traded_qty ? Number(item.traded_qty).toLocaleString('en-IN') + ' Shares' : '--';
                     } else {
                         delivBox.style.display = 'none';
+                    }
+                }
+
+                // FII Buying & Price Impact box (shown only for FII Buying rows)
+                const fiiBox = document.getElementById('drawer-fii-box');
+                if (fiiBox) {
+                    if (resolvedScan === 'fii_buying' && item.fii_delta !== undefined) {
+                        fiiBox.style.display = 'block';
+                        const qEl = document.getElementById('drawer-fii-qtr');
+                        const rEl = document.getElementById('drawer-fii-range');
+                        const dEl = document.getElementById('drawer-fii-delta');
+                        const mEl = document.getElementById('drawer-fii-1m');
+                        const sEl = document.getElementById('drawer-fii-stage');
+                        const diiEl = document.getElementById('drawer-fii-dii');
+                        const uEl = document.getElementById('drawer-fii-updated');
+                        const m1 = Number(item.move_1m_pct || 0);
+                        if (qEl) qEl.innerText = item.quarter || 'Latest Qtr';
+                        if (rEl) rEl.innerText = `${Number(item.fii_prev || 0).toFixed(2)}% → ${Number(item.fii_curr || 0).toFixed(2)}%`;
+                        if (dEl) dEl.innerText = `+${Number(item.fii_delta || 0).toFixed(2)}%`;
+                        if (mEl) {
+                            mEl.innerText = `${m1 >= 0 ? '+' : ''}${m1.toFixed(2)}%`;
+                            mEl.style.color = m1 > 25 ? '#f59e0b' : (m1 >= 0 ? '#10b981' : '#ef4444');
+                        }
+                        if (sEl) sEl.innerText = item.stage === 'EARLY' ? '🟢 Early' : (item.stage === 'BREAKOUT' ? '🚀 Breakout' : '⚠️ Extended');
+                        if (diiEl) {
+                            const diiStr = `${Number(item.dii_curr || 0).toFixed(2)}%`;
+                            diiEl.innerText = item.dii_delta !== null && item.dii_delta !== undefined
+                                ? `${diiStr} (${item.dii_delta >= 0 ? '+' : ''}${Number(item.dii_delta).toFixed(2)}%)`
+                                : diiStr;
+                        }
+                        if (uEl) uEl.innerText = item.updated_at || '--';
+                    } else {
+                        fiiBox.style.display = 'none';
                     }
                 }
 

@@ -1795,6 +1795,7 @@ const tabs = {
     trades: document.getElementById('tab-trades'),
     learning: document.getElementById('tab-learning'),
     'technical-scans': document.getElementById('tab-technical-scans'),
+    'fii-buying': document.getElementById('tab-fii-buying'),
     'interactive-chart': document.getElementById('tab-interactive-chart')
 };
 
@@ -1821,7 +1822,8 @@ const tabBtns = {
     events: document.getElementById('tab-events-btn'),
     trades: document.getElementById('tab-trades-btn'),
     learning: document.getElementById('tab-learning-btn'),
-    'technical-scans': document.getElementById('tab-technical-scans-btn')
+    'technical-scans': document.getElementById('tab-technical-scans-btn'),
+    'fii-buying': document.getElementById('tab-fii-buying-btn') || document.getElementById('tab-fii-buying-btn-desktop')
 };
 
 // Initialize Application
@@ -2818,6 +2820,10 @@ function switchTab(tabKey, options = {}) {
     if (tabKey === 'shark-radar' || tabKey === 'shark') {
         if (typeof window.loadSharkRadarData === 'function') window.loadSharkRadarData(false);
         if (!options?.preserveAccordion && typeof window.openSharkAccordion === 'function') window.openSharkAccordion();
+    }
+
+    if (tabKey === 'fii-buying' || tabKey === 'fii') {
+        if (typeof window.loadFiiBuyingData === 'function') window.loadFiiBuyingData(false);
     }
 
     if (tabKey === 'portfolio') {
@@ -29343,7 +29349,8 @@ const RULE_SCANNER_STRATEGY_GUIDE = {
     'COMBO_EARNINGS_ACCUMULATION': '<strong>Combo: PE Value Accumulation:</strong> Undervalued stocks (P/E &lt; 20) experiencing significant volume accumulation (&gt; 2x).',
     'COMBO_SHORT_TERM_REVERSION': '<strong>Combo: Short Pullback in Uptrend:</strong> Minor pullback setup where price drops below 50 SMA but stays above 200 SMA.',
     'COMBO_BB_SQUEEZE_BREAK': '<strong>Combo: BB Squeeze Breakout:</strong> Volatility squeeze breakout where Bollinger Band width is narrow and price breaks above upper band on high volume.',
-    'COMBO_CONTRARIAN_VALUE': '<strong>Combo: Contrarian Value Play:</strong> Extreme value setups where P/E &lt; 12, price is below 200 SMA, and RSI is deeply oversold (&lt; 30).'
+    'COMBO_CONTRARIAN_VALUE': '<strong>Combo: Contrarian Value Play:</strong> Extreme value setups where P/E &lt; 12, price is below 200 SMA, and RSI is deeply oversold (&lt; 30).',
+    'COMBO_FII_BUYING': '<strong>Combo: FII Buying Accumulation:</strong> Screens NSE 500 stocks where quarterly Foreign Institutional shareholding increased by at least the target % QoQ (default +0.5%).'
 };
 
 const RULE_SCANNER_COND_LABELS = {
@@ -29382,7 +29389,8 @@ const RULE_SCANNER_COND_LABELS = {
     'COMBO_EARNINGS_ACCUMULATION': 'Combo: PE Value Accumulation',
     'COMBO_SHORT_TERM_REVERSION': 'Combo: Short Pullback in Uptrend',
     'COMBO_BB_SQUEEZE_BREAK': 'Combo: BB Squeeze Breakout',
-    'COMBO_CONTRARIAN_VALUE': 'Combo: Contrarian Value Play'
+    'COMBO_CONTRARIAN_VALUE': 'Combo: Contrarian Value Play',
+    'COMBO_FII_BUYING': 'Combo: FII Buying (+0.5% QoQ)'
 };
 
 

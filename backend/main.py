@@ -3850,95 +3850,107 @@ async def ask_fuzzy_ai_assistant(req: FuzzyAskRequest):
 
 _LIVE_SCAN_CACHE = {"ts": 0.0, "data": {}}
 _LIVE_SCAN_TTL_SECONDS = 300
+_FII_BUYING_CACHE = {"ts": 0.0, "min_delta": None, "payload": None}
 
 
-def _fetch_live_technical_snapshot(symbols):
-    """Fetch 1Y daily OHLCV in one batch via yfinance and compute live CMP, gap, 52W, RSI-14, SMAs, volume ratio, and Fib levels."""
-    import time
+def _compute_ohlcv_snapshot_batch(symbols):
+    """Fetch 1Y daily OHLCV in one batch via yfinance and compute CMP, gap, 1M return, 52W, RSI-14, SMAs, volume ratio, and Fib levels."""
     import pandas as pd
     import yfinance as yf
-
-    now = time.time()
-    if _LIVE_SCAN_CACHE["data"] and (now - _LIVE_SCAN_CACHE["ts"]) < _LIVE_SCAN_TTL_SECONDS:
-        return _LIVE_SCAN_CACHE["data"]
 
     clean_syms = [s for s in dict.fromkeys(symbols) if s and "DUMMY" not in s]
     if not clean_syms:
         return {}
 
     result = {}
-    try:
-        df = yf.download(
-            clean_syms,
-            period="1y",
-            interval="1d",
-            group_by="ticker",
-            progress=False,
-            threads=True,
-        )
-        if df is None or df.empty:
-            return _LIVE_SCAN_CACHE["data"]
+    df = yf.download(
+        clean_syms,
+        period="1y",
+        interval="1d",
+        group_by="ticker",
+        progress=False,
+        threads=True,
+    )
+    if df is None or df.empty:
+        return {}
 
-        is_multi = isinstance(df.columns, pd.MultiIndex)
-        for sym in clean_syms:
-            try:
-                sub = df[sym] if is_multi else df
-                sub = sub.dropna(subset=["Open", "High", "Low", "Close"])
-                if len(sub) < 2:
-                    continue
-                close = sub["Close"]
-                today_open = float(sub["Open"].iloc[-1])
-                prev_close = float(close.iloc[-2])
-                live_cmp = float(close.iloc[-1])
-                high_52w = float(sub["High"].max())
-                low_52w = float(sub["Low"].min())
-                if live_cmp <= 0 or high_52w <= 0:
-                    continue
-
-                rsi_val = None
-                if len(close) >= 15:
-                    delta = close.diff()
-                    gain = delta.clip(lower=0).ewm(alpha=1 / 14, min_periods=14, adjust=False).mean()
-                    loss = (-delta.clip(upper=0)).ewm(alpha=1 / 14, min_periods=14, adjust=False).mean()
-                    last_loss = float(loss.iloc[-1])
-                    last_gain = float(gain.iloc[-1])
-                    if not pd.isna(last_gain) and not pd.isna(last_loss):
-                        if last_loss == 0:
-                            rsi_val = 100.0 if last_gain > 0 else 50.0
-                        else:
-                            rs = last_gain / last_loss
-                            rsi_val = 100.0 - (100.0 / (1.0 + rs))
-
-                vol_ratio = None
-                if "Volume" in sub and len(sub) >= 21:
-                    vol_s = sub["Volume"].dropna()
-                    if len(vol_s) >= 21:
-                        avg20 = float(vol_s.iloc[-21:-1].mean())
-                        if avg20 > 0:
-                            vol_ratio = float(vol_s.iloc[-1] / avg20)
-
-                sma50 = float(close.rolling(50).mean().iloc[-1]) if len(close) >= 50 else None
-                sma100 = float(close.rolling(100).mean().iloc[-1]) if len(close) >= 100 else None
-                sma200 = float(close.rolling(200).mean().iloc[-1]) if len(close) >= 200 else None
-                diff_52w = high_52w - low_52w
-
-                result[sym] = {
-                    "open": today_open,
-                    "prev_close": prev_close,
-                    "cmp": live_cmp,
-                    "high_52w": high_52w,
-                    "low_52w": low_52w,
-                    "rsi": rsi_val,
-                    "vol_ratio": vol_ratio,
-                    "sma_50": sma50 if sma50 and not pd.isna(sma50) else None,
-                    "sma_100": sma100 if sma100 and not pd.isna(sma100) else None,
-                    "sma_200": sma200 if sma200 and not pd.isna(sma200) else None,
-                    "fib_618": high_52w - 0.618 * diff_52w,
-                    "fib_500": high_52w - 0.500 * diff_52w,
-                }
-            except Exception:
+    is_multi = isinstance(df.columns, pd.MultiIndex)
+    for sym in clean_syms:
+        try:
+            sub = df[sym] if is_multi else df
+            sub = sub.dropna(subset=["Open", "High", "Low", "Close"])
+            if len(sub) < 2:
+                continue
+            close = sub["Close"]
+            today_open = float(sub["Open"].iloc[-1])
+            prev_close = float(close.iloc[-2])
+            live_cmp = float(close.iloc[-1])
+            high_52w = float(sub["High"].max())
+            low_52w = float(sub["Low"].min())
+            if live_cmp <= 0 or high_52w <= 0:
                 continue
 
+            base_1m = float(close.iloc[-22]) if len(close) >= 22 else float(close.iloc[0])
+            move_1m_pct = round(((live_cmp - base_1m) / base_1m) * 100, 2) if base_1m > 0 else 0.0
+
+            rsi_val = None
+            if len(close) >= 15:
+                delta = close.diff()
+                gain = delta.clip(lower=0).ewm(alpha=1 / 14, min_periods=14, adjust=False).mean()
+                loss = (-delta.clip(upper=0)).ewm(alpha=1 / 14, min_periods=14, adjust=False).mean()
+                last_loss = float(loss.iloc[-1])
+                last_gain = float(gain.iloc[-1])
+                if not pd.isna(last_gain) and not pd.isna(last_loss):
+                    if last_loss == 0:
+                        rsi_val = 100.0 if last_gain > 0 else 50.0
+                    else:
+                        rs = last_gain / last_loss
+                        rsi_val = 100.0 - (100.0 / (1.0 + rs))
+
+            vol_ratio = None
+            if "Volume" in sub and len(sub) >= 21:
+                vol_s = sub["Volume"].dropna()
+                if len(vol_s) >= 21:
+                    avg20 = float(vol_s.iloc[-21:-1].mean())
+                    if avg20 > 0:
+                        vol_ratio = float(vol_s.iloc[-1] / avg20)
+
+            sma50 = float(close.rolling(50).mean().iloc[-1]) if len(close) >= 50 else None
+            sma100 = float(close.rolling(100).mean().iloc[-1]) if len(close) >= 100 else None
+            sma200 = float(close.rolling(200).mean().iloc[-1]) if len(close) >= 200 else None
+            diff_52w = high_52w - low_52w
+
+            result[sym] = {
+                "open": today_open,
+                "prev_close": prev_close,
+                "cmp": live_cmp,
+                "move_1m_pct": move_1m_pct,
+                "high_52w": high_52w,
+                "low_52w": low_52w,
+                "rsi": rsi_val,
+                "vol_ratio": vol_ratio,
+                "sma_50": sma50 if sma50 and not pd.isna(sma50) else None,
+                "sma_100": sma100 if sma100 and not pd.isna(sma100) else None,
+                "sma_200": sma200 if sma200 and not pd.isna(sma200) else None,
+                "fib_618": high_52w - 0.618 * diff_52w,
+                "fib_500": high_52w - 0.500 * diff_52w,
+            }
+        except Exception:
+            continue
+
+    return result
+
+
+def _fetch_live_technical_snapshot(symbols):
+    """Fetch 1Y daily OHLCV in one batch via yfinance and compute live CMP, gap, 52W, RSI-14, SMAs, volume ratio, and Fib levels."""
+    import time
+
+    now = time.time()
+    if _LIVE_SCAN_CACHE["data"] and (now - _LIVE_SCAN_CACHE["ts"]) < _LIVE_SCAN_TTL_SECONDS:
+        return _LIVE_SCAN_CACHE["data"]
+
+    try:
+        result = _compute_ohlcv_snapshot_batch(symbols)
         if result:
             _LIVE_SCAN_CACHE["ts"] = now
             _LIVE_SCAN_CACHE["data"] = result
@@ -3947,6 +3959,202 @@ def _fetch_live_technical_snapshot(symbols):
         return _LIVE_SCAN_CACHE["data"]
 
     return result or _LIVE_SCAN_CACHE["data"]
+
+
+def compute_fii_buying_opportunities(min_delta: float = 0.5, force_refresh: bool = False) -> dict:
+    """
+    Identifies equities where FIIs increased quarterly shareholding (FII_curr - FII_prev >= min_delta,
+    ignoring dummy fallback profiles missing FIIs_prev) and enriches them with live 1M price impact
+    and Early / Breakout / Extended readiness tags. Returns ALL matches for full pagination.
+    """
+    import time
+    from backend.swing_utils import clean_float
+
+    now = time.time()
+    if (
+        not force_refresh
+        and _FII_BUYING_CACHE["payload"] is not None
+        and _FII_BUYING_CACHE["min_delta"] == min_delta
+        and (now - _FII_BUYING_CACHE["ts"]) < _LIVE_SCAN_TTL_SECONDS
+    ):
+        return _FII_BUYING_CACHE["payload"]
+
+    candidates = []
+    latest_q_map = {}
+    with get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute("""
+            SELECT s.symbol, s.company_name, s.sector, s.cap_type, p.profile_json, p.updated_at
+            FROM screener_universe s
+            JOIN cached_profiles p ON s.symbol = p.symbol
+            WHERE s.symbol NOT LIKE '%DUMMY%'
+        """)
+        rows = cursor.fetchall()
+
+        try:
+            cursor.execute("SELECT symbol, data_json FROM cached_shareholdings")
+            for sh_row in cursor.fetchall():
+                try:
+                    sh_d = json.loads(sh_row["data_json"])
+                    qs = sh_d.get("quarters") or []
+                    if qs:
+                        latest_q_map[sh_row["symbol"].upper()] = str(qs[-1])
+                except Exception:
+                    continue
+        except Exception:
+            pass
+
+    for r in rows:
+        try:
+            prof = json.loads(r["profile_json"])
+        except Exception:
+            continue
+        sh = prof.get("shareholding") or {}
+        raw_fii = sh.get("FIIs")
+        raw_fii_prev = sh.get("FIIs_prev")
+        if raw_fii is None or raw_fii_prev is None:
+            continue
+
+        fii_curr = round(clean_float(raw_fii, 0.0), 2)
+        fii_prev = round(clean_float(raw_fii_prev, 0.0), 2)
+        fii_delta = round(fii_curr - fii_prev, 2)
+        if fii_delta < min_delta:
+            continue
+
+        dii_curr = round(clean_float(sh.get("DIIs"), 0.0), 2)
+        dii_prev_raw = sh.get("DIIs_prev")
+        dii_prev = round(clean_float(dii_prev_raw, dii_curr), 2) if dii_prev_raw is not None else None
+        dii_delta = round(dii_curr - dii_prev, 2) if dii_prev is not None else None
+
+        candidates.append({
+            "raw_symbol": r["symbol"],
+            "name": r["company_name"] or r["symbol"].replace(".NS", ""),
+            "sector": r["sector"] or prof.get("sector") or "General Equities",
+            "cap_raw": (r["cap_type"] or "").lower().strip(),
+            "prof": prof,
+            "updated_at": str(r["updated_at"] or "")[:10],
+            "fii_curr": fii_curr,
+            "fii_prev": fii_prev,
+            "fii_delta": fii_delta,
+            "dii_curr": dii_curr,
+            "dii_delta": dii_delta,
+        })
+
+    fii_syms = [c["raw_symbol"] for c in candidates]
+    live_snap = {}
+    if not force_refresh and _LIVE_SCAN_CACHE["data"] and (now - _LIVE_SCAN_CACHE["ts"]) < _LIVE_SCAN_TTL_SECONDS:
+        live_snap = _LIVE_SCAN_CACHE["data"]
+    elif fii_syms:
+        try:
+            live_snap = _compute_ohlcv_snapshot_batch(fii_syms)
+        except Exception as e:
+            print(f"FII Buying: live batch fetch failed, falling back to cached technicals: {e}")
+
+    cap_label_map = {"large": "Large Cap", "mid": "Mid Cap", "small": "Small Cap"}
+    stage_rank_map = {"EARLY": 0, "BREAKOUT": 1, "EXTENDED": 2}
+    items = []
+    early_count = 0
+    breakout_count = 0
+    extended_count = 0
+
+    for c in candidates:
+        sym = c["raw_symbol"]
+        clean_sym = sym.replace(".NS", "").replace(".BO", "")
+        prof = c["prof"]
+        t = prof.get("technicals") or {}
+        f = prof.get("fundamentals") or {}
+        perf = (prof.get("swot_performance") or {}).get("performance") or prof.get("performance") or {}
+        live = live_snap.get(sym) or {}
+
+        cp = live.get("cmp") or t.get("current_price") or f.get("current_price") or prof.get("current_price")
+        cp_val = round(clean_float(cp), 2) if cp is not None and clean_float(cp) > 0 else None
+        if not cp_val:
+            continue
+
+        pc = clean_float(live.get("prev_close") or t.get("daily_prev_close") or f.get("previous_close") or t.get("daily_close"), 0.0)
+        chg_pct = round(((cp_val - pc) / pc) * 100, 2) if pc > 0 else 0.0
+
+        move_1m_raw = live.get("move_1m_pct")
+        if move_1m_raw is None:
+            move_1m_raw = perf.get("1M") if perf.get("1M") is not None else t.get("chg_1m")
+        move_1m = round(clean_float(move_1m_raw, 0.0), 2)
+
+        rsi_raw = live.get("rsi") if live.get("rsi") is not None else t.get("rsi")
+        rsi_val = round(clean_float(rsi_raw), 1) if rsi_raw is not None and clean_float(rsi_raw) > 0 else None
+        vol_raw = live.get("vol_ratio") if live.get("vol_ratio") is not None else (t.get("volume_vs_avg20") or t.get("vol_ratio") or t.get("volume_ratio"))
+        vol_val = round(clean_float(vol_raw), 2) if vol_raw is not None and clean_float(vol_raw) > 0 else 1.0
+        s50 = live.get("sma_50") or t.get("sma_50") or t.get("sma50")
+        s200 = live.get("sma_200") or t.get("sma_200") or t.get("sma200")
+        h52 = live.get("high_52w") or t.get("high_52w") or f.get("high_52week")
+        l52 = live.get("low_52w") or t.get("low_52w") or f.get("low_52week")
+
+        s50_val = round(clean_float(s50), 2) if s50 is not None and clean_float(s50) > 0 else None
+        s200_val = round(clean_float(s200), 2) if s200 is not None and clean_float(s200) > 0 else None
+        h52_val = round(clean_float(h52), 2) if h52 is not None and clean_float(h52) > 0 else None
+        l52_val = round(clean_float(l52), 2) if l52 is not None and clean_float(l52) > 0 else None
+
+        if move_1m > 25.0 or (rsi_val is not None and rsi_val > 72.0):
+            stage = "EXTENDED"
+            stage_label = "Extended"
+            extended_count += 1
+        elif move_1m > 8.0:
+            stage = "BREAKOUT"
+            stage_label = "Breakout"
+            breakout_count += 1
+        else:
+            stage = "EARLY"
+            stage_label = "Early"
+            early_count += 1
+
+        score_val = clean_float(
+            prof.get("final_score")
+            or (prof.get("score_metrics") or {}).get("final_score")
+            or (prof.get("analysis") or {}).get("score"),
+            0.0
+        )
+
+        items.append({
+            "symbol": clean_sym,
+            "name": c["name"],
+            "sector": c["sector"],
+            "segment": cap_label_map.get(c["cap_raw"], "Small Cap"),
+            "price": cp_val,
+            "change_pct": chg_pct,
+            "move_1m_pct": move_1m,
+            "fii_prev": c["fii_prev"],
+            "fii_curr": c["fii_curr"],
+            "fii_delta": c["fii_delta"],
+            "dii_curr": c["dii_curr"],
+            "dii_delta": c["dii_delta"],
+            "stage": stage,
+            "stage_label": stage_label,
+            "value": f"+{c['fii_delta']:.2f}%",
+            "rsi": rsi_val,
+            "vol_mult": vol_val,
+            "sma50": s50_val,
+            "sma200": s200_val,
+            "high52": h52_val,
+            "low52": l52_val,
+            "score": round(score_val, 1),
+            "quarter": latest_q_map.get(clean_sym, "Latest Qtr"),
+            "updated_at": c["updated_at"],
+        })
+
+    items.sort(key=lambda x: (stage_rank_map.get(x["stage"], 9), -x["fii_delta"], -x["score"]))
+    payload = {
+        "status": "success",
+        "min_delta": min_delta,
+        "total": len(items),
+        "early_count": early_count,
+        "breakout_count": breakout_count,
+        "extended_count": extended_count,
+        "synced_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "items": items,
+    }
+    _FII_BUYING_CACHE["ts"] = now
+    _FII_BUYING_CACHE["min_delta"] = min_delta
+    _FII_BUYING_CACHE["payload"] = payload
+    return payload
 
 
 def _fetch_live_gap_ohlc(symbols):
@@ -16523,6 +16731,7 @@ async def parse_nl_scan(data: ParseNLScanRequest):
             "- COMBO_INST_ABSORPTION (Institutional absorption: delivery percentage >= 55% and delivery z-score >= 2.0)\n"
             "- COMBO_VSA_DEMAND (Volume Spread Analysis demand confirmation: VSA pattern contains Accumulation or Demand or Strength and volume ratio >= 1.5)\n"
             "- COMBO_HEAVY_INSTITUTIONAL (High mutual fund/FII ownership: combined FII and DII shareholding >= 30.0)\n"
+            "- COMBO_FII_BUYING (Quarterly FII accumulation: FII stake increased by >= 0.5% QoQ from previous quarter)\n"
             "- COMBO_LC_COMPOUNDER (Defensive large cap growth: cap type is large and beta < 1.0 and AI rating recommendation is STRONG BUY)\n"
             "- COMBO_SC_MOMENTUM (Explosive small cap growth: cap type is small and ADX >= 25 and beta > 1.2)\n"
             "- COMBO_SECTOR_ROTATION (Sector rotation momentum: price > 50 SMA and stock sector belongs to the dynamically calculated top 3 relative strength sectors)\n"
@@ -17518,6 +17727,21 @@ async def scan_trigger(condition_type: str, operator: str, value: str, universe:
                     if inst_val >= 30.0:
                         cur_val = f"Heavy Inst: FII + DII holding {inst_val:.1f}% >= 30%"
                         triggered = True
+
+                elif condition_type == "COMBO_FII_BUYING":
+                    shareholding = prof.get("shareholding") or {}
+                    raw_fii = shareholding.get("FIIs")
+                    raw_fii_prev = shareholding.get("FIIs_prev")
+                    if raw_fii is not None and raw_fii_prev is not None:
+                        fii_curr = clean_float(raw_fii, 0.0)
+                        fii_prev = clean_float(raw_fii_prev, 0.0)
+                        fii_delta = round(fii_curr - fii_prev, 2)
+                        min_d = clean_float(value, 0.5) if value else 0.5
+                        if min_d <= 0 or min_d == 1.0:
+                            min_d = 0.5
+                        if fii_delta >= min_d:
+                            cur_val = f"FII Buying: +{fii_delta:.2f}% QoQ ({fii_prev:.1f}% -> {fii_curr:.1f}%)"
+                            triggered = True
 
                 elif condition_type == "COMBO_LC_COMPOUNDER":
                     cap_type = (s.get("cap_type") or "").lower()
@@ -22799,6 +23023,15 @@ async def trigger_shark_batch_sync(limit: int = Query(15, ge=1, le=50)):
     import threading
     threading.Thread(target=sync_top_sharks_batch, kwargs={"limit": limit, "delay_sec": 1.2}, daemon=True).start()
     return {"status": "success", "message": f"Background batch sync started for top {limit} sharks."}
+
+
+@app.get("/api/fii-buying")
+async def get_fii_buying_opportunities(min_delta: float = Query(0.5, ge=0.1, le=20.0), refresh: bool = False):
+    """Returns all stocks where quarterly FII shareholding increased >= min_delta, enriched with live 1M price impact and Early/Breakout stage."""
+    try:
+        return await asyncio.to_thread(compute_fii_buying_opportunities, min_delta, refresh)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to compute FII buying opportunities: {str(e)}")
 
 
 static_dir = os.path.join(os.path.dirname(__file__), "static")

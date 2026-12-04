@@ -960,7 +960,8 @@ def generate_terminal_shortcuts_guide_pdf(output_path: str = "data/reports/ApexQ
         ("<b>VALUE REVERSAL</b>", "Oversold value setups (P/E &lt; 15 &amp; RSI-14 &lt; 35)", "<code>VALUE REVERSAL</code>"),
         ("<b>CLEAN GOVERNANCE</b>", "Promoter Pledge &lt; 1% &amp; 3Y Profit Growth &ge; 12%", "<code>CLEAN GOVERNANCE</code>"),
         ("<b>HIGH FII/DII</b> / <b>HEAVY INSTITUTIONAL</b>", "Strong institutional backing (FII + DII Holding &ge; 30%)", "<code>HIGH FII/DII</code>"),
-        ("<b>DIVIDEND</b>", "High dividend yield income aristocrats (Yield &gt; 3%)", "<code>DIVIDEND</code>")
+        ("<b>DIVIDEND</b>", "High dividend yield income aristocrats (Yield &gt; 3%)", "<code>DIVIDEND</code>"),
+        ("<b>FII</b> / <b>FII BUYING</b>", "Quarterly FII stake increase &ge; +0.5% QoQ + live 1M move &amp; Early/Breakout tag (Top 15 picks)", "<code>FII BUYING</code>")
     ]
     story.append(make_table(rows_fund))
     story.append(Spacer(1, 7))

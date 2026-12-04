@@ -780,7 +780,10 @@ def handle_guide_module(module_key: str, recipient: Optional[str] = None) -> Dic
             "• `HIGH FII/DII` or `HEAVY INSTITUTIONAL`\n"
             "  └ Combined FII + DII Holding ≥ 30%\n\n"
             "• `DIVIDEND`\n"
-            "  └ High dividend yield aristocrats (Yield > 3%)"
+            "  └ High dividend yield aristocrats (Yield > 3%)\n\n"
+            "• `FII` or `FII BUYING`\n"
+            "  └ FII QoQ Stake Δ ≥ +0.5% + Live 1M Move & Early/Breakout tag\n"
+            "  └ _(All strategies return up to Top 15 picks)_"
         )
         buttons = [
             ("nav:sub:fundamental", "🏛️ Fundamental Hub"),
@@ -2737,15 +2740,25 @@ def handle_fundamental_menu(recipient: Optional[str] = None) -> Dict[str, Any]:
                     "id": "run:fund:heavy_institutional",
                     "title": "🏛️ High FII / DII Stake",
                     "description": "Combined Institutional Holding ≥ 30%"
+                },
+                {
+                    "id": "run:fund:dividend",
+                    "title": "💰 Dividend Aristocrats",
+                    "description": "High Dividend Yield (> 3.0%)"
+                },
+                {
+                    "id": "run:fii:buying",
+                    "title": "🏦 FII Buying (Early Edge)",
+                    "description": "FII Stake Δ ≥ +0.5% QoQ + 1M Price Impact"
                 }
             ]
         }
     ]
     body = (
         "🏛️ *FUNDAMENTAL & VALUE VAULT*\n"
-        "Multi-factor fundamental & balance sheet models across 500+ NSE equities.\n\n"
+        "Multi-factor fundamental & balance sheet models across 500+ NSE equities (Top 15 Picks).\n\n"
         "⚡ *Direct Shortcuts:*\n"
-        "• `BUFFETT`, `ZERO DEBT`, `DEEP VALUE`, `GARP`, `HIGH ROE`, `VALUE REVERSAL`, `CLEAN GOVERNANCE`, `HIGH FII/DII`, `DIVIDEND`\n\n"
+        "• `BUFFETT`, `ZERO DEBT`, `DEEP VALUE`, `GARP`, `HIGH ROE`, `VALUE REVERSAL`, `CLEAN GOVERNANCE`, `HIGH FII/DII`, `DIVIDEND`, `FII BUYING`\n\n"
         "Select an institutional strategy below, or text any custom scan:"
     )
     send_whatsapp_interactive_list(
@@ -2777,8 +2790,12 @@ def handle_run_fundamental(fund_key: str, recipient: Optional[str] = None) -> Di
         "deep_value": ("PE", "<", "15", "all", "DEEP VALUE P/E", "P/E Ratio < 15.0"),
         "garp_peg": ("COMBO_GARP_PEG", "==", "1", "all", "GARP COMPOUNDERS", "Growth at Reasonable Price (PEG < 1.0)"),
         "clean_governance": ("COMBO_CLEAN_GOVERNANCE", "==", "1", "all", "CLEAN GOVERNANCE", "Pledge < 1% & 3Y Profit Growth ≥ 12%"),
-        "heavy_institutional": ("COMBO_HEAVY_INSTITUTIONAL", "==", "1", "all", "HIGH FII/DII OWNERSHIP", "Combined FII + DII Holding ≥ 30%")
+        "heavy_institutional": ("COMBO_HEAVY_INSTITUTIONAL", "==", "1", "all", "HIGH FII/DII OWNERSHIP", "Combined FII + DII Holding ≥ 30%"),
+        "dividend": ("DIVIDEND_YIELD_FLOOR", ">", "3", "all", "DIVIDEND ARISTOCRATS", "Dividend Yield > 3.0%")
     }
+
+    if fund_key == "fii_buying":
+        return handle_fii_buying(recipient=recipient)
 
     if fund_key not in fund_configs:
         return handle_fundamental_menu(recipient=recipient)
@@ -2812,7 +2829,7 @@ def handle_run_fundamental(fund_key: str, recipient: Optional[str] = None) -> Di
 
     # Sort results by institutional score descending
     raw_results.sort(key=lambda x: float(x.get("score") or 0.0), reverse=True)
-    top_candidates = raw_results[:4]
+    top_candidates = raw_results[:15]
 
     # Hydrate with live market prices & day change %
     fetch_tickers = [f"{it['symbol'].replace('.NS', '').replace('.BO', '')}.NS" for it in top_candidates]
@@ -2844,34 +2861,104 @@ def handle_run_fundamental(fund_key: str, recipient: Optional[str] = None) -> Di
     cards = []
     for idx, r in enumerate(top_candidates, 1):
         sym = r["symbol"].replace(".NS", "").replace(".BO", "")
-        name = r.get("company_name", sym)[:22]
+        name = r.get("company_name", sym)[:18]
         p_val = float(r.get("price") or 0.0)
         chg_val = r.get("change_pct")
         chg_str = f" ({'+' if chg_val >= 0 else ''}{chg_val:.2f}%)" if chg_val is not None else ""
         
         m_parts = []
+        if fund_key == "dividend" and r.get("trigger_value"):
+            m_parts.append(str(r["trigger_value"]).replace("Div Yield:", "Yield:"))
         if r.get("roe") and float(r["roe"]) > 0:
-            m_parts.append(f"ROE: {float(r['roe']):.1f}%")
-        if r.get("de_ratio") is not None:
-            m_parts.append(f"D/E: {float(r['de_ratio']):.2f}")
+            m_parts.append(f"ROE {float(r['roe']):.1f}%")
+        if r.get("de_ratio") is not None and len(m_parts) < 2:
+            m_parts.append(f"D/E {float(r['de_ratio']):.2f}")
         if r.get("pe") and float(r["pe"]) > 0 and len(m_parts) < 2:
-            m_parts.append(f"P/E: {float(r['pe']):.1f}")
+            m_parts.append(f"P/E {float(r['pe']):.1f}")
         if r.get("score") and float(r["score"]) > 0:
-            m_parts.append(f"Score: {float(r['score']):.0f}")
+            m_parts.append(f"Score {float(r['score']):.0f}")
 
         metric_str = " | ".join(m_parts)
         cards.append(
-            f"{idx}. ⭐ *{sym}* — {name}\n"
-            f"   └ ₹ {p_val:,.2f}{chg_str} | {metric_str}"
+            f"{idx}. *{sym}* ({name})\n"
+            f"   └ ₹{p_val:,.2f}{chg_str} | {metric_str}"
         )
 
     body = (
-        f"🏛️ *{title} • TOP PICKS*\n"
-        f"Filter: _{desc}_\n"
+        f"🏛️ *{title} • TOP {len(top_candidates)} PICKS*\n"
+        f"_Filter: {desc}_ ({len(raw_results)} matched)\n"
         "━━━━━━━━━━━━━━━━━━━━\n"
-        + "\n\n".join(cards) + "\n"
+        + "\n".join(cards) + "\n"
         "━━━━━━━━━━━━━━━━━━━━\n"
         f"Tap `{first_sym} Chart` or explore strategies:"
+    )
+
+    buttons = [
+        (f"act:chart:{first_sym}", f"📈 {first_sym} Chart"),
+        ("nav:sub:fundamental", "🏛️ Fundamental"),
+        ("nav:menu:main", "🏠 Main Menu")
+    ]
+    return send_whatsapp_interactive_buttons(body, buttons=buttons, recipient=recipient)
+
+
+def handle_fii_buying(recipient: Optional[str] = None) -> Dict[str, Any]:
+    """Displays Top 15 NSE stocks with FII QoQ stake accumulation >= +0.5% paired with live 1M price impact & Early/Breakout tag."""
+    try:
+        from backend.main import compute_fii_buying_opportunities
+        payload = compute_fii_buying_opportunities(min_delta=0.5, force_refresh=False)
+        items = payload.get("items") or []
+    except Exception as e:
+        logger.error(f"Error computing WhatsApp FII buying list: {e}", exc_info=True)
+        return send_whatsapp_interactive_buttons(
+            f"⚠️ Unable to compute FII Buying scanner right now: {e}",
+            buttons=[("nav:sub:fundamental", "🏛️ Fundamental"), ("nav:menu:main", "🏠 Main Menu")],
+            recipient=recipient
+        )
+
+    if not items:
+        return send_whatsapp_interactive_buttons(
+            "🏦 *FII BUYING • EARLY OPPORTUNITY*\n━━━━━━━━━━━━━━━━━━━━\nNo NSE 500 stocks currently meet FII Δ ≥ +0.5%.",
+            buttons=[("nav:sub:fundamental", "🏛️ Fundamental"), ("nav:menu:main", "🏠 Main Menu")],
+            recipient=recipient
+        )
+
+    top_items = items[:15]
+    first_sym = top_items[0]["symbol"].replace(".NS", "").replace(".BO", "")
+    stage_badge_map = {
+        "EARLY": "🟢 EARLY",
+        "BREAKOUT": "🚀 BREAKOUT",
+        "EXTENDED": "⚠️ EXTENDED",
+    }
+
+    lines = []
+    for idx, it in enumerate(top_items, 1):
+        sym = it["symbol"]
+        price_val = float(it.get("price") or 0.0)
+        chg_val = float(it.get("change_pct") or 0.0)
+        chg_s = f"{'+' if chg_val >= 0 else ''}{chg_val:.1f}%"
+        m1_val = float(it.get("move_1m_pct") or 0.0)
+        m1_s = f"{'+' if m1_val >= 0 else ''}{m1_val:.1f}%"
+        f_prev = float(it.get("fii_prev") or 0.0)
+        f_curr = float(it.get("fii_curr") or 0.0)
+        f_delta = float(it.get("fii_delta") or 0.0)
+        st_badge = stage_badge_map.get(it.get("stage", "EARLY"), "🟢 EARLY")
+        lines.append(
+            f"{idx}. *{sym}* — ₹{price_val:,.1f} ({chg_s}) | {st_badge}\n"
+            f"   └ FII *+{f_delta:.2f}%* ({f_prev:.1f}→{f_curr:.1f}%) | 1M: {m1_s}"
+        )
+
+    total = int(payload.get("total") or len(items))
+    early_n = int(payload.get("early_count") or 0)
+    break_n = int(payload.get("breakout_count") or 0)
+
+    body = (
+        f"🏦 *FII BUYING • TOP {len(top_items)} EARLY PICKS*\n"
+        f"_Filter: FII Δ ≥ +0.5% QoQ + Live 1M Price Impact_\n"
+        f"📊 *{total}* stocks qualifying ({early_n} Early • {break_n} Breakout)\n"
+        "━━━━━━━━━━━━━━━━━━━━\n"
+        + "\n".join(lines) + "\n"
+        "━━━━━━━━━━━━━━━━━━━━\n"
+        f"Text `SHP {first_sym}` or tap below:"
     )
 
     buttons = [
@@ -10907,7 +10994,9 @@ def dispatch_incoming_whatsapp_message(text_body: str, sender: Optional[str] = N
     elif upper in ["HEAVY INSTITUTIONAL", "HIGH FII/DII", "HIGH FII/DII OWNERSHIP"]:
         return handle_run_fundamental("heavy_institutional", recipient=sender)
     elif upper in ["DIVIDEND", "DIVIDEND YIELD", "DIVIDEND ARISTOCRATS"]:
-        return handle_conversational_rule_scan("find stocks with high dividend yield > 3%", recipient=sender)
+        return handle_run_fundamental("dividend", recipient=sender)
+    elif cleaned == "run:fii:buying" or upper in ["FII", "FII BUYING", "FII BUY", "FII RADAR", "FII EARLY", "FII ACCUMULATION"]:
+        return handle_fii_buying(recipient=sender)
 
     # AI Scan Radar Navigation & 1-Tap Samples
     elif cleaned.startswith("nav:sub:ai_scan") or upper in ["AI SCAN", "AI SCANNER", "SCAN RADAR", "RADAR SCAN"]:
