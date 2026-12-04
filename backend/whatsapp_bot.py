@@ -4345,41 +4345,34 @@ def get_macro_pulse_context() -> Dict[str, Any]:
         "formatted_text": ""
     }
     try:
-        t_nifty = yf.Ticker("^NSEI")
-        fi_n = getattr(t_nifty, "fast_info", None)
-        np = float(getattr(fi_n, "last_price", 0.0) or 0.0) if fi_n else 0.0
-        pc_n = float(getattr(fi_n, "previous_close", 0.0) or np) if fi_n else np
-        if np > 0:
-            ctx["nifty"] = np
-            ctx["nifty_chg"] = ((np - pc_n) / pc_n * 100.0) if pc_n > 0 else 0.0
+        import pandas as pd
+        df_m = yf.download(["^NSEI", "^BSESN", "^NSEBANK", "^INDIAVIX", "BZ=F"], period="5d", interval="1d", group_by="ticker", progress=False, threads=True)
+        if df_m is not None and not df_m.empty:
+            is_multi = isinstance(df_m.columns, pd.MultiIndex)
+            def _ext_m(tk):
+                s = (df_m[tk]["Close"] if is_multi else df_m["Close"]).dropna()
+                if len(s) >= 2:
+                    c, p = float(s.iloc[-1]), float(s.iloc[-2])
+                    return c, (((c - p) / p * 100.0) if p > 0 else 0.0)
+                if len(s) == 1:
+                    return float(s.iloc[-1]), 0.0
+                return None
 
-        t_sen = yf.Ticker("^BSESN")
-        fi_s = getattr(t_sen, "fast_info", None)
-        sp = float(getattr(fi_s, "last_price", 0.0) or 0.0) if fi_s else 0.0
-        pc_s = float(getattr(fi_s, "previous_close", 0.0) or sp) if fi_s else sp
-        if sp > 0:
-            ctx["sensex"] = sp
-            ctx["sensex_chg"] = ((sp - pc_s) / pc_s * 100.0) if pc_s > 0 else 0.0
-
-        t_bank = yf.Ticker("^NSEBANK")
-        fi_b = getattr(t_bank, "fast_info", None)
-        bp = float(getattr(fi_b, "last_price", 0.0) or 0.0) if fi_b else 0.0
-        pc_b = float(getattr(fi_b, "previous_close", 0.0) or bp) if fi_b else bp
-        if bp > 0:
-            ctx["bank_nifty"] = bp
-            ctx["bank_chg"] = ((bp - pc_b) / pc_b * 100.0) if pc_b > 0 else 0.0
-
-        t_vix = yf.Ticker("^INDIAVIX")
-        fi_v = getattr(t_vix, "fast_info", None)
-        vp = float(getattr(fi_v, "last_price", 0.0) or 0.0) if fi_v else 0.0
-        if vp > 0:
-            ctx["vix"] = vp
-
-        t_crude = yf.Ticker("BZ=F")
-        fi_c = getattr(t_crude, "fast_info", None)
-        cp = float(getattr(fi_c, "last_price", 0.0) or 0.0) if fi_c else 0.0
-        if cp > 0:
-            ctx["crude"] = cp
+            rn = _ext_m("^NSEI")
+            if rn and rn[0] > 0:
+                ctx["nifty"], ctx["nifty_chg"] = rn
+            rs = _ext_m("^BSESN")
+            if rs and rs[0] > 0:
+                ctx["sensex"], ctx["sensex_chg"] = rs
+            rb = _ext_m("^NSEBANK")
+            if rb and rb[0] > 0:
+                ctx["bank_nifty"], ctx["bank_chg"] = rb
+            rv = _ext_m("^INDIAVIX")
+            if rv and rv[0] > 0:
+                ctx["vix"] = rv[0]
+            rc = _ext_m("BZ=F")
+            if rc and rc[0] > 0:
+                ctx["crude"] = rc[0]
     except Exception as e:
         logger.warning(f"Error fetching macro pulse context: {e}")
 
@@ -10053,8 +10046,9 @@ def extract_tickers_from_freeform_text(text: str) -> List[Dict[str, str]]:
 
 def get_stock_ground_truth(symbol: str) -> Dict[str, Any]:
     """
-    Retrieves real-time verified ground truth data for a stock ticker.
-    Checks cached_profiles in SQLite first for instant 0.05s lookup.
+    Retrieves verified ground truth data for a stock ticker.
+    Reads fundamentals from cached_profiles and overlays live 1Y yfinance OHLCV
+    (CMP, day change %, 50-DMA, 200-DMA, Wilder RSI-14, volume surge).
     """
     clean_sym = symbol.strip().upper().replace(".NS", "").replace(".BO", "")
     full_sym = f"{clean_sym}.NS"
@@ -10066,6 +10060,7 @@ def get_stock_ground_truth(symbol: str) -> Dict[str, Any]:
         "sma_50": 0.0,
         "sma_200": 0.0,
         "rsi": 50.0,
+        "vol_ratio": 1.0,
         "pe": 0.0,
         "dcf_intrinsic": 0.0,
         "margin_of_safety": 0.0,
@@ -10075,7 +10070,7 @@ def get_stock_ground_truth(symbol: str) -> Dict[str, Any]:
         "user_pnl_pct": 0.0
     }
 
-    # 1. Fetch from cached_profiles
+    # 1. Fetch fundamentals & fallback technicals from cached_profiles
     try:
         with get_db() as conn:
             cursor = conn.cursor()
@@ -10101,18 +10096,40 @@ def get_stock_ground_truth(symbol: str) -> Dict[str, Any]:
     except Exception as e:
         logger.warning(f"Error fetching profile ground truth for {clean_sym}: {e}")
 
-    # Fallback to yfinance fast_info if LTP not in cache
-    if data["ltp"] <= 0:
-        try:
-            t = yf.Ticker(full_sym)
-            fast_info = getattr(t, "fast_info", None)
-            if fast_info:
-                data["ltp"] = clean_float(getattr(fast_info, "last_price", 0.0))
-                prev = clean_float(getattr(fast_info, "previous_close", 0.0))
-                if prev > 0 and data["ltp"] > 0:
-                    data["change_pct"] = ((data["ltp"] - prev) / prev) * 100.0
-        except Exception:
-            pass
+    # 1b. Always overlay live yfinance 1Y OHLCV so CMP, % move, DMAs, and RSI are never stale
+    try:
+        import pandas as pd
+        hist = yf.Ticker(full_sym).history(period="1y", interval="1d")
+        if hist is not None and not hist.empty:
+            close = hist["Close"].dropna().astype(float)
+            if len(close) >= 1:
+                live_ltp = float(close.iloc[-1])
+                if live_ltp > 0:
+                    data["ltp"] = round(live_ltp, 2)
+                if len(close) >= 2:
+                    prev_c = float(close.iloc[-2])
+                    if prev_c > 0:
+                        data["change_pct"] = round(((live_ltp - prev_c) / prev_c) * 100.0, 2)
+                if len(close) >= 50:
+                    data["sma_50"] = round(float(close.rolling(50).mean().iloc[-1]), 2)
+                if len(close) >= 200:
+                    data["sma_200"] = round(float(close.rolling(200).mean().iloc[-1]), 2)
+                if len(close) >= 15:
+                    delta = close.diff()
+                    gain = delta.clip(lower=0).ewm(alpha=1 / 14, min_periods=14, adjust=False).mean()
+                    loss = (-delta.clip(upper=0)).ewm(alpha=1 / 14, min_periods=14, adjust=False).mean()
+                    last_l = float(loss.iloc[-1])
+                    last_g = float(gain.iloc[-1])
+                    if not pd.isna(last_g) and not pd.isna(last_l):
+                        data["rsi"] = round(100.0 if last_l == 0 else (100.0 - 100.0 / (1.0 + last_g / last_l)), 1)
+            if "Volume" in hist and len(hist) >= 21:
+                vols = hist["Volume"].dropna().astype(float)
+                if len(vols) >= 21:
+                    avg20 = float(vols.iloc[-21:-1].mean())
+                    if avg20 > 0:
+                        data["vol_ratio"] = round(float(vols.iloc[-1]) / avg20, 2)
+    except Exception as yf_err:
+        logger.debug(f"Live OHLCV overlay skipped for {full_sym}: {yf_err}")
 
     # 2. Check if user holds in portfolio_items
     try:
@@ -10138,16 +10155,16 @@ def get_stock_ground_truth(symbol: str) -> Dict[str, Any]:
 
 
 def get_macro_ground_truth() -> Dict[str, Any]:
-    """Retrieves live benchmark indicators for general market questions."""
+    """Retrieves live benchmark indicators, 3-tier VIX, breadth, and sectors for general market questions."""
     macro = {
         "nifty": 24400.0,
         "nifty_chg": 0.0,
         "sensex": 80100.0,
         "sensex_chg": 0.0,
         "vix": 12.5,
-        "vix_regime": "Low/Stable Risk",
-        "advances": 342,
-        "declines": 158,
+        "vix_regime": "Low Risk",
+        "advances": "N/A",
+        "declines": "N/A",
         "leading_sector": "Capital Goods & Auto",
         "lagging_sector": "IT & FMCG"
     }
@@ -10160,9 +10177,38 @@ def get_macro_ground_truth() -> Dict[str, Any]:
             macro["sensex"] = pulse["sensex"]
             macro["sensex_chg"] = pulse.get("sensex_chg", 0.0)
         if pulse.get("vix", 0) > 0:
-            macro["vix"] = pulse["vix"]
+            v = float(pulse["vix"])
+            macro["vix"] = round(v, 2)
+            macro["vix_regime"] = "High Risk" if v >= 20.0 else ("Moderate Risk" if v >= 15.0 else "Low Risk")
     except Exception as e:
         logger.warning(f"Error fetching macro ground truth: {e}")
+
+    try:
+        from backend.main import _MARKET_MOVERS_CACHE
+        mm = _MARKET_MOVERS_CACHE if (_MARKET_MOVERS_CACHE and (_MARKET_MOVERS_CACHE.get("advances", 0) + _MARKET_MOVERS_CACHE.get("declines", 0)) > 0) else None
+        if not mm:
+            _mm_disk = os.path.join(os.path.dirname(__file__), "data", "market_movers_cache.json")
+            if os.path.exists(_mm_disk) and (time.time() - os.path.getmtime(_mm_disk)) < 1800:
+                with open(_mm_disk, "r", encoding="utf-8") as _mf:
+                    _d = json.load(_mf)
+                if (_d.get("advances", 0) + _d.get("declines", 0)) > 0:
+                    mm = _d
+        if mm:
+            macro["advances"] = int(mm["advances"])
+            macro["declines"] = int(mm["declines"])
+    except Exception:
+        pass
+
+    try:
+        with get_db() as conn:
+            rows = conn.cursor().execute(
+                "SELECT sector, return_1d FROM sector_regime_stats WHERE return_1d IS NOT NULL ORDER BY return_1d DESC"
+            ).fetchall()
+            if len(rows) >= 4:
+                macro["leading_sector"] = f"{rows[0]['sector']} ({rows[0]['return_1d']:+.2f}%), {rows[1]['sector']} ({rows[1]['return_1d']:+.2f}%)"
+                macro["lagging_sector"] = f"{rows[-1]['sector']} ({rows[-1]['return_1d']:+.2f}%), {rows[-2]['sector']} ({rows[-2]['return_1d']:+.2f}%)"
+    except Exception:
+        pass
     return macro
 
 def generate_local_copilot_fallback(query: str, detected_symbols: list) -> str:
@@ -10241,6 +10287,7 @@ def handle_conversational_copilot(query: str, recipient: Optional[str] = None) -
     detected_stocks = extract_tickers_from_freeform_text(clean_prompt)
     detected_symbols: List[str] = []
 
+    is_macro_query = bool(re.search(r"\b(?:NIFTY|SENSEX|BANK\s*NIFTY|INDIA\s*VIX|VIX|MARKET|BREADTH|RBI|MACRO|FII|DII|RUPEE|CRUDE|BRENT|GOLD)\b", clean_prompt, re.IGNORECASE))
     if detected_stocks:
         new_symbols = [st["base_symbol"] for st in detected_stocks[:2]]
         # Check comparative intent: e.g. "compare with Dixon" when inherited has "AMBER"
@@ -10249,22 +10296,26 @@ def handle_conversational_copilot(query: str, recipient: Optional[str] = None) -
             detected_symbols = [inherited_symbols[0], new_symbols[0]]
         else:
             detected_symbols = new_symbols
-    elif inherited_symbols:
+    elif inherited_symbols and not is_macro_query:
         # Pronoun or continuation question without an explicit ticker (e.g. "What about its PE?", "What is the RSI?")
         detected_symbols = list(inherited_symbols[:2])
         logger.info(f"[AI COPILOT] Inherited active symbol(s) from previous turn: {detected_symbols}")
 
-    # 4. Fetch Verified Ground Truth Facts
+    # 4. Fetch Verified Live Ground Truth Facts
     facts_lines = []
+    primary_name = ""
     if detected_symbols:
         for sym in detected_symbols[:2]:
             gt = get_stock_ground_truth(sym)
             name = gt.get("name", sym)
+            if not primary_name:
+                primary_name = name
             ltp = gt.get("ltp", 0.0)
             chg = gt.get("change_pct", 0.0)
             sma50 = gt.get("sma_50", 0.0)
             sma200 = gt.get("sma_200", 0.0)
             rsi = gt.get("rsi", 50.0)
+            vol_r = gt.get("vol_ratio", 1.0)
             pe = gt.get("pe", 0.0)
             dcf = gt.get("dcf_intrinsic", 0.0)
             mos = gt.get("margin_of_safety", 0.0)
@@ -10273,9 +10324,11 @@ def handle_conversational_copilot(query: str, recipient: Optional[str] = None) -
             if gt.get("user_holding_qty", 0) > 0:
                 user_hold_txt = f" | User Portfolio: Holds {gt['user_holding_qty']:.0f} qty @ ₹{gt['user_avg_price']:,.1f} (P&L: {gt['user_pnl_pct']:+.1f}%)"
 
+            dcf_dir = "overvalued vs DCF" if mos < 0 else "undervalued vs DCF"
             facts_lines.append(
-                f"• {name} ({sym}): LTP ₹{ltp:,.1f} ({chg:+.2f}%), 50-DMA ₹{sma50:,.1f}, 200-DMA ₹{sma200:,.1f}, "
-                f"RSI {rsi:.1f}, P/E {pe:.1f}, DCF Fair Value ₹{dcf:,.1f} (Margin of Safety: {mos:+.1f}%){user_hold_txt}"
+                f"• {name} ({sym}): Live LTP ₹{ltp:,.2f} ({chg:+.2f}% today), Vol {vol_r:.2f}x 20D avg, "
+                f"50-DMA ₹{sma50:,.1f}, 200-DMA ₹{sma200:,.1f}, RSI-14 {rsi:.1f}, "
+                f"P/E {pe:.1f}, DCF Fair Value ₹{dcf:,.1f} (MoS: {mos:+.1f}%, {dcf_dir}){user_hold_txt}"
             )
     else:
         m = get_macro_ground_truth()
@@ -10285,16 +10338,47 @@ def handle_conversational_copilot(query: str, recipient: Optional[str] = None) -
             f"Leading: {m['leading_sector']}, Lagging: {m['lagging_sector']}"
         )
 
-    # Fetch live RSS news snippets
+    # 4b. Intent-aware Verified News & Catalyst Fetch (SerpApi 1d->7d for move/why queries + 14d company headlines)
+    is_move_query = any(w in clean_prompt.lower() for w in ["why", "reason", "news", "up", "down", "rally", "fall", "falling", "surge", "surging", "crash", "jump", "drop"])
     try:
-        rss_query = f"{detected_symbols[0]} share stock news India" if detected_symbols else "Indian stock market today Nifty Sensex"
-        live_rss = fetch_google_news_rss(rss_query)
-        if live_rss:
-            facts_lines.append("\n• Recent News Headlines Today:")
-            for n_item in live_rss[:2]:
-                facts_lines.append(f"  - {n_item.get('title', '')}")
-    except Exception:
-        pass
+        from backend.catalyst_scraper import fetch_stock_news_headlines, fetch_macro_news_headlines, fetch_latest_news_for_query
+        if detected_symbols:
+            p_sym = detected_symbols[0]
+            p_name = primary_name or p_sym
+            verified_hits = []
+            if is_move_query:
+                snips, _ = fetch_latest_news_for_query(f'"{p_name}" OR "{p_sym}" share price move news India', timeframe="1d", use_serpapi=True, use_tavily=True)
+                if len(snips) < 2:
+                    snips7, _ = fetch_latest_news_for_query(f'"{p_name}" OR "{p_sym}" share price move news India', timeframe="7d", use_serpapi=True, use_tavily=True)
+                    snips = snips7 or snips
+                for sn in snips[:3]:
+                    verified_hits.append(sn[:180])
+            headlines, _ = fetch_stock_news_headlines(p_name, p_sym, max_items=3, use_serpapi=is_move_query, max_age_days=14)
+            for h_it in headlines:
+                dlbl = h_it.get("date_label") or h_it.get("date") or ""
+                dlbl_txt = f" [{dlbl}]" if dlbl else ""
+                verified_hits.append(f"{h_it.get('title', '')} ({h_it.get('source', 'Press')}{dlbl_txt})")
+            if verified_hits:
+                facts_lines.append("\n• Verified Recent Headlines/Catalysts (<=14d):")
+                for vh in verified_hits[:4]:
+                    facts_lines.append(f"  - {vh}")
+            else:
+                facts_lines.append("\n• Verified Recent Headlines: None found in last 14 days for this ticker.")
+        else:
+            macro_hits = []
+            if is_move_query:
+                m_snips, _ = fetch_latest_news_for_query("Nifty Sensex Indian stock market move reason today", timeframe="1d", use_serpapi=True, use_tavily=True)
+                for ms in m_snips[:3]:
+                    macro_hits.append(ms[:180])
+            m_heads, _ = fetch_macro_news_headlines(max_items=3, use_serpapi=is_move_query)
+            for mh in m_heads[:3]:
+                macro_hits.append(f"{mh.get('title', '')} ({mh.get('source', 'Press')})")
+            if macro_hits:
+                facts_lines.append("\n• Verified Macro News Today:")
+                for m_txt in macro_hits[:4]:
+                    facts_lines.append(f"  - {m_txt}")
+    except Exception as n_err:
+        logger.debug(f"Co-Pilot news fetch warning: {n_err}")
 
     facts_context = "\n".join(facts_lines)
 
@@ -10308,15 +10392,16 @@ def handle_conversational_copilot(query: str, recipient: Optional[str] = None) -
         history_context = "Prior Conversation Context (Last 15 minutes):\n" + "\n".join(formatted_turns) + "\n\n"
 
     # 5. Call LLM with Memory Context & Ground Truth
+    today_date_str = datetime.now().strftime("%A, %d %B %Y")
     sys_prompt = (
-        "You are Apex AI, an elite institutional Indian equity research analyst on WhatsApp.\n"
-        "Provide razor-sharp, objective, and actionable insights tailored for mobile WhatsApp reading.\n\n"
-        "Formatting Rules:\n"
-        "1. Maximum 3 to 4 concise bullet points (total response strictly under 500 characters).\n"
-        "2. If the user asks a follow-up question (e.g. 'what about its support?', 'how are its margins?'), seamlessly answer for the active stock using the prior context.\n"
-        "3. Use WhatsApp formatting: *bold* for emphasis/prices/levels, _italics_ for subtext. DO NOT use markdown tables, ### headers, or HTML tags.\n"
-        "4. Include concrete support/resistance levels, moving averages, or valuation metrics based strictly on the provided Ground Truth facts.\n"
-        "5. End with a 1-line disclaimer: '_Educational insight only • Not SEBI financial advice._'"
+        f"You are Apex AI, an elite institutional Indian equity research analyst on WhatsApp. Today is {today_date_str}.\n"
+        "Provide razor-sharp, objective, and factual insights tailored for mobile WhatsApp reading.\n\n"
+        "Strict Accuracy & Formatting Rules:\n"
+        "1. Output 3 to 4 concise bullet points (total response under 600 characters).\n"
+        "2. ONLY quote exact Live LTP, Day %, Volume ratio, 50-DMA, 200-DMA, RSI-14, P/E, DCF, and Breadth from Ground Truth Facts below. Never use older memory numbers.\n"
+        "3. ONLY cite a news catalyst if it appears in Verified Recent Headlines/Catalysts below (mentioning its date) or in live Google Search grounding from the last 7 days. If no fresh press catalyst explains today's move, state explicitly that no fresh news catalyst was found today and analyze the move via live price %, volume, and technical levels. NEVER invent unverified events.\n"
+        "4. Use WhatsApp formatting: *bold* for prices/levels/terms, _italics_ for subtext. NO markdown tables, ### headers, or HTML.\n"
+        "5. End with: '_Educational insight only • Not SEBI financial advice._'"
     )
     user_prompt = (
         f"{history_context}"
