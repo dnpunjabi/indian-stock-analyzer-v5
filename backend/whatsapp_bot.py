@@ -4966,7 +4966,13 @@ def generate_ai_news_catalyst_synthesis(comp_name: str, symbol: str, headlines: 
     """
     try:
         from backend.llm_config import call_llm, TASK_FAST
-        news_bullets = "\n".join([f"- {clean_news_headline(h[0])} (Source: {clean_news_headline(h[1])})" for h in headlines[:3]])
+        fmt_bullets = []
+        for h in headlines[:3]:
+            t_txt = clean_news_headline(h[0])
+            s_txt = clean_news_headline(h[1])
+            d_txt = f", {h[2]}" if (len(h) >= 3 and h[2]) else ""
+            fmt_bullets.append(f"- {t_txt} (Source: {s_txt}{d_txt})")
+        news_bullets = "\n".join(fmt_bullets) if fmt_bullets else "- No company-specific press headlines in the last 30 days."
         now_dt = datetime.now()
         current_date_str = now_dt.strftime("%A, %d %B %Y")
         current_year = now_dt.year
@@ -4979,15 +4985,15 @@ def generate_ai_news_catalyst_synthesis(comp_name: str, symbol: str, headlines: 
 
         sys_prompt = (
             f"You are an institutional Indian equity analyst on WhatsApp. Today is {current_date_str}.\n"
-            "Given recent news headlines for an Indian listed company, synthesize a concise 'Why It Matters' for traders.\n"
+            "Given verified recent news headlines (if any) and live technical context for an Indian listed company, synthesize a concise 'Why It Matters' for traders.\n"
             "Rules:\n"
             f"1. Output exactly 2 bullet points (maximum 40 words per bullet) for the current fiscal period ({fy_str}).\n"
             "2. Bullet 1 (*Margin/Realization*): Impact on revenue, operating EBITDA margins, or industry demand.\n"
             "3. Bullet 2 (*Catalyst/Technical*): Key price reaction, catalyst horizon, or support/resistance level to monitor.\n"
-            f"4. CRITICAL PRICE ANCHOR: The stock's live CMP is ₹{cmp_val:,.2f}. Any technical levels MUST be strictly consistent with CMP ₹{cmp_val:,.2f}. NEVER hallucinate outdated price levels (e.g., historical ₹1,200) or obsolete fiscal years (FY24/FY25).\n"
+            f"4. CRITICAL PRICE ANCHOR: The stock's live CMP is ₹{cmp_val:,.2f}. Any technical levels MUST be strictly consistent with CMP ₹{cmp_val:,.2f}. NEVER hallucinate outdated price levels (e.g., historical ₹1,200) or obsolete fiscal years (FY24/FY25), and never claim an old headline caused today's move.\n"
             "5. Use WhatsApp bold (*text*). Do not include disclaimers, headers, or introductory conversational filler."
         )
-        u_prompt = f"Company: {comp_name} ({symbol})\n{price_info}\nRecent Headlines:\n{news_bullets}"
+        u_prompt = f"Company: {comp_name} ({symbol})\n{price_info}\nVerified Recent Headlines (<=30d):\n{news_bullets}"
         res = call_llm(TASK_FAST, system_prompt=sys_prompt, user_prompt=u_prompt, max_tokens=160, enable_web_search=False)
         if res and len(res.strip()) > 15:
             return (
@@ -5003,10 +5009,14 @@ def handle_stock_news(symbol_input: str, recipient: Optional[str] = None) -> Dic
     """
     Enterprise Single-Stock News Catalyst Engine.
     Uses SerpApi Google News Engine (with Google News RSS failover) to fetch live, verified
-    headlines from financial press (Economic Times, Moneycontrol, Business Standard, The Hindu)
-    and generates an institutional 'Why It Matters' impact analysis anchored strictly to CMP.
+    company-specific headlines (<=30 days) with publication dates, and generates an
+    institutional 'Why It Matters' impact analysis anchored strictly to live CMP.
     """
-    clean = symbol_input.strip().upper().replace("NEWS", "").replace(":", "").strip()
+    from backend.catalyst_scraper import fetch_stock_news_headlines, _parse_news_datetime, _clean_company_for_news, _is_relevant_news_title
+
+    clean = re.sub(r"^(?:NEWS|CATALYST|HEADLINES)[\s:]*", "", (symbol_input or "").strip(), flags=re.IGNORECASE).strip().upper()
+    if not clean:
+        clean = "RELIANCE"
     resolved = resolve_company_ticker(clean)
     ticker = resolved.get("yf_ticker") if resolved else f"{clean}.NS"
     base_sym = resolved.get("base_symbol") if resolved else clean.replace(".NS", "")
@@ -5015,47 +5025,65 @@ def handle_stock_news(symbol_input: str, recipient: Optional[str] = None) -> Dic
     # 1. Get verified price context
     price_ctx = get_stock_price_context(base_sym, ticker)
 
-    # 2. Primary: SerpApi Google News Engine with automatic RSS failover
-    from backend.catalyst_scraper import fetch_stock_news_headlines
-    headlines_raw, provider = fetch_stock_news_headlines(comp_name, base_sym, max_items=2, use_serpapi=True)
+    # 2. Primary: SerpApi Google News Engine with exact-match RSS failover (sorted newest-first, <=30d)
+    headlines_raw, provider = fetch_stock_news_headlines(comp_name, base_sym, max_items=3, use_serpapi=True, max_age_days=30)
 
-    # 3. Resilient Fallback: Local cached profile news if scrapers returned empty
+    # 3. Bounded Fallback: Local cached profile news ONLY if <=30 days old and company-relevant
     if not headlines_raw:
         try:
+            clean_comp, clean_sym = _clean_company_for_news(comp_name, base_sym)
             with get_db() as conn:
                 cursor = conn.cursor()
                 cursor.execute("SELECT profile_json FROM cached_profiles WHERE symbol = ?", (ticker,))
                 p_row = cursor.fetchone()
                 if p_row and p_row[0]:
                     p_data = json.loads(p_row[0])
-                    p_news = p_data.get("news", [])
-                    for n in p_news[:2]:
+                    for n in p_data.get("news", []):
                         title = clean_news_headline(n.get("title", ""))
-                        if title:
-                            pub = clean_news_headline(n.get("publisher", "Financial Press"))
-                            headlines_raw.append({"title": title, "source": pub, "date": ""})
+                        if not title:
+                            continue
+                        is_rel, _ = _is_relevant_news_title(title, clean_comp, clean_sym)
+                        if not is_rel:
+                            continue
+                        ts = n.get("providerPublishTime") or n.get("published_at")
+                        date_lbl = ""
+                        if isinstance(ts, (int, float)) and ts > 0:
+                            if (time.time() - float(ts)) > 30 * 86400:
+                                continue
+                            date_lbl = datetime.fromtimestamp(float(ts)).strftime("%d %b")
+                        elif n.get("date"):
+                            pts, dlbl = _parse_news_datetime(str(n.get("date")))
+                            if pts is not None and (time.time() - pts) > 30 * 86400:
+                                continue
+                            date_lbl = dlbl
+                        else:
+                            continue  # Skip undated cached profile items so multi-month old news doesn't leak
+                        pub = clean_news_headline(n.get("publisher", "Financial Press"))
+                        headlines_raw.append({"title": title, "source": pub, "date": "", "date_label": date_lbl})
+                        if len(headlines_raw) >= 3:
+                            break
         except Exception as e:
             logger.warning(f"Profile news check warning: {e}")
 
-    # 4. Fallback: Institutional sector status
-    if not headlines_raw:
-        headlines_raw = [
-            {"title": f"{comp_name} operational updates show stable volume execution across core business units.", "source": "Company Filing", "date": ""},
-            {"title": f"Institutional positioning remains steady with standard rebalancing.", "source": "Analyst Desk", "date": ""}
-        ]
-
-    # 5. Format headlines with institutional sentiment badges
+    # 4. Format headlines with institutional sentiment & date badges
     lines = []
     headline_tuples = []
-    for it in headlines_raw[:2]:
+    for it in headlines_raw[:3]:
         title = clean_news_headline(it.get("title", ""))
         pub = clean_news_headline(it.get("source", "Financial Press"))
-        headline_tuples.append((title, pub))
+        d_lbl = (it.get("date_label") or "").strip()
+        if not d_lbl and it.get("date"):
+            _, d_lbl = _parse_news_datetime(str(it.get("date")))
+        headline_tuples.append((title, pub, d_lbl))
         sent = classify_news_sentiment(title)
         badge = "🟢 BULLISH" if "bull" in sent.lower() else ("🔴 CAUTION" if "bear" in sent.lower() else "⚡ CATALYST")
-        lines.append(f"{badge} • [{pub}]\n   └ {title[:110]}")
+        meta = f"{pub} • {d_lbl}" if d_lbl else pub
+        lines.append(f"{badge} • [{meta}]\n   └ {title[:115]}")
 
-    # 6. Synthesize 'Why It Matters' anchored strictly to live CMP
+    if not lines:
+        lines.append(f"ℹ️ No major company-specific press headlines found for *{comp_name}* in the last 30 days.")
+
+    # 5. Synthesize 'Why It Matters' anchored strictly to live CMP & current date
     ai_synthesis = generate_ai_news_catalyst_synthesis(comp_name, base_sym, headline_tuples, ticker)
 
     body = (

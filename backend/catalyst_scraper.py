@@ -1,5 +1,6 @@
 import os
 import re
+import time
 import requests
 import urllib.parse
 from typing import Optional, List, Dict, Any
@@ -381,21 +382,154 @@ def fetch_serpapi_google_ai_overview(query: str, serpapi_keys: Optional[list] = 
     return {}
 
 
+def _clean_company_for_news(comp_name: str, symbol: str) -> tuple[str, str]:
+    """Normalize company name and base NSE symbol for exact news matching."""
+    clean_sym = (symbol or "").replace(".NS", "").replace(".BO", "").strip().upper()
+    clean_comp = re.sub(
+        r"\b(?:LTD|LIMITED|PVT|PRIVATE|CORP|CORPORATION|INC|INDIA)\b\.?",
+        "",
+        comp_name or clean_sym,
+        flags=re.IGNORECASE,
+    )
+    clean_comp = re.sub(r"[()]", " ", clean_comp)
+    clean_comp = re.sub(r"\s+", " ", clean_comp).strip(" .,-")
+    if len(clean_comp) < 3:
+        clean_comp = (comp_name or clean_sym).strip()
+    return clean_comp, clean_sym
+
+
+def _is_relevant_news_title(title: str, clean_comp: str, clean_sym: str) -> tuple[bool, bool]:
+    """
+    Returns (is_relevant, is_roundup).
+    Filters out competitor/sector noise (e.g. 'Orient Cables' or 'Finolex Industries' for 'Finolex Cables').
+    """
+    low = (title or "").lower()
+    comp_low = (clean_comp or "").lower().strip()
+    sym_low = (clean_sym or "").lower().strip()
+
+    # Reject low-value SEO quote/price-target boilerplate and foreign/non-BSE-stock exchange mentions
+    seo_noise = (
+        "price target",
+        "prediction for 20",
+        "forecast —",
+        "stock price forecast",
+        "should you buy",
+        "share price - live",
+        "stock price & chart",
+        "share price today live updates",
+    )
+    if any(n in low for n in seo_noise):
+        return False, True
+
+    if sym_low == "bse":
+        if any(bad in low for bad in ("sofix", "bulgaria", "bse share indices")):
+            return False, True
+        if not any(k in low for k in ("bse ltd", "bse share", "bse stock", "bse q", "bse profit", "bse revenue", "why is bse")):
+            return False, True
+
+    is_roundup = any(
+        kw in low
+        for kw in (
+            "stocks to watch",
+            "stocks in news",
+            "buzzing stocks",
+            "share price today",
+            "shares in focus",
+            "market live",
+            "gainers and losers",
+        )
+    )
+
+    if comp_low and comp_low in low:
+        return True, is_roundup
+
+    # Match leading 2 words together when clean_comp has >= 2 words (e.g. 'apl apollo', 'jsw infra')
+    words = [w for w in re.split(r"[\s&-]+", comp_low) if len(w) >= 2]
+    if len(words) >= 2:
+        if f"{words[0]} {words[1]}" in low:
+            return True, is_roundup
+        if len(words[1]) >= 5 and re.search(rf"\b{re.escape(words[0])}\s+{re.escape(words[1][:5])}", low):
+            return True, is_roundup
+    if len(words) == 1 and re.search(rf"\b{re.escape(words[0])}\b", low):
+        return True, is_roundup
+
+    if len(sym_low) >= 3 and re.search(rf"\b{re.escape(sym_low)}\b", low):
+        return True, is_roundup
+
+    return False, is_roundup
+
+
+def _parse_news_datetime(date_str: str) -> tuple[Optional[float], str]:
+    """Parse RSS RFC-822, SerpApi 'MM/DD/YYYY, HH:MM AM, +0000 UTC', or relative strings into (unix_ts, '04 Dec')."""
+    from datetime import datetime, timedelta, timezone
+    from email.utils import parsedate_to_datetime
+
+    s = (date_str or "").strip()
+    if not s:
+        return None, ""
+
+    # 1. RFC-822 (Google News RSS)
+    try:
+        dt = parsedate_to_datetime(s)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        ist_dt = dt.astimezone(timezone(timedelta(hours=5, minutes=30)))
+        return dt.timestamp(), ist_dt.strftime("%d %b")
+    except Exception:
+        pass
+
+    # 2. SerpApi format e.g. '11/09/2026, 07:00 AM, +0000 UTC'
+    m_serp = re.match(r"(\d{2}/\d{2}/\d{4})(?:,\s*(\d{1,2}:\d{2}\s*[AP]M))?", s, re.IGNORECASE)
+    if m_serp:
+        try:
+            d_part = m_serp.group(1)
+            t_part = m_serp.group(2)
+            if t_part:
+                dt = datetime.strptime(f"{d_part} {t_part.upper()}", "%m/%d/%Y %I:%M %p").replace(tzinfo=timezone.utc)
+            else:
+                dt = datetime.strptime(d_part, "%m/%d/%Y").replace(tzinfo=timezone.utc)
+            ist_dt = dt.astimezone(timezone(timedelta(hours=5, minutes=30)))
+            return dt.timestamp(), ist_dt.strftime("%d %b")
+        except Exception:
+            pass
+
+    # 3. Relative strings: '3 hours ago', '2 days ago', '1 week ago'
+    m = re.match(r"(\d+)\s+(min|minute|hour|hr|day|week|month)s?\s+ago", s, re.IGNORECASE)
+    if m:
+        qty = int(m.group(1))
+        unit = m.group(2).lower()
+        mult = {"min": 60, "minute": 60, "hour": 3600, "hr": 3600, "day": 86400, "week": 7 * 86400, "month": 30 * 86400}.get(unit, 86400)
+        ts = time.time() - qty * mult
+        ist_dt = datetime.fromtimestamp(ts, tz=timezone(timedelta(hours=5, minutes=30)))
+        return ts, ist_dt.strftime("%d %b")
+
+    # 4. Other common date strings
+    head = s.split(",")[0].strip() if "," in s and not re.match(r"^[A-Za-z]+\s+\d+,", s) else s
+    for fmt in ("%b %d, %Y", "%d %b %Y", "%Y-%m-%d", "%m/%d/%Y"):
+        try:
+            dt = datetime.strptime(head[:12].strip(), fmt).replace(tzinfo=timezone.utc)
+            return dt.timestamp(), dt.strftime("%d %b")
+        except Exception:
+            continue
+
+    return None, head[:12]
+
+
 def fetch_stock_news_headlines(
-    comp_name: str, 
-    symbol: str, 
+    comp_name: str,
+    symbol: str,
     max_items: int = 3,
-    use_serpapi: bool = True
+    use_serpapi: bool = True,
+    max_age_days: int = 30
 ) -> tuple[list[dict], str]:
     """
-    Fetches real-time, verified financial news headlines for an Indian listed stock.
-    Priority 1: SerpApi Google News Engine (dedicated financial news feed).
-    Priority 2: Free Google News RSS Feed (instant failover with 0 quota limit).
-    
+    Fetches real-time, company-verified recent financial news headlines for an Indian listed stock.
+    Priority 1: SerpApi Google News Engine (quoted exact company + ticker, relevance-filtered, <=30d).
+    Priority 2: Free Google News RSS Feed (when:14d then when:30d, sorted newest-first, relevance-filtered).
+
     Returns a tuple of (list_of_news_dicts, provider_name).
-    Each dict contains: {'title': str, 'source': str, 'date': str, 'link': str}
+    Each dict contains: {'title': str, 'source': str, 'date': str, 'date_label': str, 'link': str}
     """
-    # Get all configured SerpApi keys
     serpapi_keys = []
     for k, v in os.environ.items():
         if k.startswith("SERPAPI_API_KEY"):
@@ -403,47 +537,74 @@ def fetch_stock_news_headlines(
             if val and val not in serpapi_keys:
                 serpapi_keys.append(val)
 
-    clean_comp = re.sub(r"\b(?:LTD|LIMITED|PVT|PRIVATE|CORP|CORPORATION|INC)\b\.?", "", comp_name, flags=re.IGNORECASE).strip()
-    query_str = f"{clean_comp} share news"
+    clean_comp, clean_sym = _clean_company_for_news(comp_name, symbol)
+    query_terms = f'"{clean_comp}" OR "{clean_sym}"' if (clean_sym and clean_sym.lower() != clean_comp.lower()) else f'"{clean_comp}"'
+    query_str = f"{query_terms} share OR stock OR results OR order"
+    now_ts = time.time()
+    max_age_secs = max_age_days * 86400
 
-    # Tier 1: SerpApi google_news engine
+    def _finalize_candidates(cands: list[dict]) -> list[dict]:
+        cands.sort(key=lambda x: (0 if not x.get("_roundup") else 1, -(x.get("_ts") or 0.0)))
+        out = []
+        for c in cands[:max_items]:
+            out.append({
+                "title": c["title"],
+                "source": c["source"],
+                "date": c["date"],
+                "date_label": c.get("date_label", ""),
+                "link": c.get("link", ""),
+            })
+        return out
+
+    # Tier 1: SerpApi google_news engine (strict 14d window first so recent catalysts aren't buried by old articles)
+    serp_candidates: list[dict] = []
     if use_serpapi and serpapi_keys:
         for sk in serpapi_keys:
             if not sk:
                 continue
             try:
                 masked_sk = f"{sk[:6]}...{sk[-4:]}" if len(sk) > 10 else sk
-                encoded = urllib.parse.quote(query_str)
+                encoded = urllib.parse.quote(f"{query_str} when:14d")
                 url = f"https://serpapi.com/search.json?engine=google_news&q={encoded}&gl=in&hl=en&sort_by=date&api_key={sk}"
                 r = requests.get(url, timeout=8.0)
                 if r.status_code == 200:
                     data = r.json()
-                    news_results = data.get("news_results", [])
-                    if news_results:
-                        headlines = []
-                        seen_titles = set()
-                        for it in news_results:
-                            t = (it.get("title") or "").strip()
-                            norm_t = re.sub(r"[^a-zA-Z0-9]", "", t).lower()
-                            if not norm_t or norm_t in seen_titles:
-                                continue
-                            seen_titles.add(norm_t)
-                            
-                            src_obj = it.get("source")
-                            src_name = src_obj.get("name") if isinstance(src_obj, dict) else str(src_obj or "Financial Press")
-                            date_str = it.get("date", "")
-                            link = it.get("link", "")
-                            headlines.append({
-                                "title": t,
-                                "source": src_name,
-                                "date": date_str,
-                                "link": link
-                            })
-                            if len(headlines) >= max_items:
-                                break
-                        if headlines:
-                            print(f"[Catalyst Scraper] SerpApi google_news returned {len(headlines)} headlines with key {masked_sk}.")
-                            return headlines, "SerpApi Google News"
+                    raw_items = []
+                    for it in data.get("news_results", []):
+                        raw_items.append(it)
+                        for st in (it.get("stories") or []):
+                            raw_items.append(st)
+                    seen_titles = set()
+                    for it in raw_items:
+                        t = (it.get("title") or "").strip()
+                        norm_t = re.sub(r"[^a-zA-Z0-9]", "", t).lower()
+                        if not norm_t or norm_t in seen_titles:
+                            continue
+                        is_rel, is_roundup = _is_relevant_news_title(t, clean_comp, clean_sym)
+                        if not is_rel:
+                            continue
+                        date_str = it.get("date", "")
+                        ts, date_lbl = _parse_news_datetime(date_str)
+                        if ts is not None and (now_ts - ts) > max_age_secs:
+                            continue
+                        seen_titles.add(norm_t)
+                        src_obj = it.get("source")
+                        src_name = src_obj.get("name") if isinstance(src_obj, dict) else str(src_obj or "Financial Press")
+                        serp_candidates.append({
+                            "title": t,
+                            "source": src_name,
+                            "date": date_str,
+                            "date_label": date_lbl,
+                            "link": it.get("link", ""),
+                            "_ts": ts or 0.0,
+                            "_roundup": is_roundup,
+                        })
+                    final_serp = _finalize_candidates(serp_candidates)
+                    recent_14d = [c for c in serp_candidates if c.get("_ts", 0.0) >= (now_ts - 14 * 86400)]
+                    if len(recent_14d) >= min(max_items, 2) or len(final_serp) >= max_items:
+                        print(f"[Catalyst Scraper] SerpApi google_news returned {len(final_serp)} verified headlines with key {masked_sk}.")
+                        return final_serp, "SerpApi Google News"
+                    break  # Key worked; let Google News RSS top up recent 14d coverage if sparse
                 elif r.status_code in (401, 403, 429):
                     print(f"[Catalyst Scraper] SerpApi key {masked_sk} returned {r.status_code}. Rotating.")
                     continue
@@ -451,20 +612,25 @@ def fetch_stock_news_headlines(
                 print(f"[Catalyst Scraper] SerpApi google_news exception: {e}")
                 continue
 
-    # Tier 2: Free Google News RSS fallback
-    try:
-        rss_query = f"{clean_comp} share news India when:7d"
-        encoded_rss = urllib.parse.quote(rss_query)
-        rss_url = f"https://news.google.com/rss/search?q={encoded_rss}&hl=en-IN&gl=IN&ceid=IN:en"
-        headers = {
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/115.0.0.0 Safari/537.36"
-        }
-        r = requests.get(rss_url, headers=headers, timeout=6.0)
-        if r.status_code == 200:
-            soup = BeautifulSoup(r.content, "html.parser")
+    # Tier 2: Free Google News RSS (14d window first, then 30d window if sparse; merged with SerpApi hits)
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/115.0.0.0 Safari/537.36"
+    }
+    for win in ("14d", "30d"):
+        try:
+            rss_query = f"{query_terms} (share OR stock OR results OR order OR NSE) when:{win}"
+            encoded_rss = urllib.parse.quote(rss_query)
+            rss_url = f"https://news.google.com/rss/search?q={encoded_rss}&hl=en-IN&gl=IN&ceid=IN:en"
+            r = requests.get(rss_url, headers=headers, timeout=6.0)
+            if r.status_code != 200:
+                continue
+            try:
+                soup = BeautifulSoup(r.content, "xml")
+            except Exception:
+                soup = BeautifulSoup(r.content, "html.parser")
             items = soup.find_all("item")
-            headlines = []
-            seen_titles = set()
+            candidates = list(serp_candidates)
+            seen_titles = {re.sub(r"[^a-zA-Z0-9]", "", c["title"]).lower() for c in candidates}
             for it in items:
                 raw_title = it.find("title").text if it.find("title") else ""
                 if not raw_title:
@@ -477,23 +643,35 @@ def fetch_stock_news_headlines(
                 else:
                     title = raw_title.strip()
                 norm_t = re.sub(r"[^a-zA-Z0-9]", "", title).lower()
-                if norm_t in seen_titles:
+                if not norm_t or norm_t in seen_titles:
+                    continue
+                is_rel, is_roundup = _is_relevant_news_title(title, clean_comp, clean_sym)
+                if not is_rel:
+                    continue
+                pub_el = it.find("pubDate") or it.find("pubdate")
+                pub_date = pub_el.text if pub_el else ""
+                ts, date_lbl = _parse_news_datetime(pub_date)
+                if ts is not None and (now_ts - ts) > max_age_secs:
                     continue
                 seen_titles.add(norm_t)
-                pub_date = it.find("pubdate").text if it.find("pubdate") else ""
-                headlines.append({
+                candidates.append({
                     "title": title,
                     "source": src_name,
                     "date": pub_date,
-                    "link": it.find("link").text if it.find("link") else ""
+                    "date_label": date_lbl,
+                    "link": it.find("link").text if it.find("link") else "",
+                    "_ts": ts or 0.0,
+                    "_roundup": is_roundup,
                 })
-                if len(headlines) >= max_items:
-                    break
-            if headlines:
-                print(f"[Catalyst Scraper] Google News RSS returned {len(headlines)} headlines.")
-                return headlines, "Google News RSS"
-    except Exception as e:
-        print(f"[Catalyst Scraper] Google News RSS fallback failed: {e}")
+            final = _finalize_candidates(candidates)
+            if len(final) >= min(max_items, 2) or (win == "30d" and final):
+                print(f"[Catalyst Scraper] Merged/Google News RSS ({win}) returned {len(final)} verified headlines.")
+                return final, "Google News RSS"
+        except Exception as e:
+            print(f"[Catalyst Scraper] Google News RSS ({win}) fallback failed: {e}")
+
+    if serp_candidates:
+        return _finalize_candidates(serp_candidates), "SerpApi Google News"
 
     return [], "None"
 
