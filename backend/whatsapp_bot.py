@@ -588,6 +588,11 @@ def handle_guide_menu(recipient: Optional[str] = None) -> Dict[str, Any]:
                     "id": "view:guide:market",
                     "title": "🌐 Market & Sectors",
                     "description": "Market Pulse, EOD, Movers, Sector Leader & Heatmap"
+                },
+                {
+                    "id": "view:guide:ai",
+                    "title": "🤖 AI Co-Pilot & RESET",
+                    "description": "AI <Q>, ASK <Q>, Follow-ups, Comparisons & Memory Reset"
                 }
             ]
         }
@@ -612,7 +617,8 @@ def handle_guide_menu(recipient: Optional[str] = None) -> Dict[str, Any]:
         "• `PULSE`, `CLOSE`, `NEWS`, `IPO` ➔ Indices, 3:35 PM EOD & GMP\n"
         "• `PF`, `HOLDINGS`, `REPORT` ➔ Live Portfolio & 6-Page PDF\n"
         "• `BUY <SYM> <QTY> <PX>` / `ALERT <SYM> ABOVE <PX>` ➔ Log & Alerts\n"
-        "• `WHY <SYM>` ➔ Instant Move Catalyst & Volume Diagnostic\n\n"
+        "• `WHY <SYM>` ➔ Instant Move Catalyst & Volume Diagnostic\n"
+        "• `AI <Q>` / `ASK <Q>` / `RESET` ➔ Live Q&A, Follow-ups & Memory Reset\n\n"
         "💡 *Tap below to browse syntax by module or download the PDF guide:*"
     )
 
@@ -851,6 +857,41 @@ def handle_guide_module(module_key: str, recipient: Optional[str] = None) -> Dic
             ("act:guide:pdf", "📄 PDF Cheat Sheet"),
             ("view:guide:menu", "📖 Guide Hub")
         ]
+    elif mod in ["ai", "ask", "copilot", "reset"]:
+        body = (
+            "🤖 *APEX AI CO-PILOT (`AI` / `ASK` / `RESET`)*\n"
+            "───────────────────────────\n"
+            "Conversational Q&A powered by *live yfinance LTP/RSI/SMAs*, DCF, your Portfolio P&L, Market Breadth, SerpApi catalysts & *15-min multi-turn memory*.\n\n"
+            "⚡ *1. Stock Move & News Catalysts:*\n"
+            "• `AI WHY OLAELEC UP`\n"
+            "• `ASK WHY BSOFT FALLING`\n"
+            "• `AI LATEST NEWS ON APLAPOLLO`\n\n"
+            "📊 *2. Technicals, RSI & Levels:*\n"
+            "• `AI WHAT IS THE RSI OF BSOFT`\n"
+            "• `ASK RELIANCE 50 DMA AND 200 DMA`\n"
+            "• `AI IS BSE IN AN UPTREND`\n\n"
+            "💬 *3. Multi-Turn Follow-Ups (15-Min Memory):*\n"
+            "• Step 1: `AI TELL ME ABOUT TCS`\n"
+            "• Step 2: `ASK WHAT ABOUT ITS PE`\n"
+            "• Step 3: `AI COMPARE IT WITH INFY`\n\n"
+            "💼 *4. Portfolio, Valuation & Comparisons:*\n"
+            "• `ASK SHOULD I AVERAGE APLAPOLLO`\n"
+            "• `AI IS JSWINFRA OVERVALUED VS DCF`\n"
+            "• `AI COMPARE TRENT VS TITAN`\n\n"
+            "🌐 *5. Macro, Indices & Commodities:*\n"
+            "• `ASK WHY NIFTY UP`\n"
+            "• `AI INDIA VIX AND BREADTH TODAY`\n"
+            "• `ASK BRENT CRUDE DROP IMPACT ON PAINTS`\n\n"
+            "🧹 *6. Clear Chat Memory:*\n"
+            "• `RESET` (or `CLEAR CHAT`, `NEW CHAT`, `FORGET`)\n"
+            "  └ Wipes active 15-min stock context for a fresh topic\n\n"
+            "💡 *Tip:* Use `NEWS <SYM>` for dated press headlines, `WHY <SYM>` for intraday trigger cards, and `AI`/`ASK` for interactive Q&A."
+        )
+        buttons = [
+            ("nav:sub:copilot", "🤖 Open Co-Pilot"),
+            ("act:guide:pdf", "📄 PDF Cheat Sheet"),
+            ("view:guide:menu", "📖 Guide Hub")
+        ]
     else:  # market, macro, sectors
         body = (
             "🌐 *MARKET PULSE & SECTOR INTELLIGENCE*\n"
@@ -866,7 +907,7 @@ def handle_guide_module(module_key: str, recipient: Optional[str] = None) -> Dic
             "• `MOVERS`, `GAINERS`, `LOSERS` ➔ Top cap-wise leaders/laggards\n"
             "• `SECTORS` ➔ Multi-timeframe sector performance heatmap\n"
             "• `SECTOR <NAME>` (e.g. `SECTOR IT`, `SECTOR AUTO`) ➔ Constituents\n"
-            "• `AI <QUESTION>` / `ASK <QUESTION>` / `RESET` ➔ AI Co-Pilot Q&A & Chat Reset"
+            "• `AI <Q>` / `ASK <Q>` / `RESET` ➔ AI Co-Pilot Q&A (`GUIDE AI` for examples)"
         )
         buttons = [
             ("nav:hub:pulse_news", "🌐 Market Pulse"),
@@ -10529,6 +10570,8 @@ def dispatch_incoming_whatsapp_message(text_body: str, sender: Optional[str] = N
         return handle_guide_module("alerts", recipient=sender)
     elif upper in ["HELP MARKET", "GUIDE MARKET", "HELP PULSE", "GUIDE PULSE", "HELP SECTORS"]:
         return handle_guide_module("market", recipient=sender)
+    elif upper in ["HELP AI", "GUIDE AI", "HELP ASK", "GUIDE ASK", "HELP COPILOT", "GUIDE COPILOT", "HELP RESET", "GUIDE RESET"]:
+        return handle_guide_module("ai", recipient=sender)
 
     # 1. Master Menu
     if not cleaned or upper in ["MENU", "START", "HI", "HELLO", "NAV:MENU:MAIN"]:

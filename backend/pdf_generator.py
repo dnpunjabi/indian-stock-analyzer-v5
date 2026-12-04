@@ -998,6 +998,22 @@ def generate_terminal_shortcuts_guide_pdf(output_path: str = "data/reports/ApexQ
         ("<b>AI &lt;Q&gt;</b> / <b>ASK</b> / <b>RESET</b>", "Ask Apex AI Co-Pilot any market/stock question or reset chat memory", "<code>AI WHY NIFTY UP</code> or <code>RESET</code>")
     ]
     story.append(make_table(rows_alerts))
+    story.append(Spacer(1, 7))
+
+    # SECTION 8: Apex AI Co-Pilot (AI / ASK / RESET) with Practical Examples
+    story.append(Paragraph("<b>8. APEX AI CO-PILOT (AI / ASK / RESET) — LIVE Q&amp;A &amp; MULTI-TURN MEMORY</b>", sec_header_style))
+    story.append(Spacer(1, 2))
+    rows_ai = [
+        ("<b>AI</b> / <b>ASK WHY &lt;SYM&gt; UP|DOWN</b>", "Live LTP, % move, 20D Vol ratio + 1d/7d SerpApi/RSS verified catalysts", "<code>AI WHY OLAELEC UP</code> / <code>ASK WHY BSOFT FALLING</code>"),
+        ("<b>AI</b> / <b>ASK &lt;TECH / RSI / LEVELS&gt;</b>", "Checks real-time Wilder RSI-14, 50-DMA, 200-DMA, volume &amp; trend", "<code>AI WHAT IS RSI OF BSOFT</code> / <code>ASK RELIANCE LEVELS</code>"),
+        ("<b>AI</b> / <b>ASK &lt;VALUATION / PORTFOLIO&gt;</b>", "Evaluates P/E, DCF Fair Value MoS % &amp; your live portfolio avg/P&amp;L", "<code>ASK SHOULD I AVERAGE APLAPOLLO</code> / <code>AI IS JSWINFRA OVERVALUED</code>"),
+        ("<b>AI</b> / <b>ASK COMPARE &lt;S1&gt; WITH &lt;S2&gt;</b>", "Side-by-side live comparison or peer vs active remembered stock", "<code>AI COMPARE TCS WITH INFY</code> / <code>ASK COMPARE IT WITH DIXON</code>"),
+        ("<b>AI</b> / <b>ASK &lt;MACRO / NIFTY / VIX&gt;</b>", "Live Nifty/Sensex, 3-tier VIX, N-500 breadth, sector leaders &amp; macro news", "<code>ASK WHY NIFTY UP</code> / <code>AI BRENT CRUDE IMPACT ON PAINTS</code>"),
+        ("<b>Follow-Ups (15-Min Memory)</b>", "Remembers last discussed stock for 15 min across pronouns ('it', 'its')", "Turn 1: <code>AI TELL ME ABOUT TCS</code> &#8594; Turn 2: <code>ASK WHAT ABOUT ITS PE</code>"),
+        ("<b>RESET</b> / <b>CLEAR CHAT</b> / <b>NEW CHAT</b>", "Wipes 15-min conversation memory so follow-ups don't inherit old stock", "<code>RESET</code> or <code>AI RESET</code> (Aliases: <code>FORGET</code>, <code>CLEAR MEMORY</code>)"),
+        ("<b>Quick Distinction</b>", "<code>NEWS &lt;SYM&gt;</code> = dated headlines | <code>WHY &lt;SYM&gt;</code> = 3-bullet move | <code>AI</code> = full Q&amp;A", "<code>NEWS FINCABLES</code> vs <code>WHY FINCABLES DOWN</code> vs <code>AI WHY FINCABLES DOWN</code>")
+    ]
+    story.append(make_table(rows_ai))
 
     doc.build(story, canvasmaker=GuideNumberedCanvas)
     return output_path
