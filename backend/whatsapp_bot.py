@@ -4262,7 +4262,7 @@ def handle_macro_commodities(recipient: Optional[str] = None) -> Dict[str, Any]:
             f"• Dollar Index (DXY): {fmt_item(dxy)}\n"
             f"• 💡 *Equity Impact*: {fx_impact}\n"
             "━━━━━━━━━━━━━━━━━━━━\n"
-            f"_Updated: {data.get('last_updated', 'Live')} • 15-min cached feeds._"
+            f"_Updated: {data.get('last_updated', 'Live')} • 10-min cached feeds._"
         )
         buttons = [
             ("run:pulse:live", "🌐 Market Pulse"),

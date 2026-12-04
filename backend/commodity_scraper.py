@@ -177,7 +177,7 @@ class CommodityScraper:
             cleaned_change = CommodityScraper._clean_val(change_str)
             if cleaned_change:
                 is_neg = '-' in change_str
-                val = float(cleaned_change)
+                val = abs(float(cleaned_change))
                 change = -val if is_neg else val
                 
         yesterday = price - change
