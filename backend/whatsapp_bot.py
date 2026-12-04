@@ -734,7 +734,8 @@ def handle_guide_module(module_key: str, recipient: Optional[str] = None) -> Dic
             "• `CONFLUENCE [SYM]` ➔ Apex Multi-Model Leaderboard (or single stock)\n"
             "• `VCP` ➔ Minervini Volatility Contraction\n"
             "• `STAGE 2` / `WL MATRIX` ➔ Weinstein Stage 2 & Watchlist Matrix\n"
-            "• `POCKET PIVOT` ➔ Institutional Volume Surge"
+            "• `POCKET PIVOT` ➔ Institutional Volume Surge\n"
+            "• `MY SCREENS` / `CUSTOM <NAME>` ➔ Run Desktop/Mobile Saved Custom Screens"
         )
         buttons = [
             ("nav:sub:screeners", "🎯 Screener Hub"),
@@ -783,6 +784,9 @@ def handle_guide_module(module_key: str, recipient: Optional[str] = None) -> Dic
             "  └ High dividend yield aristocrats (Yield > 3%)\n\n"
             "• `FII` or `FII BUYING`\n"
             "  └ FII QoQ Stake Δ ≥ +0.5% + Live 1M Move & Early/Breakout tag\n"
+            "• `FUZZY BREAKOUT` / `FUZZY AVOID`\n"
+            "  └ Mamdani Fuzzy Conviction ≥ +60% (+ADX≥22) or ≤ -40% Trap\n"
+            "  └ _Optional Cap Filter:_ add `LARGE`, `MID`, or `SMALL` (e.g. `BUFFETT MID`)\n"
             "  └ _(All strategies return up to Top 15 picks)_"
         )
         buttons = [
@@ -2188,6 +2192,11 @@ def handle_screeners_menu(recipient: Optional[str] = None) -> Dict[str, Any]:
                     "id": "nav:sub:screen_reversals",
                     "title": "⚡ 3. Reversals & Vol",
                     "description": "Pocket Pivots, Episodic, U&R, Oliver Kell"
+                },
+                {
+                    "id": "nav:sub:custom_screens",
+                    "title": "📂 My Custom Screens",
+                    "description": "Run screens saved in Desktop/Mobile Rule Scanner"
                 }
             ]
         }
@@ -2197,8 +2206,8 @@ def handle_screeners_menu(recipient: Optional[str] = None) -> Dict[str, Any]:
         "Multi-factor AI discovery & algorithmic price models across 500+ NSE equities.\n\n"
         "⚡ *Direct Shortcuts:*\n"
         "• Text `SCREEN HYBRID MID GROWTH` or `SCREEN BOTTOMUP VALUE`\n"
-        "• Text `SCREEN TOPDOWN`, `SCREEN CONTRA`, or `CONFLUENCE`\n\n"
-        "Select an *AI Strategy* or *Pattern Model* below:"
+        "• Text `SCREEN TOPDOWN`, `CONFLUENCE`, or `MY SCREENS`\n\n"
+        "Select an *AI Strategy*, *Pattern Model*, or *Saved Custom Screen* below:"
     )
     send_whatsapp_interactive_list(
         body_text=body,
@@ -2758,8 +2767,9 @@ def handle_fundamental_menu(recipient: Optional[str] = None) -> Dict[str, Any]:
     body = (
         "🏛️ *FUNDAMENTAL & VALUE VAULT*\n"
         "Multi-factor fundamental & balance sheet models across 500+ NSE equities (Top 15 Picks).\n\n"
-        "⚡ *Direct Shortcuts:*\n"
-        "• `BUFFETT`, `ZERO DEBT`, `DEEP VALUE`, `GARP`, `HIGH ROE`, `VALUE REVERSAL`, `CLEAN GOVERNANCE`, `HIGH FII/DII`, `DIVIDEND`, `FII BUYING`\n\n"
+        "⚡ *Direct Shortcuts (optional `LARGE`/`MID`/`SMALL` suffix):*\n"
+        "• `BUFFETT`, `ZERO DEBT`, `DEEP VALUE`, `GARP`, `HIGH ROE`, `VALUE REVERSAL`, `CLEAN GOVERNANCE`, `HIGH FII/DII`, `DIVIDEND`, `FII BUYING`, `FUZZY BREAKOUT`, `FUZZY AVOID`\n"
+        "• Example: `BUFFETT MID` or `ZERO DEBT SMALL`\n\n"
         "Select an institutional strategy below, or text any custom scan:"
     )
     send_whatsapp_interactive_list(
@@ -2781,31 +2791,90 @@ def handle_fundamental_menu(recipient: Optional[str] = None) -> Dict[str, Any]:
     )
 
 
-def handle_run_fundamental(fund_key: str, recipient: Optional[str] = None) -> Dict[str, Any]:
-    """Executes a curated fundamental/institutional rule scan with live price hydration."""
+def _run_async_sync(coro, timeout: int = 60):
+    """Safely runs an async coroutine from sync WhatsApp handlers."""
+    import concurrent.futures
+    try:
+        return asyncio.run(coro)
+    except RuntimeError:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as ex:
+            return ex.submit(asyncio.run, coro).result(timeout=timeout)
+
+
+def _hydrate_scan_candidates_live(candidates: list) -> None:
+    """Batch-fetches 5d daily quotes via yfinance to enrich scan candidates with live LTP and day % change."""
+    fetch_tickers = [
+        f"{str(it.get('symbol') or '').replace('.NS', '').replace('.BO', '')}.NS"
+        for it in candidates
+        if it.get("symbol")
+    ]
+    if not fetch_tickers:
+        return
+    try:
+        import yfinance as yf
+        import pandas as pd
+        df_q = yf.download(fetch_tickers, period="5d", interval="1d", progress=False)
+        if df_q is None or df_q.empty:
+            return
+        is_multi = isinstance(df_q.columns, pd.MultiIndex)
+        for it in candidates:
+            s_code = str(it.get("symbol") or "").replace(".NS", "").replace(".BO", "")
+            yf_tk = f"{s_code}.NS"
+            try:
+                if is_multi:
+                    s_close = df_q["Close"][yf_tk].dropna() if yf_tk in df_q["Close"].columns else None
+                else:
+                    s_close = df_q["Close"].dropna()
+                if s_close is not None and len(s_close) >= 2:
+                    p_latest = float(s_close.iloc[-1])
+                    p_prev = float(s_close.iloc[-2])
+                    if p_prev > 0:
+                        it["price"] = round(p_latest, 2)
+                        it["change_pct"] = round((p_latest - p_prev) / p_prev * 100.0, 2)
+            except Exception:
+                pass
+    except Exception as e:
+        logger.warning(f"Error hydrating scan picks via yfinance: {e}")
+
+
+def handle_run_fundamental(fund_key: str, recipient: Optional[str] = None, universe: str = "all") -> Dict[str, Any]:
+    """Executes a curated fundamental/institutional/fuzzy rule scan with optional cap universe & live price hydration."""
+    if ":" in (fund_key or ""):
+        parts = fund_key.split(":", 1)
+        fund_key = parts[0].strip()
+        if parts[1].strip().lower() in ("all", "large", "mid", "small"):
+            universe = parts[1].strip().lower()
+
+    uni = (universe or "all").lower().strip()
+    if uni not in ("all", "large", "mid", "small"):
+        uni = "all"
+
     fund_configs = {
-        "buffett_quality": ("COMBO_BUFFETT_QUALITY", "==", "1", "all", "BUFFETT QUALITY", "ROE ≥ 15% & Debt-to-Equity ≤ 0.5"),
-        "value_reversal": ("COMBO_VALUE_REVERSAL", "==", "1", "all", "VALUE REVERSAL DIP", "P/E < 15 & Oversold RSI < 35"),
-        "debt_free": ("DE", "<", "0.1", "all", "DEBT-FREE FORTRESSES", "Virtually Zero Debt (D/E < 0.10)"),
-        "high_roe": ("ROE", ">", "20", "all", "HIGH ROE COMPOUNDERS", "Return on Equity > 20%"),
-        "deep_value": ("PE", "<", "15", "all", "DEEP VALUE P/E", "P/E Ratio < 15.0"),
-        "garp_peg": ("COMBO_GARP_PEG", "==", "1", "all", "GARP COMPOUNDERS", "Growth at Reasonable Price (PEG < 1.0)"),
-        "clean_governance": ("COMBO_CLEAN_GOVERNANCE", "==", "1", "all", "CLEAN GOVERNANCE", "Pledge < 1% & 3Y Profit Growth ≥ 12%"),
-        "heavy_institutional": ("COMBO_HEAVY_INSTITUTIONAL", "==", "1", "all", "HIGH FII/DII OWNERSHIP", "Combined FII + DII Holding ≥ 30%"),
-        "dividend": ("DIVIDEND_YIELD_FLOOR", ">", "3", "all", "DIVIDEND ARISTOCRATS", "Dividend Yield > 3.0%")
+        "buffett_quality": ("COMBO_BUFFETT_QUALITY", "==", "1", "BUFFETT QUALITY", "ROE ≥ 15% & Debt-to-Equity ≤ 0.5"),
+        "value_reversal": ("COMBO_VALUE_REVERSAL", "==", "1", "VALUE REVERSAL DIP", "P/E < 15 & Oversold RSI < 35"),
+        "debt_free": ("DE", "<", "0.1", "DEBT-FREE FORTRESSES", "Virtually Zero Debt (D/E < 0.10)"),
+        "high_roe": ("ROE", ">", "20", "HIGH ROE COMPOUNDERS", "Return on Equity > 20%"),
+        "deep_value": ("PE", "<", "15", "DEEP VALUE P/E", "P/E Ratio < 15.0"),
+        "garp_peg": ("COMBO_GARP_PEG", "==", "1", "GARP COMPOUNDERS", "Growth at Reasonable Price (PEG < 1.0)"),
+        "clean_governance": ("COMBO_CLEAN_GOVERNANCE", "==", "1", "CLEAN GOVERNANCE", "Pledge < 1% & 3Y Profit Growth ≥ 12%"),
+        "heavy_institutional": ("COMBO_HEAVY_INSTITUTIONAL", "==", "1", "HIGH FII/DII OWNERSHIP", "Combined FII + DII Holding ≥ 30%"),
+        "dividend": ("DIVIDEND_YIELD_FLOOR", ">", "3", "DIVIDEND ARISTOCRATS", "Dividend Yield > 3.0%"),
+        "fuzzy_breakout": ("COMBO_FUZZY_BREAKOUT", "==", "1", "FUZZY CONVICTION BREAKOUT", "Fuzzy Score ≥ +60% & Trend ADX ≥ 22"),
+        "fuzzy_avoid": ("COMBO_FUZZY_AVOID", "==", "1", "FUZZY AVOID / VALUE TRAP", "Mamdani Fuzzy Conviction ≤ -40%"),
     }
 
     if fund_key == "fii_buying":
-        return handle_fii_buying(recipient=recipient)
+        return handle_fii_buying(recipient=recipient, universe=uni)
 
     if fund_key not in fund_configs:
         return handle_fundamental_menu(recipient=recipient)
 
-    c_type, op, val, uni, title, desc = fund_configs[fund_key]
+    c_type, op, val, title, desc = fund_configs[fund_key]
+    cap_tag = f" ({uni.upper()} CAP)" if uni != "all" else ""
 
     try:
         from backend.main import scan_trigger
-        res = asyncio.run(scan_trigger(condition_type=c_type, operator=op, value=val, universe=uni))
+        res = _run_async_sync(scan_trigger(condition_type=c_type, operator=op, value=val, universe=uni))
         raw_results = res.get("results") or []
     except Exception as e:
         logger.error(f"Error running fundamental scan {fund_key}: {e}")
@@ -2813,7 +2882,7 @@ def handle_run_fundamental(fund_key: str, recipient: Optional[str] = None) -> Di
 
     if not raw_results:
         body = (
-            f"🏛️ *{title} • RESULTS*\n"
+            f"🏛️ *{title}{cap_tag} • RESULTS*\n"
             "━━━━━━━━━━━━━━━━━━━━\n"
             f"_{desc}_\n\n"
             "No stocks currently qualify under this specific fundamental filter.\n"
@@ -2833,30 +2902,7 @@ def handle_run_fundamental(fund_key: str, recipient: Optional[str] = None) -> Di
     top_candidates = raw_results[:15]
 
     # Hydrate with live market prices & day change %
-    fetch_tickers = [f"{it['symbol'].replace('.NS', '').replace('.BO', '')}.NS" for it in top_candidates]
-    if fetch_tickers:
-        try:
-            import yfinance as yf
-            import pandas as pd
-            df_q = yf.download(fetch_tickers, period="5d", interval="1d", progress=False)
-            if not df_q.empty:
-                for it in top_candidates:
-                    s_code = it["symbol"].replace(".NS", "").replace(".BO", "")
-                    yf_tk = f"{s_code}.NS"
-                    try:
-                        if isinstance(df_q.columns, pd.MultiIndex):
-                            s_close = df_q["Close"][yf_tk].dropna() if yf_tk in df_q["Close"].columns else None
-                        else:
-                            s_close = df_q["Close"].dropna()
-                        if s_close is not None and len(s_close) >= 2:
-                            p_latest = float(s_close.iloc[-1])
-                            p_prev = float(s_close.iloc[-2])
-                            it["price"] = round(p_latest, 2)
-                            it["change_pct"] = round((p_latest - p_prev) / p_prev * 100.0, 2)
-                    except Exception:
-                        pass
-        except Exception as e:
-            logger.warning(f"Error hydrating fundamental picks: {e}")
+    _hydrate_scan_candidates_live(top_candidates)
 
     first_sym = top_candidates[0]["symbol"].replace(".NS", "").replace(".BO", "")
     cards = []
@@ -2870,6 +2916,8 @@ def handle_run_fundamental(fund_key: str, recipient: Optional[str] = None) -> Di
         m_parts = []
         if fund_key == "dividend" and r.get("trigger_value"):
             m_parts.append(str(r["trigger_value"]).replace("Div Yield:", "Yield:"))
+        elif fund_key in ("fuzzy_breakout", "fuzzy_avoid") and r.get("trigger_value"):
+            m_parts.append(str(r["trigger_value"]).replace("Fuzzy Score:", "Fz:"))
         if r.get("roe") and float(r["roe"]) > 0:
             m_parts.append(f"ROE {float(r['roe']):.1f}%")
         if r.get("de_ratio") is not None and len(m_parts) < 2:
@@ -2886,7 +2934,7 @@ def handle_run_fundamental(fund_key: str, recipient: Optional[str] = None) -> Di
         )
 
     body = (
-        f"🏛️ *{title} • TOP {len(top_candidates)} PICKS*\n"
+        f"🏛️ *{title}{cap_tag} • TOP {len(top_candidates)} PICKS*\n"
         f"_Filter: {desc}_ ({len(raw_results)} matched)\n"
         "━━━━━━━━━━━━━━━━━━━━\n"
         + "\n".join(cards) + "\n"
@@ -2902,8 +2950,11 @@ def handle_run_fundamental(fund_key: str, recipient: Optional[str] = None) -> Di
     return send_whatsapp_interactive_buttons(body, buttons=buttons, recipient=recipient)
 
 
-def handle_fii_buying(recipient: Optional[str] = None) -> Dict[str, Any]:
+def handle_fii_buying(recipient: Optional[str] = None, universe: str = "all") -> Dict[str, Any]:
     """Displays Top 15 NSE stocks with FII QoQ stake accumulation >= +0.5% paired with live 1M price impact & Early/Breakout tag."""
+    uni = (universe or "all").lower().strip()
+    if uni not in ("all", "large", "mid", "small"):
+        uni = "all"
     try:
         from backend.main import compute_fii_buying_opportunities
         payload = compute_fii_buying_opportunities(min_delta=0.5, force_refresh=False)
@@ -2916,9 +2967,14 @@ def handle_fii_buying(recipient: Optional[str] = None) -> Dict[str, Any]:
             recipient=recipient
         )
 
+    if uni != "all":
+        seg_target = f"{uni.capitalize()} Cap"
+        items = [it for it in items if str(it.get("segment") or "").lower() == seg_target.lower()]
+
     if not items:
+        cap_txt = f" ({uni.upper()} CAP)" if uni != "all" else ""
         return send_whatsapp_interactive_buttons(
-            "🏦 *FII BUYING • EARLY OPPORTUNITY*\n━━━━━━━━━━━━━━━━━━━━\nNo NSE 500 stocks currently meet FII Δ ≥ +0.5%.",
+            f"🏦 *FII BUYING{cap_txt} • EARLY OPPORTUNITY*\n━━━━━━━━━━━━━━━━━━━━\nNo NSE 500 stocks currently meet FII Δ ≥ +0.5% in this segment.",
             buttons=[("nav:sub:fundamental", "🏛️ Fundamental"), ("nav:menu:main", "🏠 Main Menu")],
             recipient=recipient
         )
@@ -2948,12 +3004,13 @@ def handle_fii_buying(recipient: Optional[str] = None) -> Dict[str, Any]:
             f"   └ FII *+{f_delta:.2f}%* ({f_prev:.1f}→{f_curr:.1f}%) | 1M: {m1_s}"
         )
 
-    total = int(payload.get("total") or len(items))
-    early_n = int(payload.get("early_count") or 0)
-    break_n = int(payload.get("breakout_count") or 0)
+    total = len(items)
+    early_n = sum(1 for it in items if it.get("stage") == "EARLY")
+    break_n = sum(1 for it in items if it.get("stage") == "BREAKOUT")
+    cap_tag = f" ({uni.upper()} CAP)" if uni != "all" else ""
 
     body = (
-        f"🏦 *FII BUYING • TOP {len(top_items)} EARLY PICKS*\n"
+        f"🏦 *FII BUYING{cap_tag} • TOP {len(top_items)} EARLY PICKS*\n"
         f"_Filter: FII Δ ≥ +0.5% QoQ + Live 1M Price Impact_\n"
         f"📊 *{total}* stocks qualifying ({early_n} Early • {break_n} Breakout)\n"
         "━━━━━━━━━━━━━━━━━━━━\n"
@@ -2971,21 +3028,240 @@ def handle_fii_buying(recipient: Optional[str] = None) -> Dict[str, Any]:
 
 
 def handle_ai_scan_prompt(recipient: Optional[str] = None) -> Dict[str, Any]:
-    """Displays the AI Scan Command Radar guide and 1-tap sample executions."""
+    """Displays the AI Scan Command Radar guide, Custom Screens shortcut, and 1-tap sample executions."""
     body = (
         "🤖 *AI SCAN COMMAND RADAR*\n"
-        "Screen 500+ NSE equities using free-form plain English!\n\n"
+        "Screen 500+ NSE equities using free-form plain English or run your saved Desktop/Mobile Custom Screens!\n\n"
         "💬 *Simply text your criteria, for example:*\n"
         "• `scan midcaps with PE < 15 and RSI < 30`\n"
         "• `find large caps with zero debt and ROE > 20`\n"
         "• `find stocks with RSI < 25`\n"
         "• `find buffett quality stocks`\n"
-        "• `show midcaps with golden cross`\n\n"
-        "⚡ *Or tap an instant sample scan below:*"
+        "• `MY SCREENS` or `CUSTOM <NAME>` ➔ Run saved Rule Scanner screens\n\n"
+        "⚡ *Or tap an instant scan / saved screen below:*"
     )
     buttons = [
         ("run:nl_sample:oversold_mid", "🔍 Oversold Mid-Caps"),
-        ("run:nl_sample:zero_debt", "🏰 Zero Debt Leaders"),
+        ("nav:sub:custom_screens", "📂 My Custom Screens"),
+        ("nav:menu:main", "🏠 Main Menu")
+    ]
+    return send_whatsapp_interactive_buttons(body, buttons=buttons, recipient=recipient)
+
+
+def handle_custom_screens_menu(recipient: Optional[str] = None) -> Dict[str, Any]:
+    """Lists saved Chartink/Rule-Builder custom screens from SQLite custom_screens for 1-tap execution."""
+    screens = []
+    try:
+        with get_db() as conn:
+            cursor = conn.cursor()
+            cursor.execute(
+                "SELECT id, name, rules_json, formula, logic_gate, universe FROM custom_screens ORDER BY name ASC LIMIT 10"
+            )
+            screens = [dict(r) for r in cursor.fetchall()]
+    except Exception as e:
+        logger.warning(f"Error reading custom_screens: {e}")
+
+    if not screens:
+        body = (
+            "📂 *MY CUSTOM SCREENS*\n"
+            "━━━━━━━━━━━━━━━━━━━━\n"
+            "No saved custom screens found yet.\n\n"
+            "💡 Build & save multi-rule screens in the *Desktop / Mobile Rule Scanner → Custom Screens Builder*, "
+            "and they will automatically appear here for 1-tap WhatsApp execution!"
+        )
+        return send_whatsapp_interactive_buttons(
+            body,
+            buttons=[
+                ("nav:sub:ai_scan", "🤖 AI Scan Radar"),
+                ("nav:sub:fundamental", "🏛️ Fundamental"),
+                ("nav:menu:main", "🏠 Main Menu")
+            ],
+            recipient=recipient
+        )
+
+    rows = []
+    for s in screens[:10]:
+        sid = str(s["id"])
+        sname = str(s.get("name") or "Custom Screen").strip()
+        uni = str(s.get("universe") or "all").upper()
+        gate = str(s.get("logic_gate") or "AND").upper()
+        formula = (s.get("formula") or "").strip()
+        try:
+            rules = json.loads(s.get("rules_json") or "[]")
+        except Exception:
+            rules = []
+        mode_desc = "Formula Mode" if formula else f"{len(rules)} rules"
+        rows.append({
+            "id": f"run:custom_screen:{sid}",
+            "title": f"📂 {sname}"[:24],
+            "description": f"{uni} CAP • {gate} • {mode_desc}"[:72]
+        })
+
+    sections = [{"title": "Saved Rule Scanner Screens", "rows": rows}]
+    first_id = str(screens[0]["id"])
+    first_name = str(screens[0].get("name") or "Screen")[:12]
+
+    send_whatsapp_interactive_list(
+        body_text=(
+            f"📂 *MY SAVED CUSTOM SCREENS ({len(screens)})*\n"
+            "Run any multi-rule or formula screen saved from your Desktop/Mobile Rule Scanner (returns Top 15 live picks):"
+        ),
+        button_text="📂 Select Screen",
+        sections=sections,
+        recipient=recipient,
+        header_text="SAVED CUSTOM SCREENS",
+        footer_text="Tip: Text CUSTOM <SCREEN NAME>"
+    )
+    return send_whatsapp_interactive_buttons(
+        "⚡ *Quick Launch*:",
+        buttons=[
+            (f"run:custom_screen:{first_id}", f"▶ {first_name}"),
+            ("nav:sub:ai_scan", "🤖 AI Scan Radar"),
+            ("nav:menu:main", "🏠 Main Menu")
+        ],
+        recipient=recipient
+    )
+
+
+def handle_run_custom_screen(screen_ref: str, recipient: Optional[str] = None) -> Dict[str, Any]:
+    """Executes a saved Rule Scanner custom screen by ID or name and returns Top 15 live-hydrated picks."""
+    ref = (screen_ref or "").strip()
+    if not ref:
+        return handle_custom_screens_menu(recipient=recipient)
+
+    screen_row = None
+    try:
+        with get_db() as conn:
+            cursor = conn.cursor()
+            cursor.execute(
+                "SELECT id, name, description, rules_json, formula, logic_gate, universe FROM custom_screens WHERE id = ?",
+                (ref,)
+            )
+            row = cursor.fetchone()
+            if not row:
+                cursor.execute(
+                    "SELECT id, name, description, rules_json, formula, logic_gate, universe FROM custom_screens WHERE LOWER(name) = ? LIMIT 1",
+                    (ref.lower(),)
+                )
+                row = cursor.fetchone()
+            if not row:
+                cursor.execute(
+                    "SELECT id, name, description, rules_json, formula, logic_gate, universe FROM custom_screens WHERE LOWER(name) LIKE ? ORDER BY name ASC LIMIT 1",
+                    (f"%{ref.lower()}%",)
+                )
+                row = cursor.fetchone()
+            if row:
+                screen_row = dict(row)
+    except Exception as e:
+        logger.error(f"Error looking up custom screen '{ref}': {e}")
+
+    if not screen_row:
+        return send_whatsapp_interactive_buttons(
+            f"⚠️ Custom screen `{ref}` not found. Tap below to browse your saved screens:",
+            buttons=[
+                ("nav:sub:custom_screens", "📂 My Custom Screens"),
+                ("nav:sub:ai_scan", "🤖 AI Scan Radar"),
+                ("nav:menu:main", "🏠 Main Menu")
+            ],
+            recipient=recipient
+        )
+
+    sname = str(screen_row.get("name") or "Custom Screen")
+    uni = str(screen_row.get("universe") or "all").lower()
+    gate = str(screen_row.get("logic_gate") or "AND").upper()
+    formula = (screen_row.get("formula") or "").strip() or None
+    try:
+        raw_rules = json.loads(screen_row.get("rules_json") or "[]")
+    except Exception:
+        raw_rules = []
+
+    try:
+        from backend.main import execute_custom_screener_scan, CustomScanRequest, CustomScanRule
+        rule_objs = [
+            CustomScanRule(
+                timeframe=str(r.get("timeframe") or "1d"),
+                indicator=str(r.get("indicator") or "Close"),
+                operator=str(r.get("operator") or ">"),
+                value=str(r.get("value") or "0"),
+                offset=int(r.get("offset") or 0),
+                threshold=float(r.get("threshold") or 0.0),
+            )
+            for r in raw_rules
+            if isinstance(r, dict)
+        ]
+        req = CustomScanRequest(
+            universe=uni,
+            logic_gate=gate,
+            historical_range=0,
+            rules=rule_objs,
+            formula=formula
+        )
+        res = _run_async_sync(execute_custom_screener_scan(req))
+        matched = res.get("results") or []
+    except Exception as e:
+        logger.error(f"Error executing custom screen '{sname}': {e}", exc_info=True)
+        return send_whatsapp_interactive_buttons(
+            f"⚠️ Unable to execute custom screen *{sname}*: {e}",
+            buttons=[
+                ("nav:sub:custom_screens", "📂 My Custom Screens"),
+                ("nav:menu:main", "🏠 Main Menu")
+            ],
+            recipient=recipient
+        )
+
+    if not matched:
+        return send_whatsapp_interactive_buttons(
+            f"📂 *CUSTOM SCREEN: {sname.upper()}*\n"
+            f"Scope: `{uni.upper()}` • Gate: `{gate}`\n"
+            "━━━━━━━━━━━━━━━━━━━━\n"
+            "No stocks currently match all conditions of this saved screen.",
+            buttons=[
+                ("nav:sub:custom_screens", "📂 My Custom Screens"),
+                ("nav:sub:ai_scan", "🤖 AI Scan Radar"),
+                ("nav:menu:main", "🏠 Main Menu")
+            ],
+            recipient=recipient
+        )
+
+    matched.sort(key=lambda x: float(x.get("score") or 0.0), reverse=True)
+    top_candidates = matched[:15]
+    _hydrate_scan_candidates_live(top_candidates)
+
+    first_sym = top_candidates[0]["symbol"].replace(".NS", "").replace(".BO", "")
+    cards = []
+    for idx, r in enumerate(top_candidates, 1):
+        sym = r["symbol"].replace(".NS", "").replace(".BO", "")
+        name = r.get("company_name", sym)[:18]
+        p_val = float(r.get("price") or 0.0)
+        chg_val = r.get("change_pct")
+        chg_str = f" ({'+' if chg_val >= 0 else ''}{chg_val:.2f}%)" if chg_val is not None else ""
+        pe_val = float(r.get("pe") or 0.0)
+        rsi_val = float(r.get("rsi") or 0.0)
+        score_val = float(r.get("score") or 0.0)
+        meta_parts = []
+        if pe_val > 0:
+            meta_parts.append(f"P/E {pe_val:.1f}")
+        if rsi_val > 0:
+            meta_parts.append(f"RSI {rsi_val:.0f}")
+        if score_val > 0:
+            meta_parts.append(f"Score {score_val:.0f}")
+        meta_str = " | ".join(meta_parts)
+        cards.append(
+            f"{idx}. ⭐ *{sym}* ({name})\n"
+            f"   └ ₹{p_val:,.2f}{chg_str}" + (f" | {meta_str}" if meta_str else "")
+        )
+
+    body = (
+        f"📂 *CUSTOM SCREEN: {sname.upper()} • TOP {len(top_candidates)}*\n"
+        f"Scope: `{uni.upper()}` • Gate: `{gate}` ({len(matched)} matched)\n"
+        "━━━━━━━━━━━━━━━━━━━━\n"
+        + "\n".join(cards) + "\n"
+        "━━━━━━━━━━━━━━━━━━━━\n"
+        f"Tap `{first_sym} Chart` or pick another saved screen:"
+    )
+    buttons = [
+        (f"act:chart:{first_sym}", f"📈 {first_sym} Chart"),
+        ("nav:sub:custom_screens", "📂 My Screens"),
         ("nav:menu:main", "🏠 Main Menu")
     ]
     return send_whatsapp_interactive_buttons(body, buttons=buttons, recipient=recipient)
@@ -2999,7 +3275,7 @@ def handle_conversational_rule_scan(prompt: str, recipient: Optional[str] = None
     try:
         from backend.main import parse_nl_scan, scan_trigger, ParseNLScanRequest
         req = ParseNLScanRequest(prompt=cleaned)
-        parsed = asyncio.run(parse_nl_scan(req))
+        parsed = _run_async_sync(parse_nl_scan(req))
         if not parsed or parsed.get("status") != "success":
             raise ValueError(parsed.get("detail", "Could not compile scanning parameters."))
 
@@ -3008,7 +3284,7 @@ def handle_conversational_rule_scan(prompt: str, recipient: Optional[str] = None
         val = str(parsed.get("value", "30"))
         uni = parsed.get("universe", "all")
 
-        res = asyncio.run(scan_trigger(condition_type=c_type, operator=op, value=val, universe=uni))
+        res = _run_async_sync(scan_trigger(condition_type=c_type, operator=op, value=val, universe=uni))
         matched = res.get("results") or []
     except Exception as e:
         logger.warning(f"[WHATSAPP NL SCAN] Parsing/execution failed: {e}")
@@ -3041,30 +3317,7 @@ def handle_conversational_rule_scan(prompt: str, recipient: Optional[str] = None
     top_candidates = matched[:15]
 
     # Hydrate with live market prices & day change %
-    fetch_tickers = [f"{it['symbol'].replace('.NS', '').replace('.BO', '')}.NS" for it in top_candidates]
-    if fetch_tickers:
-        try:
-            import yfinance as yf
-            import pandas as pd
-            df_q = yf.download(fetch_tickers, period="5d", interval="1d", progress=False)
-            if not df_q.empty:
-                for it in top_candidates:
-                    s_code = it["symbol"].replace(".NS", "").replace(".BO", "")
-                    yf_tk = f"{s_code}.NS"
-                    try:
-                        if isinstance(df_q.columns, pd.MultiIndex):
-                            s_close = df_q["Close"][yf_tk].dropna() if yf_tk in df_q["Close"].columns else None
-                        else:
-                            s_close = df_q["Close"].dropna()
-                        if s_close is not None and len(s_close) >= 2:
-                            p_latest = float(s_close.iloc[-1])
-                            p_prev = float(s_close.iloc[-2])
-                            it["price"] = round(p_latest, 2)
-                            it["change_pct"] = round((p_latest - p_prev) / p_prev * 100.0, 2)
-                    except Exception:
-                        pass
-        except Exception as e:
-            logger.warning(f"Error hydrating NL scan picks: {e}")
+    _hydrate_scan_candidates_live(top_candidates)
 
     first_sym = top_candidates[0]["symbol"].replace(".NS", "").replace(".BO", "")
     cards = []
@@ -10994,35 +11247,61 @@ def dispatch_incoming_whatsapp_message(text_body: str, sender: Optional[str] = N
         scan = cleaned.replace("run:scan:", "")
         return handle_run_scan(scan, recipient=sender)
 
-    # Fundamental & Value Vault Navigation
+    # Saved Custom Screens (built in Desktop/Mobile Rule Scanner)
+    elif cleaned == "nav:sub:custom_screens" or upper in ["MY SCREENS", "CUSTOM SCREENS", "CUSTOM SCREEN", "SAVED SCREENS", "MYSCREENS"]:
+        return handle_custom_screens_menu(recipient=sender)
+    elif cleaned.startswith("run:custom_screen:"):
+        screen_id = cleaned.replace("run:custom_screen:", "", 1).strip()
+        return handle_run_custom_screen(screen_id, recipient=sender)
+    elif upper.startswith("CUSTOM ") or upper.startswith("RUN SCREEN "):
+        screen_q = re.sub(r"^(?:CUSTOM|RUN\s+SCREEN)[\s:]+", "", cleaned, flags=re.IGNORECASE).strip()
+        return handle_run_custom_screen(screen_q, recipient=sender)
+
+    # Fundamental & Value Vault Navigation (with optional LARGE/MID/SMALL cap suffix + Fuzzy scans)
     elif cleaned.startswith("nav:sub:fundamental") or upper in ["FUNDAMENTAL", "FUNDAMENTALS", "VALUE VAULT"]:
         return handle_fundamental_menu(recipient=sender)
     elif cleaned.startswith("run:fund:"):
         fund_key = cleaned.replace("run:fund:", "")
         return handle_run_fundamental(fund_key, recipient=sender)
-    elif upper in ["BUFFETT", "BUFFETT QUALITY"]:
-        return handle_run_fundamental("buffett_quality", recipient=sender)
-    elif upper in ["ZERO DEBT", "DEBT FREE", "DEBT-FREE", "DEBT FREE FORTRESSES"]:
-        return handle_run_fundamental("debt_free", recipient=sender)
-    elif upper in ["DEEP VALUE", "DEEP VALUE PE", "DEEP VALUE P/E"]:
-        return handle_run_fundamental("deep_value", recipient=sender)
-    elif upper in ["GARP", "GARP PEG", "GARP COMPOUNDERS"]:
-        return handle_run_fundamental("garp_peg", recipient=sender)
-    elif upper in ["HIGH ROE", "HIGH ROE COMPOUNDERS"]:
-        return handle_run_fundamental("high_roe", recipient=sender)
-    elif upper in ["VALUE REVERSAL", "VALUE REVERSAL DIP"]:
-        return handle_run_fundamental("value_reversal", recipient=sender)
-    elif upper in ["CLEAN GOVERNANCE"]:
-        return handle_run_fundamental("clean_governance", recipient=sender)
-    elif upper in ["HEAVY INSTITUTIONAL", "HIGH FII/DII", "HIGH FII/DII OWNERSHIP"]:
-        return handle_run_fundamental("heavy_institutional", recipient=sender)
-    elif upper in ["DIVIDEND", "DIVIDEND YIELD", "DIVIDEND ARISTOCRATS"]:
-        return handle_run_fundamental("dividend", recipient=sender)
-    elif cleaned == "run:fii:buying" or upper in ["FII", "FII BUYING", "FII BUY", "FII RADAR", "FII EARLY", "FII ACCUMULATION"]:
+    elif cleaned == "run:fii:buying":
         return handle_fii_buying(recipient=sender)
+    else:
+        # Check Fundamental Vault + Fuzzy command aliases with optional trailing cap (LARGE/MID/SMALL)
+        _fund_cap = "all"
+        _fund_base = upper
+        _cap_match = re.match(r"^(.*?)\s+(LARGE(?:\s*CAP)?|MID(?:\s*CAP)?|SMALL(?:\s*CAP)?|ALL(?:\s*CAPS)?)$", upper)
+        if _cap_match:
+            _fund_base = _cap_match.group(1).strip()
+            _cap_tok = _cap_match.group(2)
+            if _cap_tok.startswith("LARGE"):
+                _fund_cap = "large"
+            elif _cap_tok.startswith("MID"):
+                _fund_cap = "mid"
+            elif _cap_tok.startswith("SMALL"):
+                _fund_cap = "small"
+
+        _fund_alias_map = {
+            "BUFFETT": "buffett_quality", "BUFFETT QUALITY": "buffett_quality",
+            "ZERO DEBT": "debt_free", "DEBT FREE": "debt_free", "DEBT-FREE": "debt_free", "DEBT FREE FORTRESSES": "debt_free",
+            "DEEP VALUE": "deep_value", "DEEP VALUE PE": "deep_value", "DEEP VALUE P/E": "deep_value",
+            "GARP": "garp_peg", "GARP PEG": "garp_peg", "GARP COMPOUNDERS": "garp_peg",
+            "HIGH ROE": "high_roe", "HIGH ROE COMPOUNDERS": "high_roe",
+            "VALUE REVERSAL": "value_reversal", "VALUE REVERSAL DIP": "value_reversal",
+            "CLEAN GOVERNANCE": "clean_governance",
+            "HEAVY INSTITUTIONAL": "heavy_institutional", "HIGH FII/DII": "heavy_institutional", "HIGH FII/DII OWNERSHIP": "heavy_institutional",
+            "DIVIDEND": "dividend", "DIVIDEND YIELD": "dividend", "DIVIDEND ARISTOCRATS": "dividend",
+            "FUZZY": "fuzzy_breakout", "FUZZY BUY": "fuzzy_breakout", "FUZZY BREAKOUT": "fuzzy_breakout",
+            "FUZZY AVOID": "fuzzy_avoid", "FUZZY TRAP": "fuzzy_avoid", "FUZZY SELL": "fuzzy_avoid",
+        }
+        if _fund_base in _fund_alias_map:
+            return handle_run_fundamental(_fund_alias_map[_fund_base], recipient=sender, universe=_fund_cap)
+        elif upper in ["FII", "FII BUYING", "FII BUY", "FII RADAR", "FII EARLY", "FII ACCUMULATION"] or (
+            _fund_cap != "all" and _fund_base in ["FII", "FII BUYING", "FII BUY", "FII RADAR", "FII EARLY", "FII ACCUMULATION"]
+        ):
+            return handle_fii_buying(recipient=sender, universe=_fund_cap)
 
     # AI Scan Radar Navigation & 1-Tap Samples
-    elif cleaned.startswith("nav:sub:ai_scan") or upper in ["AI SCAN", "AI SCANNER", "SCAN RADAR", "RADAR SCAN"]:
+    if cleaned.startswith("nav:sub:ai_scan") or upper in ["AI SCAN", "AI SCANNER", "SCAN RADAR", "RADAR SCAN"]:
         return handle_ai_scan_prompt(recipient=sender)
     elif cleaned == "run:nl_sample:oversold_mid":
         return handle_conversational_rule_scan("scan midcaps with PE below 15 and RSI below 30", recipient=sender)

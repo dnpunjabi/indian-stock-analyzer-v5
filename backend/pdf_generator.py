@@ -926,7 +926,8 @@ def generate_terminal_shortcuts_guide_pdf(output_path: str = "data/reports/ApexQ
         ("<b>SCREEN TOPDOWN</b>", "Top-Down: Macro Sector Booms &amp; Tailwinds (Defense, Power, Infrastructure)", "<code>SCREEN TOPDOWN</code>"),
         ("<b>SCREEN CONTRA</b> / <b>VALUE</b> / <b>GROWTH</b>", "Instant Style Overlays: Oversold RSI, Low P/E with MoS, or High EPS Growth", "<code>SCREEN CONTRA SMALL</code>"),
         ("<b>CONFLUENCE [SYM]</b>", "Apex Confluence Leaderboard (or single-stock multi-model check)", "<code>CONFLUENCE</code> or <code>CONFLUENCE TCS</code>"),
-        ("<b>VCP</b> / <b>STAGE 2</b> / <b>WL MATRIX</b>", "Pattern models: Minervini VCP, Weinstein Stage 2, or Watchlist 11-Scr Matrix", "<code>VCP</code> or <code>WL MATRIX</code>")
+        ("<b>VCP</b> / <b>STAGE 2</b> / <b>WL MATRIX</b>", "Pattern models: Minervini VCP, Weinstein Stage 2, or Watchlist 11-Scr Matrix", "<code>VCP</code> or <code>WL MATRIX</code>"),
+        ("<b>MY SCREENS</b> / <b>CUSTOM &lt;NAME&gt;</b>", "List or run multi-rule screens saved from Desktop/Mobile Rule Scanner", "<code>MY SCREENS</code> or <code>CUSTOM GOLDEN</code>")
     ]
     story.append(make_table(rows_screeners))
 
@@ -961,7 +962,8 @@ def generate_terminal_shortcuts_guide_pdf(output_path: str = "data/reports/ApexQ
         ("<b>CLEAN GOVERNANCE</b>", "Promoter Pledge &lt; 1% &amp; 3Y Profit Growth &ge; 12%", "<code>CLEAN GOVERNANCE</code>"),
         ("<b>HIGH FII/DII</b> / <b>HEAVY INSTITUTIONAL</b>", "Strong institutional backing (FII + DII Holding &ge; 30%)", "<code>HIGH FII/DII</code>"),
         ("<b>DIVIDEND</b>", "High dividend yield income aristocrats (Yield &gt; 3%)", "<code>DIVIDEND</code>"),
-        ("<b>FII</b> / <b>FII BUYING</b>", "Quarterly FII stake increase &ge; +0.5% QoQ + live 1M move &amp; Early/Breakout tag (Top 15 picks)", "<code>FII BUYING</code>")
+        ("<b>FII</b> / <b>FII BUYING</b>", "Quarterly FII stake increase &ge; +0.5% QoQ + live 1M move &amp; Early/Breakout tag (Top 15 picks)", "<code>FII BUYING</code>"),
+        ("<b>FUZZY BREAKOUT</b> / <b>FUZZY AVOID</b>", "Mamdani Fuzzy Conviction &ge; +60% (+ADX &ge; 22) or &le; -40% Trap; optional <code>LARGE|MID|SMALL</code> suffix", "<code>FUZZY BREAKOUT</code> or <code>BUFFETT MID</code>")
     ]
     story.append(make_table(rows_fund))
     story.append(Spacer(1, 7))

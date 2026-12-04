@@ -14943,6 +14943,34 @@
                         </p>
                     </div>
 
+                    <!-- 1-Click Institutional Fundamental Vault Strip (Deterministic, Zero LLM Wait) -->
+                    <div class="card no-print" id="rule-scanner-fundamental-vault-card" style="margin: 0 0 18px 0; border: 1px solid rgba(16, 185, 129, 0.28); background: linear-gradient(135deg, rgba(16, 185, 129, 0.04), rgba(15, 23, 42, 0.5)); padding: 14px 16px;">
+                        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 10px;">
+                            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                                <span style="font-size: 13px; font-weight: 800; color: #34d399; letter-spacing: 0.04em; text-transform: uppercase; font-family: 'Outfit', sans-serif;">🏛️ Fundamental Vault • 1-Click Screens</span>
+                                <span style="font-size: 11px; font-weight: 700; color: #a7f3d0; background: rgba(16, 185, 129, 0.14); border: 1px solid rgba(16, 185, 129, 0.3); border-radius: 4px; padding: 2px 6px;">INSTANT • ZERO LLM WAIT</span>
+                            </div>
+                            <div id="rs-vault-universe-group" style="display: inline-flex; align-items: center; gap: 4px; background: rgba(0,0,0,0.25); padding: 3px; border-radius: 6px; border: 1px solid var(--border-glass);">
+                                <button type="button" class="rs-vault-univ-btn active" data-univ="all" style="cursor: pointer; padding: 3px 9px; border-radius: 4px; font-size: 11.5px; font-weight: 700; border: 1px solid rgba(16,185,129,0.4); background: rgba(16,185,129,0.18); color: #34d399;">All</button>
+                                <button type="button" class="rs-vault-univ-btn" data-univ="large" style="cursor: pointer; padding: 3px 9px; border-radius: 4px; font-size: 11.5px; font-weight: 700; border: 1px solid transparent; background: transparent; color: var(--text-muted);">Large</button>
+                                <button type="button" class="rs-vault-univ-btn" data-univ="mid" style="cursor: pointer; padding: 3px 9px; border-radius: 4px; font-size: 11.5px; font-weight: 700; border: 1px solid transparent; background: transparent; color: var(--text-muted);">Mid</button>
+                                <button type="button" class="rs-vault-univ-btn" data-univ="small" style="cursor: pointer; padding: 3px 9px; border-radius: 4px; font-size: 11.5px; font-weight: 700; border: 1px solid transparent; background: transparent; color: var(--text-muted);">Small</button>
+                            </div>
+                        </div>
+                        <div style="display: flex; flex-wrap: wrap; gap: 7px;">
+                            <button type="button" class="rs-vault-chip" data-cond="COMBO_BUFFETT_QUALITY" data-op="==" data-val="1" title="ROE >= 15% &amp; D/E <= 0.5" style="cursor: pointer; padding: 6px 11px; border-radius: 6px; font-size: 12px; font-weight: 700; border: 1px solid rgba(16,185,129,0.28); background: rgba(255,255,255,0.03); color: var(--text-primary); transition: all 0.15s;">🛡️ Buffett Quality</button>
+                            <button type="button" class="rs-vault-chip" data-cond="DE" data-op="<" data-val="0.1" title="Virtually Zero Debt (D/E < 0.10)" style="cursor: pointer; padding: 6px 11px; border-radius: 6px; font-size: 12px; font-weight: 700; border: 1px solid rgba(16,185,129,0.28); background: rgba(255,255,255,0.03); color: var(--text-primary); transition: all 0.15s;">🏰 Debt-Free (&lt;0.1)</button>
+                            <button type="button" class="rs-vault-chip" data-cond="PE" data-op="<" data-val="15" title="Undervalued P/E < 15" style="cursor: pointer; padding: 6px 11px; border-radius: 6px; font-size: 12px; font-weight: 700; border: 1px solid rgba(16,185,129,0.28); background: rgba(255,255,255,0.03); color: var(--text-primary); transition: all 0.15s;">🎯 Deep Value (P/E &lt; 15)</button>
+                            <button type="button" class="rs-vault-chip" data-cond="COMBO_GARP_PEG" data-op="==" data-val="1" title="Growth at Reasonable Price (PEG < 1.0)" style="cursor: pointer; padding: 6px 11px; border-radius: 6px; font-size: 12px; font-weight: 700; border: 1px solid rgba(16,185,129,0.28); background: rgba(255,255,255,0.03); color: var(--text-primary); transition: all 0.15s;">📈 GARP (PEG &lt; 1)</button>
+                            <button type="button" class="rs-vault-chip" data-cond="ROE" data-op=">" data-val="20" title="Return on Equity > 20%" style="cursor: pointer; padding: 6px 11px; border-radius: 6px; font-size: 12px; font-weight: 700; border: 1px solid rgba(16,185,129,0.28); background: rgba(255,255,255,0.03); color: var(--text-primary); transition: all 0.15s;">⭐ High ROE (&gt;20%)</button>
+                            <button type="button" class="rs-vault-chip" data-cond="COMBO_VALUE_REVERSAL" data-op="==" data-val="1" title="P/E < 15 &amp; Oversold RSI < 35" style="cursor: pointer; padding: 6px 11px; border-radius: 6px; font-size: 12px; font-weight: 700; border: 1px solid rgba(16,185,129,0.28); background: rgba(255,255,255,0.03); color: var(--text-primary); transition: all 0.15s;">💎 Value Reversal</button>
+                            <button type="button" class="rs-vault-chip" data-cond="COMBO_CLEAN_GOVERNANCE" data-op="==" data-val="1" title="Pledge < 1% &amp; 3Y Profit Growth >= 12%" style="cursor: pointer; padding: 6px 11px; border-radius: 6px; font-size: 12px; font-weight: 700; border: 1px solid rgba(16,185,129,0.28); background: rgba(255,255,255,0.03); color: var(--text-primary); transition: all 0.15s;">🧼 Clean Governance</button>
+                            <button type="button" class="rs-vault-chip" data-cond="COMBO_HEAVY_INSTITUTIONAL" data-op="==" data-val="1" title="Combined FII + DII Holding >= 30%" style="cursor: pointer; padding: 6px 11px; border-radius: 6px; font-size: 12px; font-weight: 700; border: 1px solid rgba(16,185,129,0.28); background: rgba(255,255,255,0.03); color: var(--text-primary); transition: all 0.15s;">🏛️ High FII/DII (≥30%)</button>
+                            <button type="button" class="rs-vault-chip" data-cond="DIVIDEND_YIELD_FLOOR" data-op=">" data-val="3" title="Dividend Yield > 3%" style="cursor: pointer; padding: 6px 11px; border-radius: 6px; font-size: 12px; font-weight: 700; border: 1px solid rgba(16,185,129,0.28); background: rgba(255,255,255,0.03); color: var(--text-primary); transition: all 0.15s;">💰 Dividend (&gt;3%)</button>
+                            <button type="button" class="rs-vault-chip" data-cond="COMBO_FII_BUYING" data-op=">=" data-val="0.5" title="Quarterly FII Stake Increase >= +0.5% QoQ" style="cursor: pointer; padding: 6px 11px; border-radius: 6px; font-size: 12px; font-weight: 700; border: 1px solid rgba(56,189,248,0.35); background: rgba(56,189,248,0.08); color: #7dd3fc; transition: all 0.15s;">🏦 FII Buying (+0.5% QoQ)</button>
+                        </div>
+                    </div>
+
                     <div class="scanner-panel-grid">
                         <!-- Left: Command Station -->
                         <div class="card" style="position: relative; border: 1px solid var(--color-primary-glow); background: var(--bg-card); margin: 0;">
@@ -15210,6 +15238,13 @@
                                     <option value="COMBO_BB_SQUEEZE_BREAK">Combo: BB Squeeze Breakout (Narrow Bands + Vol Surge)</option>
                                     <option value="COMBO_CONTRARIAN_VALUE">Combo: Contrarian Value Play (PE < 12 + Below SMA200 + RSI < 30)</option>
                                     <option value="COMBO_FII_BUYING">Combo: FII Buying Accumulation (+0.5% QoQ)</option>
+                                    <option value="ROE">Return on Equity (ROE %)</option>
+                                    <option value="DE">Debt-to-Equity (D/E Ratio)</option>
+                                    <option value="DIVIDEND_YIELD_FLOOR">Dividend Yield (%)</option>
+                                    <option value="COMBO_BUFFETT_QUALITY">Combo: Buffett Quality (ROE ≥ 15% &amp; D/E ≤ 0.5)</option>
+                                    <option value="COMBO_GARP_PEG">Combo: GARP Compounder (PEG &lt; 1.0)</option>
+                                    <option value="COMBO_CLEAN_GOVERNANCE">Combo: Clean Governance (Pledge &lt; 1% &amp; PAT ≥ 12%)</option>
+                                    <option value="COMBO_HEAVY_INSTITUTIONAL">Combo: High FII/DII Ownership (≥ 30%)</option>
                                 </select>
                                 <div id="rule-scanner-strategy-guide" style="font-size: 12.5px; color: var(--text-secondary); line-height: 1.35; margin-top: 6px; padding: 8px 10px; border-radius: 6px; background: rgba(255, 255, 255, 0.02); border: 1px dashed var(--border-glass); box-sizing: border-box; transition: all 0.2s ease;">
                                     <span id="rule-scanner-strategy-text"><strong>RSI-14:</strong> Scans the universe for stocks crossing momentum boundaries. RSI &lt; 30 captures oversold candidates with potential reversal setups.</span>

@@ -17936,6 +17936,10 @@ async def scan_trigger(condition_type: str, operator: str, value: str, universe:
                     "beta": round(beta, 2)
                 })
 
+        # Overlay real-time ticks/quotes (WebSocket tick_store & Market Movers cache) and rank by Score desc
+        matched = _overlay_live_quotes_on_candidates(matched)
+        matched.sort(key=lambda x: (-float(x.get("score") or 0.0), str(x.get("symbol") or "")))
+
         return {
             "status": "success",
             "scanned": scanned_count,
@@ -18366,22 +18370,23 @@ async def execute_custom_screener_scan(data: CustomScanRequest):
                 except Exception:
                     continue
                     
-        # 3. Get last N trading dates for historical match count chart
+        # 3. Get last N trading dates for historical match count chart (skip when historical_range <= 0)
         benchmark_dates = []
-        benchmark_history = await get_timeframe_indicators("TCS.NS", "1d")
-        if not benchmark_history:
-            benchmark_history = await get_timeframe_indicators("RELIANCE.NS", "1d")
-            
-        if benchmark_history:
-            benchmark_history.sort(key=lambda x: x["date"])
-            n_range = data.historical_range
-            sliced_bench = benchmark_history[-n_range:] if len(benchmark_history) >= n_range else benchmark_history
-            benchmark_dates = [row["date"] for row in sliced_bench]
-            
-        if not benchmark_dates:
-            from datetime import datetime, timedelta
-            benchmark_dates = [(datetime.now() - timedelta(days=i)).strftime("%Y-%m-%d") for i in range(data.historical_range - 1, -1, -1)]
-            benchmark_dates.sort()
+        if data.historical_range and data.historical_range > 0:
+            benchmark_history = await get_timeframe_indicators("TCS.NS", "1d")
+            if not benchmark_history:
+                benchmark_history = await get_timeframe_indicators("RELIANCE.NS", "1d")
+                
+            if benchmark_history:
+                benchmark_history.sort(key=lambda x: x["date"])
+                n_range = data.historical_range
+                sliced_bench = benchmark_history[-n_range:] if len(benchmark_history) >= n_range else benchmark_history
+                benchmark_dates = [row["date"] for row in sliced_bench]
+                
+            if not benchmark_dates:
+                from datetime import datetime, timedelta
+                benchmark_dates = [(datetime.now() - timedelta(days=i)).strftime("%Y-%m-%d") for i in range(data.historical_range - 1, -1, -1)]
+                benchmark_dates.sort()
             
         historical_counts = {dt: 0 for dt in benchmark_dates}
         
@@ -18580,6 +18585,9 @@ async def execute_custom_screener_scan(data: CustomScanRequest):
                 if dt_matched:
                     historical_counts[dt] += 1
                     
+        matched_results = _overlay_live_quotes_on_candidates(matched_results)
+        matched_results.sort(key=lambda x: (-float(x.get("score") or 0.0), str(x.get("symbol") or "")))
+
         formatted_historical = [{"time": dt, "value": count} for dt, count in sorted(historical_counts.items())]
         
         cond_desc = f"Custom Screener ({data.logic_gate})"

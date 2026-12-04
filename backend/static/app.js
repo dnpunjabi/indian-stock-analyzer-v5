@@ -1765,8 +1765,8 @@ let lastRuleScanResults = [];
 let ruleScanAllResults = [];
 let ruleScanPage = 1;
 let ruleScanPageSize = 10;
-let ruleScanSortCol = 'symbol';
-let ruleScanSortAsc = true;
+let ruleScanSortCol = 'score';
+let ruleScanSortAsc = false;
 let ruleScanFilterMinScore = 0;
 let ruleScanFilterMaxDE = 500;
 
@@ -29350,7 +29350,17 @@ const RULE_SCANNER_STRATEGY_GUIDE = {
     'COMBO_SHORT_TERM_REVERSION': '<strong>Combo: Short Pullback in Uptrend:</strong> Minor pullback setup where price drops below 50 SMA but stays above 200 SMA.',
     'COMBO_BB_SQUEEZE_BREAK': '<strong>Combo: BB Squeeze Breakout:</strong> Volatility squeeze breakout where Bollinger Band width is narrow and price breaks above upper band on high volume.',
     'COMBO_CONTRARIAN_VALUE': '<strong>Combo: Contrarian Value Play:</strong> Extreme value setups where P/E &lt; 12, price is below 200 SMA, and RSI is deeply oversold (&lt; 30).',
-    'COMBO_FII_BUYING': '<strong>Combo: FII Buying Accumulation:</strong> Screens NSE 500 stocks where quarterly Foreign Institutional shareholding increased by at least the target % QoQ (default +0.5%).'
+    'COMBO_FII_BUYING': '<strong>Combo: FII Buying Accumulation:</strong> Screens NSE 500 stocks where quarterly Foreign Institutional shareholding increased by at least the target % QoQ (default +0.5%).',
+    'ROE': '<strong>Return on Equity (ROE %):</strong> Filters capital-efficient compounders generating high return on shareholder equity (e.g. ROE &gt; 20%).',
+    'DE': '<strong>Debt-to-Equity (D/E):</strong> Screens balance-sheet leverage. D/E &lt; 0.1 identifies virtually debt-free fortresses.',
+    'DIVIDEND_YIELD_FLOOR': '<strong>Dividend Yield (%):</strong> Filters income-generating stocks paying steady cash dividends above your threshold (e.g. &gt; 3%).',
+    'COMBO_BUFFETT_QUALITY': '<strong>Combo: Buffett Quality:</strong> High-moat compounders combining ROE &ge; 15% with conservative leverage (D/E &le; 0.5).',
+    'COMBO_GARP_PEG': '<strong>Combo: GARP Compounder:</strong> Growth at a Reasonable Price where PEG ratio is below 1.0.',
+    'COMBO_CLEAN_GOVERNANCE': '<strong>Combo: Clean Governance:</strong> Promoter pledge &lt; 1% paired with 3-Year profit expansion &ge; 12%.',
+    'COMBO_HEAVY_INSTITUTIONAL': '<strong>Combo: High FII/DII Ownership:</strong> Strong institutional conviction where combined FII + DII stake is &ge; 30%.',
+    'FUZZY_SCORE': '<strong>Mamdani Fuzzy Conviction:</strong> Multi-factor fuzzy logic score (%) blending valuation, momentum, quality, and risk.',
+    'COMBO_FUZZY_BREAKOUT': '<strong>Combo: Fuzzy High Conviction Breakout:</strong> Fuzzy Score &ge; 60% paired with trend strength ADX &ge; 22.',
+    'COMBO_FUZZY_AVOID': '<strong>Combo: Fuzzy Value Trap / Avoid:</strong> Flags structurally weak setups with Fuzzy Score &le; -40%.'
 };
 
 const RULE_SCANNER_COND_LABELS = {
@@ -29390,7 +29400,17 @@ const RULE_SCANNER_COND_LABELS = {
     'COMBO_SHORT_TERM_REVERSION': 'Combo: Short Pullback in Uptrend',
     'COMBO_BB_SQUEEZE_BREAK': 'Combo: BB Squeeze Breakout',
     'COMBO_CONTRARIAN_VALUE': 'Combo: Contrarian Value Play',
-    'COMBO_FII_BUYING': 'Combo: FII Buying (+0.5% QoQ)'
+    'COMBO_FII_BUYING': 'Combo: FII Buying (+0.5% QoQ)',
+    'ROE': 'Return on Equity (ROE %)',
+    'DE': 'Debt-to-Equity (D/E)',
+    'DIVIDEND_YIELD_FLOOR': 'Dividend Yield (%)',
+    'COMBO_BUFFETT_QUALITY': 'Combo: Buffett Quality (ROE≥15%, D/E≤0.5)',
+    'COMBO_GARP_PEG': 'Combo: GARP Compounder (PEG < 1)',
+    'COMBO_CLEAN_GOVERNANCE': 'Combo: Clean Governance',
+    'COMBO_HEAVY_INSTITUTIONAL': 'Combo: High FII/DII Ownership (≥30%)',
+    'FUZZY_SCORE': 'Mamdani Fuzzy Conviction (%)',
+    'COMBO_FUZZY_BREAKOUT': 'Combo: Fuzzy Breakout',
+    'COMBO_FUZZY_AVOID': 'Combo: Fuzzy Avoid'
 };
 
 
@@ -30232,6 +30252,33 @@ function setupRuleScanner() {
     const execBtn = document.getElementById('rule-scanner-execute-btn');
     if (execBtn) execBtn.addEventListener('click', () => executeRuleScan());
 
+    // Fundamental Vault 1-Click Chips (Deterministic, Zero LLM Wait)
+    let rsVaultUniverse = 'all';
+    document.querySelectorAll('.rs-vault-univ-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+            rsVaultUniverse = btn.getAttribute('data-univ') || 'all';
+            document.querySelectorAll('.rs-vault-univ-btn').forEach(b => {
+                const isActive = b === btn;
+                b.classList.toggle('active', isActive);
+                b.style.borderColor = isActive ? 'rgba(16,185,129,0.4)' : 'transparent';
+                b.style.background = isActive ? 'rgba(16,185,129,0.18)' : 'transparent';
+                b.style.color = isActive ? '#34d399' : 'var(--text-muted)';
+            });
+        });
+    });
+    document.querySelectorAll('.rs-vault-chip').forEach(chip => {
+        chip.addEventListener('click', () => {
+            document.querySelectorAll('.rs-vault-chip').forEach(c => {
+                c.style.boxShadow = 'none';
+            });
+            chip.style.boxShadow = '0 0 0 2px rgba(16, 185, 129, 0.45)';
+            const cond = chip.getAttribute('data-cond');
+            const op = chip.getAttribute('data-op') || '==';
+            const val = chip.getAttribute('data-val') || '1';
+            executeRuleScan(cond, op, val, rsVaultUniverse, false);
+        });
+    });
+
     // Custom Screen Builder UI Actions
     const addRowBtn = document.getElementById('custom-screener-add-row-btn');
     if (addRowBtn) addRowBtn.addEventListener('click', () => addCustomScreenerRow());
@@ -30506,7 +30553,9 @@ async function executeRuleScan(cond, op, val, uni, isAIScan = false) {
     const value = val !== undefined ? val : (document.getElementById('rule-scanner-value')?.value || '30');
     const universe = uni || document.getElementById('rule-scanner-universe')?.value || 'all';
 
-    // Reset Min Score and Max D/E filters for new scan
+    // Reset Min Score, Max D/E filters & default Score desc sort for new scan
+    ruleScanSortCol = 'score';
+    ruleScanSortAsc = false;
     ruleScanFilterMinScore = 0;
     ruleScanFilterMaxDE = 500;
     const scoreSlider = document.getElementById('rule-scanner-filter-score');
@@ -30674,6 +30723,13 @@ function renderRuleScanResults() {
         tbody.innerHTML = pageSlice.map((r, idx) => {
             const globalIdx = start + idx;
             const ratingClass = (r.rating || '').includes('BUY') ? 'green-text' : ((r.rating || '').includes('SELL') ? 'red-text' : 'yellow-text');
+            const chgVal = r.change_pct;
+            const chgHtml = (chgVal !== undefined && chgVal !== null && !isNaN(Number(chgVal)) && Number(chgVal) !== 0)
+                ? `<span style="display:block;font-size:9.5px;font-weight:700;color:${Number(chgVal) >= 0 ? '#10b981' : '#ef4444'};">${Number(chgVal) >= 0 ? '+' : ''}${Number(chgVal).toFixed(2)}%</span>`
+                : '';
+            const scoreBadgeHtml = (r.score !== undefined && r.score !== null && Number(r.score) > 0)
+                ? `<span style="display:block;font-size:9.5px;color:var(--text-muted);font-weight:600;">Score ${Number(r.score).toFixed(0)}</span>`
+                : '';
             const canvasId = `rs-sparkline-${globalIdx}`;
             return `<tr style="border-bottom: 1px solid rgba(255,255,255,0.04); transition: background 0.15s;" onmouseenter="this.style.background='rgba(255,255,255,0.03)'" onmouseleave="this.style.background='transparent'">
                 <td style="padding: 10px 8px;">
@@ -30683,11 +30739,11 @@ function renderRuleScanResults() {
                     </div>
                 </td>
                 <td class="rs-hide-mobile" style="padding: 10px 8px; font-size: 11px; color: var(--text-secondary);">${r.cap_type || 'N/A'}</td>
-                <td style="padding: 10px 8px; font-size: 11.5px; font-weight: 600; color: var(--text-primary);">₹${(r.price || 0).toLocaleString('en-IN')}</td>
+                <td style="padding: 10px 8px; font-size: 11.5px; font-weight: 600; color: var(--text-primary);">₹${(r.price || 0).toLocaleString('en-IN')}${chgHtml}</td>
                 <td class="rs-hide-mobile" style="padding: 10px 8px; font-size: 11px; color: var(--text-secondary);">${r.pe > 0 ? r.pe.toFixed(1) : 'N/A'}</td>
                 <td style="padding: 10px 8px;"><canvas id="${canvasId}" width="80" height="28" style="display: block;"></canvas></td>
                 <td style="padding: 10px 8px; font-size: 10.5px; color: var(--color-primary); font-weight: 600; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${r.trigger_value || ''}">${r.trigger_value || 'N/A'}</td>
-                <td style="padding: 10px 8px;"><span class="${ratingClass}" style="font-size: 10.5px; font-weight: 700;">${r.rating || 'N/A'}</span></td>
+                <td style="padding: 10px 8px;"><span class="${ratingClass}" style="font-size: 10.5px; font-weight: 700;">${r.rating || 'N/A'}</span>${scoreBadgeHtml}</td>
                 <td class="rs-hide-mobile" style="padding: 10px 8px; font-size: 10.5px; color: var(--text-secondary);">${r.sector || 'N/A'}</td>
             </tr>`;
         }).join('');
@@ -31307,7 +31363,9 @@ async function executeCustomScreenerScan() {
         });
     }
 
-    // Reset Min Score and Max D/E filters for new scan
+    // Reset Min Score, Max D/E filters & default Score desc sort for new scan
+    ruleScanSortCol = 'score';
+    ruleScanSortAsc = false;
     ruleScanFilterMinScore = 0;
     ruleScanFilterMaxDE = 500;
     const scoreSlider = document.getElementById('rule-scanner-filter-score');
