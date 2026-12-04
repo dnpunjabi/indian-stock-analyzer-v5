@@ -4070,51 +4070,63 @@ def handle_market_pulse(recipient: Optional[str] = None) -> Dict[str, Any]:
     bank_pts = 372.10
     bank_chg = 0.72
     vix_val = 12.8
-    adv = 342
-    dec = 158
+    adv = None
+    dec = None
 
     try:
-        t_nifty = yf.Ticker("^NSEI")
-        fi_n = t_nifty.fast_info
-        np = float(fi_n.last_price or 0.0)
-        pc_n = float(fi_n.previous_close or np)
-        if np > 0 and pc_n > 0:
-            nifty_price = np
-            nifty_pts = np - pc_n
-            nifty_chg = (np - pc_n) / pc_n * 100.0
+        import pandas as pd
+        idx_df = yf.download(["^NSEI", "^BSESN", "^NSEBANK", "^INDIAVIX"], period="5d", interval="1d", group_by="ticker", progress=False, threads=True)
+        if idx_df is not None and not idx_df.empty:
+            def _extract_idx(tk):
+                sub = idx_df[tk]["Close"].dropna() if isinstance(idx_df.columns, pd.MultiIndex) else idx_df["Close"].dropna()
+                if len(sub) >= 2:
+                    cur, prev = float(sub.iloc[-1]), float(sub.iloc[-2])
+                    if cur > 0 and prev > 0:
+                        return cur, cur - prev, (cur - prev) / prev * 100.0
+                elif len(sub) == 1:
+                    cur = float(sub.iloc[-1])
+                    if cur > 0:
+                        return cur, 0.0, 0.0
+                return None
 
-        t_sensex = yf.Ticker("^BSESN")
-        fi_s = t_sensex.fast_info
-        sp = float(fi_s.last_price or 0.0)
-        pc_s = float(fi_s.previous_close or sp)
-        if sp > 0 and pc_s > 0:
-            sensex_price = sp
-            sensex_pts = sp - pc_s
-            sensex_chg = (sp - pc_s) / pc_s * 100.0
-
-        t_bank = yf.Ticker("^NSEBANK")
-        fi_b = t_bank.fast_info
-        bp = float(fi_b.last_price or 0.0)
-        pc_b = float(fi_b.previous_close or bp)
-        if bp > 0 and pc_b > 0:
-            bank_price = bp
-            bank_pts = bp - pc_b
-            bank_chg = (bp - pc_b) / pc_b * 100.0
-
-        t_vix = yf.Ticker("^INDIAVIX")
-        vp = float(t_vix.fast_info.last_price or 0.0)
-        if vp > 0:
-            vix_val = vp
+            r_n = _extract_idx("^NSEI")
+            if r_n:
+                nifty_price, nifty_pts, nifty_chg = r_n
+            r_s = _extract_idx("^BSESN")
+            if r_s:
+                sensex_price, sensex_pts, sensex_chg = r_s
+            r_b = _extract_idx("^NSEBANK")
+            if r_b:
+                bank_price, bank_pts, bank_chg = r_b
+            r_v = _extract_idx("^INDIAVIX")
+            if r_v and r_v[0] > 0:
+                vix_val = r_v[0]
     except Exception as e:
         logger.warning(f"Error fetching live indices quotes: {e}")
 
     try:
-        from backend.agent import _MARKET_MOVERS_CACHE
-        if _MARKET_MOVERS_CACHE and "advances" in _MARKET_MOVERS_CACHE:
-            adv = _MARKET_MOVERS_CACHE.get("advances", adv)
-            dec = _MARKET_MOVERS_CACHE.get("declines", dec)
+        from backend.main import _MARKET_MOVERS_CACHE, _fetch_live_technical_snapshot, get_db
+        if _MARKET_MOVERS_CACHE and (_MARKET_MOVERS_CACHE.get("advances", 0) + _MARKET_MOVERS_CACHE.get("declines", 0)) > 0:
+            adv = int(_MARKET_MOVERS_CACHE.get("advances", 0))
+            dec = int(_MARKET_MOVERS_CACHE.get("declines", 0))
+        else:
+            _mm_disk = os.path.join(os.path.dirname(__file__), "data", "market_movers_cache.json")
+            if os.path.exists(_mm_disk) and (time.time() - os.path.getmtime(_mm_disk)) < 1800:
+                with open(_mm_disk, "r", encoding="utf-8") as _mf:
+                    _mm_d = json.load(_mf)
+                if (_mm_d.get("advances", 0) + _mm_d.get("declines", 0)) > 0:
+                    adv = int(_mm_d["advances"])
+                    dec = int(_mm_d["declines"])
+        if adv is None or dec is None:
+            with get_db() as conn:
+                _syms = [r[0] for r in conn.execute("SELECT symbol FROM screener_universe WHERE symbol NOT LIKE '%DUMMY%'").fetchall()]
+            _snap = _fetch_live_technical_snapshot(_syms)
+            if _snap:
+                adv = sum(1 for v in _snap.values() if v.get("prev_close", 0) > 0 and v.get("cmp", 0) >= v["prev_close"])
+                dec = sum(1 for v in _snap.values() if v.get("prev_close", 0) > 0 and v.get("cmp", 0) < v["prev_close"])
     except Exception:
         pass
+    breadth_str = f"{adv} Advances / {dec} Declines" if (adv is not None and dec is not None) else "N/A"
 
     chg_n_emoji = "🟢" if nifty_chg >= 0 else "🔴"
     chg_n_pts_sign = "+" if nifty_pts >= 0 else ""
@@ -4174,7 +4186,7 @@ def handle_market_pulse(recipient: Optional[str] = None) -> Dict[str, Any]:
         f"{chg_s_emoji} *BSE SENSEX*: {sensex_price:,.2f} ({chg_s_pts_sign}{sensex_pts:,.2f} pts, {chg_s_sign}{sensex_chg:.2f}%)\n"
         f"{chg_b_emoji} *BANK NIFTY*: {bank_price:,.2f} ({chg_b_pts_sign}{bank_pts:,.2f} pts, {chg_b_sign}{bank_chg:.2f}%)\n"
         f"📊 *INDIA VIX*: {vix_val:.2f} ({vix_badge})\n"
-        f"⚖️ *Market Breadth*: {adv} Advances / {dec} Declines\n"
+        f"⚖️ *Market Breadth*: {breadth_str}\n"
         f"{macro_block}"
         "━━━━━━━━━━━━━━━━━━━━\n"
         "_Real-time benchmark pulse from workstation engine._"

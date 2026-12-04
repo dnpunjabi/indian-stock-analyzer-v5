@@ -58,44 +58,18 @@ class CommodityScraper:
 
         try:
             import yfinance as yf
-            # Brent Crude
-            try:
-                t_brent = yf.Ticker("BZ=F")
-                fi = t_brent.fast_info
-                lp = float(fi.last_price or 0.0)
-                pc = float(fi.previous_close or lp)
-                if lp > 0:
-                    chg = lp - pc
-                    pct = (chg / pc * 100.0) if pc > 0 else 0.0
-                    crude_data = {"price": round(lp, 2), "change": round(chg, 2), "change_pct": round(pct, 2)}
-            except Exception:
-                pass
+            def _fetch_yf_daily(ticker_sym):
+                h = yf.Ticker(ticker_sym).history(period="5d", interval="1d")["Close"].dropna()
+                if len(h) >= 2:
+                    lp, pc = float(h.iloc[-1]), float(h.iloc[-2])
+                    if lp > 0 and pc > 0:
+                        chg = lp - pc
+                        return {"price": round(lp, 2), "change": round(chg, 2), "change_pct": round(chg / pc * 100.0, 2)}
+                return None
 
-            # USD/INR
-            try:
-                t_fx = yf.Ticker("USDINR=X")
-                fi = t_fx.fast_info
-                lp = float(fi.last_price or 0.0)
-                pc = float(fi.previous_close or lp)
-                if lp > 0:
-                    chg = lp - pc
-                    pct = (chg / pc * 100.0) if pc > 0 else 0.0
-                    usdinr_data = {"price": round(lp, 2), "change": round(chg, 2), "change_pct": round(pct, 2)}
-            except Exception:
-                pass
-
-            # Dollar Index
-            try:
-                t_dxy = yf.Ticker("DX-Y.NYB")
-                fi = t_dxy.fast_info
-                lp = float(fi.last_price or 0.0)
-                pc = float(fi.previous_close or lp)
-                if lp > 0:
-                    chg = lp - pc
-                    pct = (chg / pc * 100.0) if pc > 0 else 0.0
-                    dxy_data = {"price": round(lp, 2), "change": round(chg, 2), "change_pct": round(pct, 2)}
-            except Exception:
-                pass
+            crude_data = _fetch_yf_daily("BZ=F") or crude_data
+            usdinr_data = _fetch_yf_daily("USDINR=X") or usdinr_data
+            dxy_data = _fetch_yf_daily("DX-Y.NYB") or dxy_data
         except Exception:
             pass
 
