@@ -151,7 +151,7 @@ def record_surge_alert(symbol: str, alert_type: str, day_change_pct: float, volu
         logger.error(f"Error recording surge alert: {e}")
 
 
-def scan_intraday_volatility(force: bool = False) -> List[Dict[str, Any]]:
+def scan_intraday_volatility(force: bool = False, recipient: Optional[str] = None) -> List[Dict[str, Any]]:
     """
     Scans portfolio and watchlist universe for abnormal intraday moves or volume surges.
     Dispatches WhatsApp notifications for newly triggered events.
@@ -223,7 +223,7 @@ def scan_intraday_volatility(force: bool = False) -> List[Dict[str, Any]]:
                 if not alert_type:
                     continue
 
-                if has_alerted_today(sym, alert_type, today_str):
+                if not force and has_alerted_today(sym, alert_type, today_str):
                     continue
 
                 # Prepare rich notification
@@ -274,8 +274,9 @@ def scan_intraday_volatility(force: bool = False) -> List[Dict[str, Any]]:
                     ("view:portfolio", "💼 Portfolio")
                 ]
 
-                send_whatsapp_interactive_buttons(body, buttons=buttons)
-                record_surge_alert(sym, alert_type, day_chg_pct, vol_ratio)
+                send_whatsapp_interactive_buttons(body, buttons=buttons, recipient=recipient)
+                if not force:
+                    record_surge_alert(sym, alert_type, day_chg_pct, vol_ratio)
                 logger.info(f"Dispatched {alert_type} WhatsApp alert for {sym} ({day_chg_pct:.2f}%)")
 
                 triggered.append({

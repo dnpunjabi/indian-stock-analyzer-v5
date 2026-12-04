@@ -9667,7 +9667,7 @@ def handle_intraday_surge_ondemand(recipient: Optional[str] = None) -> Dict[str,
     """Runs an immediate scan across active portfolio holdings & watchlist for intraday surges."""
     from backend.intraday_surge_monitor import scan_intraday_volatility, get_monitored_universe
     universe = get_monitored_universe()
-    triggered = scan_intraday_volatility(force=True)
+    triggered = scan_intraday_volatility(force=True, recipient=recipient)
     if not triggered:
         msg = (
             "⚡ *INTRADAY SURGE SENTINEL*\n"
