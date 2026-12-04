@@ -6476,8 +6476,8 @@ def _evaluate_post_result_swing_setup(
         chg_30d = ((cmp_now / p_30d) - 1.0) * 100.0 if p_30d > 0 else 0.0
 
         delta = close.diff()
-        gain = delta.clip(lower=0).rolling(14).mean()
-        loss = (-delta.clip(upper=0)).rolling(14).mean()
+        gain = delta.clip(lower=0).ewm(alpha=1 / 14, min_periods=14, adjust=False).mean()
+        loss = (-delta.clip(upper=0)).ewm(alpha=1 / 14, min_periods=14, adjust=False).mean()
         rs = gain / loss.replace(0, np.nan)
         rsi_s = 100.0 - (100.0 / (1.0 + rs))
         rsi14 = float(rsi_s.iloc[-1]) if not np.isnan(rsi_s.iloc[-1]) else 50.0
@@ -7438,8 +7438,8 @@ def handle_stock_quarterly_results(symbol_input: str, recipient: Optional[str] =
         eps_curr = q_map.get("eps in rs", {}).get(latest_q)
         eps_yoy = q_map.get("eps in rs", {}).get(yoy_q)
         eps_str = f"₹ {eps_curr:.2f}" if eps_curr is not None else "N/A"
-        if eps_curr is not None and eps_yoy is not None and eps_yoy > 0:
-            eps_growth = ((eps_curr - eps_yoy) / eps_yoy) * 100
+        if eps_curr is not None and eps_yoy is not None and eps_yoy != 0:
+            eps_growth = ((eps_curr - eps_yoy) / abs(eps_yoy)) * 100
             eps_badge = "🟢" if eps_growth >= 10 else ("🟡" if eps_growth >= 0 else "🔴")
             eps_str += f" ({eps_badge} *{eps_growth:+.1f}% YoY*)"
 
@@ -7480,15 +7480,17 @@ def handle_stock_quarterly_results(symbol_input: str, recipient: Optional[str] =
         except Exception as st_err:
             logger.debug(f"Stage check error in quarterly scorecard: {st_err}")
 
-        # 7. Rupee Translation (from Equity Research Terminal)
-        bs_map = _map_financial_table_rows(data.get("balance_sheet", {}))
+        # 7. Rupee Translation (from Equity Research Terminal, using latest Balance Sheet period e.g. Sep 2026)
+        bs_table = data.get("balance_sheet", {})
+        bs_map = _map_financial_table_rows(bs_table)
         pl_map = _map_financial_table_rows(data.get("profit_loss", {}))
         npm_val = (pat_curr / s_curr * 100) if s_curr > 0 else 0.0
+        bs_headers = [h.strip() for h in (bs_table.get("headers") or [])[1:] if h and h.strip()]
         ann_years = [c for c in pl_map.get("sales", {}).keys() if c.lower() != "ttm"]
-        latest_ann = ann_years[-1] if ann_years else "Mar 2026"
-        borr = bs_map.get("borrowings", {}).get(latest_ann) or 0
-        res = bs_map.get("reserves", {}).get(latest_ann) or 0
-        eq_cap = (bs_map.get("equity capital", {}) or bs_map.get("share capital", {})).get(latest_ann) or 0
+        latest_bs_col = bs_headers[-1] if bs_headers else (ann_years[-1] if ann_years else "Mar 2026")
+        borr = bs_map.get("borrowings", {}).get(latest_bs_col) or 0
+        res = bs_map.get("reserves", {}).get(latest_bs_col) or 0
+        eq_cap = (bs_map.get("equity capital", {}) or bs_map.get("share capital", {})).get(latest_bs_col) or 0
         tot_eq = res + eq_cap
         de_ratio = (borr / tot_eq) if tot_eq > 0 else 0.0
         de_rupee = de_ratio * 100
@@ -7513,6 +7515,8 @@ def handle_stock_quarterly_results(symbol_input: str, recipient: Optional[str] =
             stage_info=stage_catalyst_desc
         )
 
+        pat_badge = "🟢" if pat_growth >= 10 else ("🟡" if pat_growth >= 0 else "🔴")
+        core_pbt_badge = "🟢" if core_pbt_growth >= 10 else ("🟡" if core_pbt_growth >= 0 else "🔴")
         lines = [
             f"📑 *{d_name.upper()}* (`{b_sym}`) • *QUARTERLY SCORECARD*",
             "━━━━━━━━━━━━━━━━━━━━",
@@ -7525,8 +7529,8 @@ def handle_stock_quarterly_results(symbol_input: str, recipient: Optional[str] =
             f"• Operating Profit: *₹ {op_curr:,.0f} Cr* (vs ₹ {op_yoy:,.0f} Cr YoY)",
             f"• OPM %: *{opm_curr:.1f}%* ({opm_trend})\n",
             "💰 *BOTTOM-LINE PAT & EPS*:",
-            f"• Reported PAT: *₹ {pat_curr:,.0f} Cr* ({pat_growth:+.1f}% YoY)",
-            f"• Core Operating PBT: *₹ {core_pbt_curr:,.0f} Cr* (🟢 *{core_pbt_growth:+.1f}% YoY*)",
+            f"• Reported PAT: *₹ {pat_curr:,.0f} Cr* ({pat_badge} *{pat_growth:+.1f}% YoY*)",
+            f"• Core Operating PBT: *₹ {core_pbt_curr:,.0f} Cr* ({core_pbt_badge} *{core_pbt_growth:+.1f}% YoY*)",
             f"• Diluted EPS: {eps_str}",
         ]
         if distortion_msg:
