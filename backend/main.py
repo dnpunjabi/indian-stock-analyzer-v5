@@ -1464,14 +1464,18 @@ async def run_background_weekly_wrapup_scheduler():
             
         await asyncio.sleep(300)  # Sweep every 5 minutes
 
-async def run_background_market_movers_updater():
-    """
-    Background loop that runs immediately on startup and updates today's market movers.
-    Recalculates every 10 minutes during market hours, or once per hour during off-market/weekends.
-    """
-    global _MARKET_MOVERS_CACHE
-    await asyncio.sleep(5)
-    while True:
+_MOVERS_REFRESH_LOCK = None
+
+
+async def _refresh_market_movers_once():
+    """Single-pass refresh of _MARKET_MOVERS_CACHE (indices, commodities, gainers/losers, breadth)."""
+    global _MARKET_MOVERS_CACHE, _MOVERS_REFRESH_LOCK
+    if _MOVERS_REFRESH_LOCK is None:
+        _MOVERS_REFRESH_LOCK = asyncio.Lock()
+    if _MOVERS_REFRESH_LOCK.locked():
+        async with _MOVERS_REFRESH_LOCK:
+            return
+    async with _MOVERS_REFRESH_LOCK:
         try:
             print("Background market movers updater: starting fetch...")
             indices_tickers = [
@@ -1746,13 +1750,22 @@ async def run_background_market_movers_updater():
         except Exception as loop_err:
             print(f"Background market movers updater loop error: {loop_err}")
             _MARKET_MOVERS_CACHE["status"] = "error"
-            
+
+
+async def run_background_market_movers_updater():
+    """
+    Background loop that runs immediately on startup and updates today's market movers.
+    Recalculates every 5 minutes during market hours, or every 15 minutes during off-market/weekends.
+    """
+    await asyncio.sleep(5)
+    while True:
+        await _refresh_market_movers_once()
         if is_indian_market_hours():
-            print("Background market movers updater: sleeping for 10 minutes (market open)...")
-            await asyncio.sleep(600)
+            print("Background market movers updater: sleeping for 5 minutes (market open)...")
+            await asyncio.sleep(300)
         else:
-            print("Background market movers updater: sleeping for 1 hour (market closed)...")
-            await asyncio.sleep(3600)
+            print("Background market movers updater: sleeping for 15 minutes (market closed)...")
+            await asyncio.sleep(900)
 
 
 def update_nse_delivery_data():
@@ -5248,8 +5261,29 @@ async def get_index_universe(cap_type: Optional[str] = None):
 async def get_market_movers():
     """
     Exposes the cached today's top gainers, losers, indices and breadth stats.
+    Auto-refreshes if stale during Indian market hours so Desktop/Mobile never show prior-day breadth.
     """
     global _MARKET_MOVERS_CACHE
+    try:
+        lu = str(_MARKET_MOVERS_CACHE.get("last_updated") or "")
+        now_ist = datetime.utcnow() + timedelta(hours=5, minutes=30)
+        today_str = now_ist.strftime("%Y-%m-%d")
+        is_stale_day = (not lu) or (lu[:10] != today_str)
+        is_stale_intraday = False
+        if lu and not is_stale_day:
+            try:
+                lu_dt = datetime.strptime(lu, "%Y-%m-%d %H:%M:%S")
+                if (datetime.now() - lu_dt).total_seconds() > 300:
+                    is_stale_intraday = True
+            except Exception:
+                pass
+        if is_indian_market_hours():
+            if is_stale_day or _MARKET_MOVERS_CACHE.get("status") != "success":
+                await _refresh_market_movers_once()
+            elif is_stale_intraday:
+                asyncio.create_task(_refresh_market_movers_once())
+    except Exception:
+        pass
     return _MARKET_MOVERS_CACHE
 
 
