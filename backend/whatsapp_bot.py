@@ -758,15 +758,23 @@ def handle_guide_module(module_key: str, recipient: Optional[str] = None) -> Dic
             "🏛️ *FUNDAMENTAL & VALUE VAULT*\n"
             "───────────────────────────\n"
             "• `BUFFETT` or `BUFFETT QUALITY`\n"
-            "  └ High ROCE (≥15%), low debt (D/E ≤0.5), moat titans\n\n"
+            "  └ ROE ≥ 15% & Debt-to-Equity ≤ 0.5\n\n"
             "• `ZERO DEBT` or `DEBT FREE`\n"
-            "  └ Pristine balance sheets with zero net debt\n\n"
+            "  └ Virtually Zero Debt (D/E < 0.10)\n\n"
             "• `DEEP VALUE`\n"
-            "  └ Graham deep value: Low P/E & high Margin of Safety\n\n"
+            "  └ Graham value filter (P/E < 15.0)\n\n"
             "• `GARP`\n"
             "  └ Growth at a Reasonable Price (PEG < 1.0)\n\n"
+            "• `HIGH ROE`\n"
+            "  └ High capital compounders (ROE > 20%)\n\n"
+            "• `VALUE REVERSAL`\n"
+            "  └ Oversold value bounce (P/E < 15 & RSI < 35)\n\n"
+            "• `CLEAN GOVERNANCE`\n"
+            "  └ Promoter Pledge < 1% & 3Y Profit Growth ≥ 12%\n\n"
+            "• `HIGH FII/DII` or `HEAVY INSTITUTIONAL`\n"
+            "  └ Combined FII + DII Holding ≥ 30%\n\n"
             "• `DIVIDEND`\n"
-            "  └ High dividend yield compounding aristocrats"
+            "  └ High dividend yield aristocrats (Yield > 3%)"
         )
         buttons = [
             ("nav:sub:fundamental", "🏛️ Fundamental Hub"),
@@ -2696,7 +2704,7 @@ def handle_fundamental_menu(recipient: Optional[str] = None) -> Dict[str, Any]:
         "🏛️ *FUNDAMENTAL & VALUE VAULT*\n"
         "Multi-factor fundamental & balance sheet models across 500+ NSE equities.\n\n"
         "⚡ *Direct Shortcuts:*\n"
-        "• Text `BUFFETT`, `ZERO DEBT`, `DEEP VALUE`, or `GARP`\n\n"
+        "• `BUFFETT`, `ZERO DEBT`, `DEEP VALUE`, `GARP`, `HIGH ROE`, `VALUE REVERSAL`, `CLEAN GOVERNANCE`, `HIGH FII/DII`, `DIVIDEND`\n\n"
         "Select an institutional strategy below, or text any custom scan:"
     )
     send_whatsapp_interactive_list(

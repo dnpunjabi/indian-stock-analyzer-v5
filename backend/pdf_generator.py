@@ -952,10 +952,15 @@ def generate_terminal_shortcuts_guide_pdf(output_path: str = "data/reports/ApexQ
     story.append(Paragraph("<b>5. FUNDAMENTAL VAULT &amp; QUALITY SCREENS</b>", sec_header_style))
     story.append(Spacer(1, 2))
     rows_fund = [
-        ("<b>BUFFETT</b> / <b>BUFFETT QUALITY</b>", "Warren Buffett high-ROCE (20%+), zero/low debt, high economic moat titans", "<code>BUFFETT</code>"),
-        ("<b>ZERO DEBT</b> / <b>DEBT FREE</b>", "Pristine balance sheets with zero net debt and high interest coverage", "<code>ZERO DEBT</code>"),
-        ("<b>DEEP VALUE</b>", "Graham net-net &amp; deep value: Low P/E, high Margin of Safety &amp; dividend yield", "<code>DEEP VALUE</code>"),
-        ("<b>GARP</b>", "Growth at a Reasonable Price: PEG ratio &lt; 1.0 with positive EPS trajectory", "<code>GARP</code>")
+        ("<b>BUFFETT</b> / <b>BUFFETT QUALITY</b>", "Quality compounders: ROE &ge; 15% &amp; Debt-to-Equity &le; 0.5", "<code>BUFFETT</code>"),
+        ("<b>ZERO DEBT</b> / <b>DEBT FREE</b>", "Virtually zero-debt balance sheets (Debt-to-Equity &lt; 0.10)", "<code>ZERO DEBT</code>"),
+        ("<b>DEEP VALUE</b>", "Low valuation multiple screen (P/E Ratio &lt; 15.0)", "<code>DEEP VALUE</code>"),
+        ("<b>GARP</b>", "Growth at a Reasonable Price (0 &lt; PEG Ratio &lt; 1.0)", "<code>GARP</code>"),
+        ("<b>HIGH ROE</b>", "High capital efficiency compounders (ROE &gt; 20%)", "<code>HIGH ROE</code>"),
+        ("<b>VALUE REVERSAL</b>", "Oversold value setups (P/E &lt; 15 &amp; RSI-14 &lt; 35)", "<code>VALUE REVERSAL</code>"),
+        ("<b>CLEAN GOVERNANCE</b>", "Promoter Pledge &lt; 1% &amp; 3Y Profit Growth &ge; 12%", "<code>CLEAN GOVERNANCE</code>"),
+        ("<b>HIGH FII/DII</b> / <b>HEAVY INSTITUTIONAL</b>", "Strong institutional backing (FII + DII Holding &ge; 30%)", "<code>HIGH FII/DII</code>"),
+        ("<b>DIVIDEND</b>", "High dividend yield income aristocrats (Yield &gt; 3%)", "<code>DIVIDEND</code>")
     ]
     story.append(make_table(rows_fund))
     story.append(Spacer(1, 7))
