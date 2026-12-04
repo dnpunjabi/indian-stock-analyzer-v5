@@ -6170,9 +6170,10 @@ def handle_stock_financials(symbol_input: str, recipient: Optional[str] = None) 
             conv_badge = "🟢" if conv_ratio >= 90 else ("🟡" if conv_ratio >= 60 else "⚠️")
             conv_str = f"{conv_badge} *{conv_ratio:.1f}%*"
 
-        # Free Cash Flow (Latest FY + Cumulative)
+        # Free Cash Flow (Latest FY + Cumulative over last num_years fiscal years, e.g. 5 FYs)
         fcf_latest = fcf[-1] if (fcf and fcf[-1] is not None) else 0
-        valid_fcfs = [v for v in fcf if v is not None and isinstance(v, (int, float))]
+        fcf_window = fcf[-num_years:] if len(fcf) > num_years else fcf
+        valid_fcfs = [v for v in fcf_window if v is not None and isinstance(v, (int, float))]
         total_fcf = sum(valid_fcfs) if valid_fcfs else 0
         capex_latest = (cfo_latest - fcf_latest) if (cfo_latest is not None and fcf_latest is not None) else 0
 
@@ -6287,9 +6288,12 @@ def handle_stock_financials(symbol_input: str, recipient: Optional[str] = None) 
             else:
                 v_title = "🔴 Earnings & Cash Flow Deficit"
                 v_desc = f"Both net profit (₹{pat_end:,.0f} Cr) and operating cash flow (₹{cfo_latest:,.0f} Cr) are negative."
-        elif (sales_start > 0 and sales_end > sales_start) and total_fcf > 0 and fcf_latest > 0 and (pat_end > pat_start) and conv_ratio >= 75:
+        elif (cagr >= 10.0 and pat_cagr >= 10.0) and total_fcf > 0 and fcf_latest > 0 and conv_ratio >= 75:
             v_title = "💎 High-Grade Cash Compounder"
-            v_desc = "Double-digit top-line growth with consistent positive free cash flow, healthy balance sheet, and expanding operational scale."
+            v_desc = "Double-digit top-line and bottom-line growth with consistent positive free cash flow, healthy balance sheet, and expanding operational scale."
+        elif (sales_start > 0 and sales_end > sales_start) and total_fcf > 0 and fcf_latest > 0 and pat_end > 0 and conv_ratio >= 75:
+            v_title = "🛡️ Steady Cash Compounder"
+            v_desc = f"Consistent positive free cash flow ({conv_ratio:.1f}% CFO/PAT) and healthy balance sheet, with {cagr:+.1f}% revenue CAGR and {pat_cagr:+.1f}% PAT CAGR."
         elif (sales_start > 0 and sales_end > sales_start) and total_fcf > 0 and fcf_latest <= 0 and (pat_end > pat_start) and conv_ratio >= 75:
             v_title = "🏗️ Capital-Intensive Growth Compounder"
             v_desc = f"Strong operational cash generation (CFO: ₹{cfo_latest:,.0f} Cr), but massive capex reinvestment absorbed latest FCF (₹{fcf_latest:,.0f} Cr) to expand capacity."
