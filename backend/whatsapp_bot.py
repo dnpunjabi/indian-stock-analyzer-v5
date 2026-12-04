@@ -10709,11 +10709,29 @@ def dispatch_incoming_whatsapp_message(text_body: str, sender: Optional[str] = N
         return handle_run_scan(scan, recipient=sender)
 
     # Fundamental & Value Vault Navigation
-    elif cleaned.startswith("nav:sub:fundamental") or upper in ["FUNDAMENTAL", "FUNDAMENTALS", "VALUE VAULT", "BUFFETT"]:
+    elif cleaned.startswith("nav:sub:fundamental") or upper in ["FUNDAMENTAL", "FUNDAMENTALS", "VALUE VAULT"]:
         return handle_fundamental_menu(recipient=sender)
     elif cleaned.startswith("run:fund:"):
         fund_key = cleaned.replace("run:fund:", "")
         return handle_run_fundamental(fund_key, recipient=sender)
+    elif upper in ["BUFFETT", "BUFFETT QUALITY"]:
+        return handle_run_fundamental("buffett_quality", recipient=sender)
+    elif upper in ["ZERO DEBT", "DEBT FREE", "DEBT-FREE", "DEBT FREE FORTRESSES"]:
+        return handle_run_fundamental("debt_free", recipient=sender)
+    elif upper in ["DEEP VALUE", "DEEP VALUE PE", "DEEP VALUE P/E"]:
+        return handle_run_fundamental("deep_value", recipient=sender)
+    elif upper in ["GARP", "GARP PEG", "GARP COMPOUNDERS"]:
+        return handle_run_fundamental("garp_peg", recipient=sender)
+    elif upper in ["HIGH ROE", "HIGH ROE COMPOUNDERS"]:
+        return handle_run_fundamental("high_roe", recipient=sender)
+    elif upper in ["VALUE REVERSAL", "VALUE REVERSAL DIP"]:
+        return handle_run_fundamental("value_reversal", recipient=sender)
+    elif upper in ["CLEAN GOVERNANCE"]:
+        return handle_run_fundamental("clean_governance", recipient=sender)
+    elif upper in ["HEAVY INSTITUTIONAL", "HIGH FII/DII", "HIGH FII/DII OWNERSHIP"]:
+        return handle_run_fundamental("heavy_institutional", recipient=sender)
+    elif upper in ["DIVIDEND", "DIVIDEND YIELD", "DIVIDEND ARISTOCRATS"]:
+        return handle_conversational_rule_scan("find stocks with high dividend yield > 3%", recipient=sender)
 
     # AI Scan Radar Navigation & 1-Tap Samples
     elif cleaned.startswith("nav:sub:ai_scan") or upper in ["AI SCAN", "AI SCANNER", "SCAN RADAR", "RADAR SCAN"]:
