@@ -4122,8 +4122,8 @@ def handle_market_pulse(recipient: Optional[str] = None) -> Dict[str, Any]:
                 _syms = [r[0] for r in conn.execute("SELECT symbol FROM screener_universe WHERE symbol NOT LIKE '%DUMMY%'").fetchall()]
             _snap = _fetch_live_technical_snapshot(_syms)
             if _snap:
-                adv = sum(1 for v in _snap.values() if v.get("prev_close", 0) > 0 and v.get("cmp", 0) >= v["prev_close"])
-                dec = sum(1 for v in _snap.values() if v.get("prev_close", 0) > 0 and v.get("cmp", 0) < v["prev_close"])
+                adv = sum(1 for v in _snap.values() if v.get("prev_close", 0) > 0 and ((v.get("cmp", 0) - v["prev_close"]) / v["prev_close"] * 100.0) > 0.05)
+                dec = sum(1 for v in _snap.values() if v.get("prev_close", 0) > 0 and ((v.get("cmp", 0) - v["prev_close"]) / v["prev_close"] * 100.0) < -0.05)
     except Exception:
         pass
     breadth_str = f"{adv} Advances / {dec} Declines" if (adv is not None and dec is not None) else "N/A"
@@ -4140,7 +4140,7 @@ def handle_market_pulse(recipient: Optional[str] = None) -> Dict[str, Any]:
     chg_b_pts_sign = "+" if bank_pts >= 0 else ""
     chg_b_sign = "+" if bank_chg >= 0 else ""
 
-    vix_badge = "Low Volatility (Bullish)" if vix_val < 15 else "Elevated Risk"
+    vix_badge = "High Risk" if vix_val >= 20.0 else ("Moderate Risk" if vix_val >= 15.0 else "Low Risk (Bullish)")
 
     # Fetch Macro Commodities Snapshot
     macro_block = ""
