@@ -3536,7 +3536,7 @@
                     <div class="tech-segmented-control scroll-fade-mask" style="margin-bottom: 12px; display: flex; gap: 6px; overflow-x: auto; white-space: nowrap; -webkit-overflow-scrolling: touch; padding-bottom: 4px; scrollbar-width: none;">
                         <button class="tech-segmented-tab active" id="mobile-tech-tab-near_high" onclick="window.switchMobileTechTab('near_high')" style="font-size: 13px; padding: 6px 12px; border-radius: 20px; font-family:'Outfit', sans-serif; font-weight:800;">🔥 52W High</button>
                         <button class="tech-segmented-tab" id="mobile-tech-tab-volume_shockers" onclick="window.switchMobileTechTab('volume_shockers')" style="font-size: 13px; padding: 6px 12px; border-radius: 20px; font-family:'Outfit', sans-serif; font-weight:800;">📈 Vol Surge</button>
-                        <button class="tech-segmented-tab" id="mobile-tech-tab-golden_crossover" onclick="window.switchMobileTechTab('golden_crossover')" style="font-size: 13px; padding: 6px 12px; border-radius: 20px; font-family:'Outfit', sans-serif; font-weight:800;">🟢 MACD Cross</button>
+                        <button class="tech-segmented-tab" id="mobile-tech-tab-golden_crossover" onclick="window.switchMobileTechTab('golden_crossover')" style="font-size: 13px; padding: 6px 12px; border-radius: 20px; font-family:'Outfit', sans-serif; font-weight:800;">✨ Golden Cross</button>
                         <button class="tech-segmented-tab" id="mobile-tech-tab-gap_up" onclick="window.switchMobileTechTab('gap_up')" style="font-size: 13px; padding: 6px 12px; border-radius: 20px; font-family:'Outfit', sans-serif; font-weight:800;">⚡ Gap Up</button>
                         <button class="tech-segmented-tab" id="mobile-tech-tab-rsi_oversold" onclick="window.switchMobileTechTab('rsi_oversold')" style="font-size: 13px; padding: 6px 12px; border-radius: 20px; font-family:'Outfit', sans-serif; font-weight:800;">⚠️ RSI Oversold</button>
                         <button class="tech-segmented-tab" id="mobile-tech-tab-near_low" onclick="window.switchMobileTechTab('near_low')" style="font-size: 13px; padding: 6px 12px; border-radius: 20px; font-family:'Outfit', sans-serif; font-weight:800;">🔻 52W Low</button>
@@ -6326,26 +6326,35 @@
             });
         };
 
+        const TECHNICAL_SCAN_META = {
+            near_high: { header: 'Dist to 52W High', drawerLabel: 'Dist to 52W High', badge: '52W High', badgeClass: 'momentum-bull', sentimentClass: 'buy', sentimentText: '52W HIGH' },
+            near_low: { header: 'Dist to 52W Low', drawerLabel: 'Dist to 52W Low', badge: '52W Low', badgeClass: 'oversold-weak', sentimentClass: 'sell', sentimentText: '52W LOW' },
+            gap_up: { header: 'Opening Gap', drawerLabel: 'Opening Gap', badge: 'Gap Up', badgeClass: 'gap-up', sentimentClass: 'buy', sentimentText: 'GAP UP' },
+            gap_down: { header: 'Opening Gap', drawerLabel: 'Opening Gap', badge: 'Gap Down', badgeClass: 'gap-down', sentimentClass: 'sell', sentimentText: 'GAP DOWN' },
+            rsi_oversold: { header: 'RSI (14)', drawerLabel: 'RSI (14)', badge: 'Oversold', badgeClass: 'rsi-reversal', sentimentClass: 'buy', sentimentText: 'OVERSOLD' },
+            rsi_overbought: { header: 'RSI (14)', drawerLabel: 'RSI (14)', badge: 'Overbought', badgeClass: 'overbought-shield', sentimentClass: 'sell', sentimentText: 'OVERBOUGHT' },
+            volume_shockers: { header: 'Vol Multiplier', drawerLabel: 'Vol Multiplier', badge: 'Volume Surge', badgeClass: 'volume-surge', sentimentClass: 'buy', sentimentText: 'VOL SURGE' },
+            delivery_shockers: { header: 'Delivery % (Date EOD)', drawerLabel: 'Delivery % (EOD)', badge: 'Delivery Surge', badgeClass: 'volume-surge', sentimentClass: 'buy', sentimentText: 'DELIVERY SURGE' },
+            golden_crossover: { header: 'Golden Cross Spread', drawerLabel: 'Golden Cross Spread', badge: 'Golden Cross', badgeClass: 'golden-cross', sentimentClass: 'buy', sentimentText: 'GOLDEN CROSS' },
+            sma_50_pullback: { header: 'SMA-50 Dist', drawerLabel: 'SMA-50 Dist', badge: '50MA Support', badgeClass: 'pullback-50', sentimentClass: 'buy', sentimentText: '50MA SUPPORT' },
+            sma_100_pullback: { header: 'SMA-100 Dist', drawerLabel: 'SMA-100 Dist', badge: '100MA Support', badgeClass: 'pullback-100', sentimentClass: 'buy', sentimentText: '100MA SUPPORT' },
+            sma_200_pullback: { header: 'SMA-200 Dist', drawerLabel: 'SMA-200 Dist', badge: '200MA Support', badgeClass: 'pullback-200', sentimentClass: 'buy', sentimentText: '200MA SUPPORT' },
+            fib_618_support: { header: 'Fib 61.8% Dist', drawerLabel: 'Fib 61.8% Dist', badge: '61.8% Fib', badgeClass: 'fib-618', sentimentClass: 'buy', sentimentText: '61.8% FIB' },
+            fib_500_support: { header: 'Fib 50.0% Dist', drawerLabel: 'Fib 50.0% Dist', badge: '50.0% Fib', badgeClass: 'fib-500', sentimentClass: 'buy', sentimentText: '50.0% FIB' }
+        };
+        const getTechnicalScanMeta = (scanKey) => TECHNICAL_SCAN_META[scanKey] || {
+            header: 'Scan Detail', drawerLabel: 'Scan Detail', badge: 'BULLISH', badgeClass: 'momentum-bull', sentimentClass: 'buy', sentimentText: 'BULLISH'
+        };
+
         const renderTechnicalScansList = () => { 
             window.renderTechnicalScansList = renderTechnicalScansList;
             const tbody = document.getElementById('desktop-technical-scans-body');
             const desktopMetricHeader = document.getElementById('desktop-tech-scan-metric-header');
             const mobileTechScans = document.getElementById('mobile-home-tech-scans-container');
+            const activeMeta = getTechnicalScanMeta(window.activeTechnicalScan);
 
             if (desktopMetricHeader) {
-                if (window.activeTechnicalScan === 'near_high') desktopMetricHeader.innerText = 'Dist to High';
-                else if (window.activeTechnicalScan === 'near_low') desktopMetricHeader.innerText = 'Dist to Low';
-                else if (window.activeTechnicalScan === 'gap_up' || window.activeTechnicalScan === 'gap_down') desktopMetricHeader.innerText = 'Opening Gap';
-                else if (window.activeTechnicalScan.includes('rsi')) desktopMetricHeader.innerText = 'RSI (14)';
-                else if (activeTechnicalScan === 'volume_shockers') desktopMetricHeader.innerText = 'Vol Multiplier';
-                else if (activeTechnicalScan === 'delivery_shockers') desktopMetricHeader.innerText = 'Delivery % (Date EOD)';
-                else if (activeTechnicalScan === 'golden_crossover') desktopMetricHeader.innerText = 'Golden Cross Spread';
-                else if (activeTechnicalScan === 'sma_50_pullback') desktopMetricHeader.innerText = 'Dist to 50MA';
-                else if (activeTechnicalScan === 'sma_100_pullback') desktopMetricHeader.innerText = 'Dist to 100MA';
-                else if (activeTechnicalScan === 'sma_200_pullback') desktopMetricHeader.innerText = 'Dist to 200MA';
-                else if (activeTechnicalScan === 'fib_618_support') desktopMetricHeader.innerText = 'Dist to 61.8% Fib';
-                else if (activeTechnicalScan === 'fib_500_support') desktopMetricHeader.innerText = 'Dist to 50.0% Fib';
-                else desktopMetricHeader.innerText = 'Scan Detail';
+                desktopMetricHeader.innerText = activeMeta.header;
             }
 
             const list = technicalScansCache[window.activeTechnicalScan] || [];
@@ -6382,21 +6391,15 @@
                         const low52Str = item.low52 ? `₹${item.low52}` : '--';
                         const volMultStr = item.vol_mult ? `${item.vol_mult}x` : '1.0x';
 
-                        let signalTag = 'Breakout';
-                        let signalTagColor = changePct >= 0 ? 'var(--neon-green, #10b981)' : 'var(--neon-red, #ef4444)';
-
-                        if (window.activeTechnicalScan === 'near_high') {
-                            signalTag = `52W High (${item.value})`;
-                        } else if (window.activeTechnicalScan === 'near_low') {
-                            signalTag = `52W Low (${item.value})`;
-                            signalTagColor = 'var(--neon-red, #ef4444)';
-                        } else if (window.activeTechnicalScan === 'gap_up') {
+                        let signalTag = item.value ? `${activeMeta.drawerLabel}: ${item.value}` : activeMeta.badge;
+                        let signalTagColor = (activeMeta.sentimentClass === 'sell' || changePct < 0) ? 'var(--neon-red, #ef4444)' : 'var(--neon-green, #10b981)';
+                        if (window.activeTechnicalScan === 'rsi_oversold') signalTagColor = 'var(--neon-green, #10b981)';
+                        else if (window.activeTechnicalScan === 'gap_up') {
                             signalTag = `Gap Up ${item.value}`;
+                            signalTagColor = 'var(--neon-green, #10b981)';
                         } else if (window.activeTechnicalScan === 'gap_down') {
                             signalTag = `Gap Down ${item.value}`;
                             signalTagColor = 'var(--neon-red, #ef4444)';
-                        } else {
-                            signalTag = item.value ? `${item.value}` : (changePct >= 0 ? 'Bullish' : 'Bearish');
                         }
 
                         const isLast = index === Math.min(5, list.length) - 1;
@@ -6471,12 +6474,8 @@
                         compName = compName.replace(/(Limited|Ltd\.|\(India\)|\(I\))/gi, '').trim();
 
                         // Determine sentiment color badge based on active scan strategy
-                        let badgeClass = 'buy';
-                        let badgeText = 'BULLISH';
-                        if (window.activeTechnicalScan === 'near_low' || window.activeTechnicalScan === 'gap_down' || activeTechnicalScan === 'rsi_overbought') {
-                            badgeClass = 'sell';
-                            badgeText = 'BEARISH';
-                        }
+                        const badgeClass = activeMeta.sentimentClass;
+                        const badgeText = activeMeta.sentimentText;
 
                         // Format values
                         let formattedVal = item.value;
@@ -6541,20 +6540,9 @@
             if (!tbody) return;
 
             // Set metric header text depending on strategy
+            const fsMeta = getTechnicalScanMeta(fullscreenActiveScan);
             if (metricHeader) {
-                if (fullscreenActiveScan === 'near_high') metricHeader.innerHTML = `Dist to High <span class="sort-direction"></span>`;
-                else if (fullscreenActiveScan === 'near_low') metricHeader.innerHTML = `Dist to Low <span class="sort-direction"></span>`;
-                else if (fullscreenActiveScan === 'gap_up' || fullscreenActiveScan === 'gap_down') metricHeader.innerHTML = `Opening Gap <span class="sort-direction"></span>`;
-                else if (fullscreenActiveScan.includes('rsi')) metricHeader.innerHTML = `RSI (14) <span class="sort-direction"></span>`;
-                else if (fullscreenActiveScan === 'volume_shockers') metricHeader.innerHTML = `Vol Multiplier <span class="sort-direction"></span>`;
-                else if (fullscreenActiveScan === 'delivery_shockers') metricHeader.innerHTML = `Delivery % (Date EOD) <span class="sort-direction"></span>`;
-                else if (fullscreenActiveScan === 'golden_crossover') metricHeader.innerHTML = `Golden Cross Spread <span class="sort-direction"></span>`;
-                else if (fullscreenActiveScan === 'sma_50_pullback') metricHeader.innerHTML = `Dist to 50MA <span class="sort-direction"></span>`;
-                else if (fullscreenActiveScan === 'sma_100_pullback') metricHeader.innerHTML = `Dist to 100MA <span class="sort-direction"></span>`;
-                else if (fullscreenActiveScan === 'sma_200_pullback') metricHeader.innerHTML = `Dist to 200MA <span class="sort-direction"></span>`;
-                else if (fullscreenActiveScan === 'fib_618_support') metricHeader.innerHTML = `Dist to 61.8% Fib <span class="sort-direction"></span>`;
-                else if (fullscreenActiveScan === 'fib_500_support') metricHeader.innerHTML = `Dist to 50.0% Fib <span class="sort-direction"></span>`;
-                else metricHeader.innerHTML = `Scan Detail <span class="sort-direction"></span>`;
+                metricHeader.innerHTML = `${fsMeta.header} <span class="sort-direction"></span>`;
             }
 
             // Clean header directions
@@ -6710,22 +6698,8 @@
                     const rsiValStr = rsiVal !== null && !isNaN(rsiVal) ? `${rsiVal.toFixed(1)}` : '--';
 
                     // Curated signal labels and styling
-                    let badgeClass = 'momentum-bull';
-                    let badgeText = 'BULLISH';
-                    if (fullscreenActiveScan === 'near_high') { badgeClass = 'momentum-bull'; badgeText = '52W High'; }
-                    else if (fullscreenActiveScan === 'near_low') { badgeClass = 'oversold-weak'; badgeText = '52W Low'; }
-                    else if (fullscreenActiveScan === 'gap_up') { badgeClass = 'gap-up'; badgeText = 'Gap Up'; }
-                    else if (fullscreenActiveScan === 'gap_down') { badgeClass = 'gap-down'; badgeText = 'Gap Down'; }
-                    else if (fullscreenActiveScan === 'rsi_oversold') { badgeClass = 'rsi-reversal'; badgeText = 'Oversold'; }
-                    else if (fullscreenActiveScan === 'rsi_overbought') { badgeClass = 'overbought-shield'; badgeText = 'Overbought'; }
-                    else if (fullscreenActiveScan === 'volume_shockers') { badgeClass = 'volume-surge'; badgeText = 'Volume Surge'; }
-                    else if (fullscreenActiveScan === 'delivery_shockers') { badgeClass = 'volume-surge'; badgeText = 'Delivery Surge'; }
-                    else if (fullscreenActiveScan === 'golden_crossover') { badgeClass = 'golden-cross'; badgeText = 'Golden Cross'; }
-                    else if (fullscreenActiveScan === 'sma_50_pullback') { badgeClass = 'pullback-50'; badgeText = '50MA Support'; }
-                    else if (fullscreenActiveScan === 'sma_100_pullback') { badgeClass = 'pullback-100'; badgeText = '100MA Support'; }
-                    else if (fullscreenActiveScan === 'sma_200_pullback') { badgeClass = 'pullback-200'; badgeText = '200MA Support'; }
-                    else if (fullscreenActiveScan === 'fib_618_support') { badgeClass = 'fib-618'; badgeText = '61.8% Fib'; }
-                    else if (fullscreenActiveScan === 'fib_500_support') { badgeClass = 'fib-500'; badgeText = '50.0% Fib'; }
+                    const badgeClass = fsMeta.badgeClass;
+                    const badgeText = fsMeta.badge;
 
                     return `
                         <tr class="technical-scan-row fullscreen-scan-row" data-index="${idx}" data-symbol="${cleanSym}" title="Click to view Technical Prospectus" style="border-bottom: 1px solid var(--border-glass); height: 44px; cursor: pointer;">
@@ -6759,7 +6733,7 @@
                         const idxStr = row.getAttribute('data-index');
                         const item = pageList[parseInt(idxStr, 10)];
                         if (item && window.openTechnicalScanProspectus) {
-                            window.openTechnicalScanProspectus(item);
+                            window.openTechnicalScanProspectus(item, fullscreenActiveScan);
                         }
                     };
                 });
@@ -6834,10 +6808,12 @@
             });
 
             // Global Prospectus Drawer Functions
-            window.openTechnicalScanProspectus = function(item) {
+            window.openTechnicalScanProspectus = function(item, scanType) {
                 if (!item) return;
                 const drawer = document.getElementById('tech-prospectus-drawer');
                 if (!drawer) return;
+                const resolvedScan = scanType || fullscreenActiveScan || window.activeTechnicalScan || 'near_high';
+                const scanMeta = getTechnicalScanMeta(resolvedScan);
 
                 const cleanSym = item.symbol || 'STOCK';
                 let compName = item.name || '';
@@ -6855,26 +6831,22 @@
                 const volMultDisplay = item.vol_mult ? `${item.vol_mult}x` : '1.0x';
 
                 // Format scan metric label & value
-                let metricLabel = 'Scan Detail';
+                const metricLabel = scanMeta.drawerLabel;
                 let metricValDisplay = item.value !== undefined ? `${item.value}` : '--';
-                if (window.activeTechnicalScan === 'near_high') metricLabel = 'Dist to 52W High';
-                else if (window.activeTechnicalScan === 'near_low') metricLabel = 'Dist to 52W Low';
-                else if (window.activeTechnicalScan === 'gap_up' || window.activeTechnicalScan === 'gap_down') metricLabel = 'Opening Gap';
-                else if (window.activeTechnicalScan.includes('rsi')) metricLabel = 'RSI (14)';
-                else if (window.activeTechnicalScan.includes('volume')) metricLabel = 'Vol Multiplier';
-                else if (window.activeTechnicalScan.includes('delivery')) metricLabel = 'Delivery %';
-                else if (window.activeTechnicalScan.includes('pullback')) metricLabel = 'Dist to Moving Avg';
 
                 if (typeof item.value === 'number') {
-                    if (window.activeTechnicalScan.includes('near') || window.activeTechnicalScan.includes('gap') || window.activeTechnicalScan.includes('pullback')) {
+                    if (resolvedScan.includes('near') || resolvedScan.includes('gap') || resolvedScan.includes('pullback') || resolvedScan.includes('fib') || resolvedScan.includes('golden')) {
                         metricValDisplay = item.value.toFixed(2) + '%';
-                    } else if (window.activeTechnicalScan.includes('volume')) {
+                    } else if (resolvedScan.includes('volume')) {
                         metricValDisplay = item.value.toFixed(1) + 'x';
                     }
+                } else if (resolvedScan.includes('rsi') && item.rsi !== undefined && item.rsi !== null) {
+                    metricValDisplay = Number(item.rsi).toFixed(1);
                 }
 
                 // Populate drawer fields
                 const symEl = document.getElementById('drawer-stock-symbol');
+                const badgeEl = document.getElementById('drawer-stock-badge');
                 const nameEl = document.getElementById('drawer-company-name');
                 const cmpEl = document.getElementById('drawer-cmp-val');
                 const chgEl = document.getElementById('drawer-chg-val');
@@ -6887,6 +6859,10 @@
                 const metricValEl = document.getElementById('drawer-metric-val');
 
                 if (symEl) symEl.innerText = cleanSym;
+                if (badgeEl) {
+                    badgeEl.className = `signal-badge ${scanMeta.sentimentClass}`;
+                    badgeEl.innerText = scanMeta.sentimentText;
+                }
                 if (nameEl) nameEl.innerText = compName;
                 if (cmpEl) cmpEl.innerText = `₹${item.price || '--'}`;
                 if (chgEl) {
