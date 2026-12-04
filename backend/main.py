@@ -16670,7 +16670,7 @@ async def parse_nl_scan(data: ParseNLScanRequest):
             "Analyze the user prompt and output a single JSON object. DO NOT output any markdown tags (like ```json), and DO NOT output any conversational text or preambles. Only output the raw JSON string.\n"
             "Your output JSON must contain exactly these 4 keys: 'condition_type', 'operator', 'value', and 'universe'. DO NOT invent any other keys (such as 'additional_condition'). Map combinations of multiple criteria to the corresponding single allowed COMBO condition type.\n"
             "Allowed condition types:\n"
-            "- RSI (Relative Strength Index limit)\n"
+            "- RSI (Relative Strength Index limit; for ranges like 'between 40 and 60', use operator '==' and value '40-60')\n"
             "- PE (Price-to-Earnings ratio)\n"
             "- RATING (analyst recommendation: 'Strong Buy', 'Buy', 'Hold', 'Sell')\n"
             "- PRICE (absolute price floor/ceiling in Rs.)\n"
@@ -16933,9 +16933,15 @@ async def scan_trigger(condition_type: str, operator: str, value: str, universe:
                 if condition_type == "RSI":
                     rsi_val = clean_float(t.get("rsi"), 50.0)
                     cur_val = f"RSI: {rsi_val:.1f}"
-                    if operator == "<" and rsi_val < float(value):
+                    val_str = str(value).strip()
+                    if "-" in val_str and not val_str.startswith("-"):
+                        lo_s, hi_s = val_str.split("-", 1)
+                        lo_v, hi_v = float(lo_s.strip()), float(hi_s.strip())
+                        if lo_v <= rsi_val <= hi_v:
+                            triggered = True
+                    elif operator == "<" and rsi_val < float(val_str):
                         triggered = True
-                    elif operator == ">" and rsi_val > float(value):
+                    elif operator == ">" and rsi_val > float(val_str):
                         triggered = True
 
                 elif condition_type == "PE":
@@ -16951,7 +16957,7 @@ async def scan_trigger(condition_type: str, operator: str, value: str, universe:
 
                 elif condition_type == "RATING":
                     analysis = prof.get("analysis") or {}
-                    rating_val = (analysis.get("recommendation") or "HOLD").upper()
+                    rating_val = (analysis.get("recommendation") or prof.get("recommendation") or "HOLD").upper()
                     cur_val = f"Rating: {rating_val}"
                     if operator == "==" and rating_val == value.upper():
                         triggered = True

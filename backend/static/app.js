@@ -30199,7 +30199,22 @@ function setupRuleScanner() {
                     alertTxt.value = promptText;
                     alertTxt.focus();
                 } else if (pill.classList.contains('rs-nl-template-pill') && scannerTxt) {
-                    scannerTxt.value = promptText;
+                    const cleanPrompt = promptText.trim();
+                    scannerTxt.value = cleanPrompt;
+                    const cond = e.currentTarget.getAttribute('data-cond');
+                    if (cond) {
+                        scannerTxt.dataset.presetTemplate = cleanPrompt;
+                        scannerTxt.dataset.presetCond = cond;
+                        scannerTxt.dataset.presetOp = e.currentTarget.getAttribute('data-op') || '==';
+                        scannerTxt.dataset.presetVal = e.currentTarget.getAttribute('data-val') || '1';
+                        scannerTxt.dataset.presetUniv = e.currentTarget.getAttribute('data-univ') || 'all';
+                    } else {
+                        delete scannerTxt.dataset.presetTemplate;
+                        delete scannerTxt.dataset.presetCond;
+                        delete scannerTxt.dataset.presetOp;
+                        delete scannerTxt.dataset.presetVal;
+                        delete scannerTxt.dataset.presetUniv;
+                    }
                     scannerTxt.focus();
                 }
             });
@@ -30505,8 +30520,21 @@ function validateFormulaSyntax(text) {
 }
 
 async function executeNLRuleScan() {
-    const prompt = document.getElementById('rule-scanner-nl-prompt')?.value?.trim();
+    const promptEl = document.getElementById('rule-scanner-nl-prompt');
+    const prompt = promptEl?.value?.trim();
     if (!prompt) return;
+
+    // Fast zero-LLM deterministic execution when an unedited Preset Dictionary pill is submitted
+    if (promptEl.dataset.presetCond && promptEl.dataset.presetTemplate === prompt) {
+        await executeRuleScan(
+            promptEl.dataset.presetCond,
+            promptEl.dataset.presetOp || '==',
+            promptEl.dataset.presetVal || '1',
+            promptEl.dataset.presetUniv || 'all',
+            false
+        );
+        return;
+    }
 
     showLoader(
         "AI Scan Command Radar",
@@ -30577,7 +30605,11 @@ async function executeRuleScan(cond, op, val, uni, isAIScan = false) {
     const engineStatus = document.getElementById('rule-scanner-engine-status');
     if (engineStatus) { engineStatus.textContent = 'SCANNING...'; engineStatus.style.color = '#f59e0b'; }
 
-    const readableCond = RULE_SCANNER_COND_LABELS[condition] || condition;
+    const readableCond = RULE_SCANNER_COND_LABELS[condition] || (
+        condition.startsWith('COMBO_')
+            ? 'Combo: ' + condition.slice(6).replace(/_/g, ' ')
+            : condition.replace(/_/g, ' ')
+    );
     let detailText = "";
     if (condition.startsWith("COMBO_")) {
         detailText = `${readableCond} (Universe: ${universe.toUpperCase()})`;
