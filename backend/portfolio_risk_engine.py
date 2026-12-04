@@ -915,10 +915,18 @@ def evaluate_earnings_watch(symbol_in: Optional[str] = None, horizon: str = "swi
 
         if st_num == 2 and q4["pat_yoy"] >= 0 and q4["opm_bps"] >= -100:
             inv_takeaway = "Core thesis intact — long-term investors (1–3Y) can ignore short-term gap noise unless OPM drops >150 bps or Stage breaks."
+        elif st_num in (3, 4) and q4["pat_yoy"] >= 10.0 and q4["opm_bps"] >= -50:
+            inv_takeaway = f"Fundamentals intact (PAT {q4['pat_yoy']:+.1f}% YoY, {q4['opm_bps']:+.0f} bps OPM), but stock is in {st_name} — wait for base/Stage 1–2 stabilization before adding."
         elif st_num in (3, 4) or q4["pat_yoy"] < -10.0:
             inv_takeaway = "Structural caution — long-term investors should wait for 1–2 quarters of PAT & margin stabilization before adding."
         else:
             inv_takeaway = "Hold core only while ROCE & OPM hold steady; tap Investor (1–3Y) below for full thesis audit."
+
+        pe_trap_line = (
+            f"2. *Value Trap Risk*: Even at *{pe_val:.1f}x* P/E, any guidance cut or margin slip can extend Stage {st_num} weakness.\n"
+            if (0 < pe_val < 18.0)
+            else f"2. *Multiple Compression*: {pe_trap_lbl}, even inline numbers can trigger a 5–8% 'sell-the-news' drop.\n"
+        )
 
         msg = (
             f"📅 *PRE-EARNINGS VOLATILITY & RISK AUDIT (SWING)*\n"
@@ -934,7 +942,7 @@ def evaluate_earnings_watch(symbol_in: Optional[str] = None, horizon: str = "swi
             f"🧠 *CHIEF RISK OFFICER DIAGNOSTIC:*\n{cro}\n\n"
             f"😈 *DEVIL'S ADVOCATE: 3 EARNINGS-DAY TRAPS:*\n"
             f"1. *Overnight Gap Slippage*: Post-result opening gaps (*±{atr_pct*2:.1f}%+*) can open well below standing stop-loss levels.\n"
-            f"2. *Multiple Compression*: {pe_trap_lbl}, even inline numbers can trigger a 5–8% 'sell-the-news' drop.\n"
+            f"{pe_trap_line}"
             f"3. *Margin Squeeze Risk*: OPM shift (*{q4['opm_bps']:+.0f} bps*) is watched closer by institutions than headline sales.\n\n"
             f"💡 *ACTIONABLE RECOMMENDATION (SWING):*\n{rec}\n\n"
             f"🏛️ *LONG-TERM INVESTOR (1–3Y) TAKEAWAY:*\n{inv_takeaway}\n"
