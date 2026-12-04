@@ -743,9 +743,9 @@ def evaluate_earnings_watch(symbol_in: Optional[str] = None, horizon: str = "swi
         if not isinstance(fs, dict):
             return out
         q = fs.get("quarters") or {}
-        hdrs = q.get("headers") or []
+        hdrs = [ " ".join(str(h).split()) for h in (q.get("headers") or []) if str(h).strip() ]
         if hdrs:
-            out["latest_q"] = str(hdrs[-1])
+            out["latest_q"] = hdrs[-2] if (len(hdrs) >= 2 and hdrs[-1].lower() == "ttm") else hdrs[-1]
         for row in (q.get("rows") or []):
             lbl = str(row.get("label") or "").lower()
             vals = row.get("values") or []
@@ -780,7 +780,7 @@ def evaluate_earnings_watch(symbol_in: Optional[str] = None, horizon: str = "swi
                     cached_fs = json.loads(r[0])
                     age_days = float(r[1]) if r[1] is not None else 999.0
                     has_rows = bool((cached_fs.get("quarters") or {}).get("rows"))
-                    is_fresh = has_rows and age_days <= 30.0
+                    is_fresh = has_rows and age_days <= 3.0
         except Exception:
             pass
 
@@ -805,6 +805,9 @@ def evaluate_earnings_watch(symbol_in: Optional[str] = None, horizon: str = "swi
                     return _parse_4q_fs(live_fs)
             except Exception as e:
                 logger.debug(f"Live Screener 4Q fetch skipped for {b_sym}: {e}")
+        elif cached_fs and (cached_fs.get("quarters") or {}).get("rows"):
+            # Signal stale cache so portfolio sweep refreshes it in bounded parallel batch
+            return {"sales_yoy": 0.0, "pat_yoy": 0.0, "opm_now": 0.0, "opm_bps": 0.0, "latest_q": "N/A", "_stale_fallback": _parse_4q_fs(cached_fs)}
 
         if cached_fs and (cached_fs.get("quarters") or {}).get("rows"):
             return _parse_4q_fs(cached_fs)
@@ -960,8 +963,9 @@ def evaluate_earnings_watch(symbol_in: Optional[str] = None, horizon: str = "swi
             except Exception:
                 sd_map[tk] = {}
 
-    # Fast SQLite 4Q read + bounded parallel Screener backfill for missing/stale holdings (6s total cap)
+    # Fast SQLite 4Q read (<=3d fresh) + bounded parallel Screener backfill for missing/stale holdings (15s cap)
     q4_map: Dict[str, Dict[str, Any]] = {}
+    stale_q4_map: Dict[str, Dict[str, Any]] = {}
     missing_4q: List[str] = []
     for yf_tk in yf_syms:
         base = yf_tk.replace(".NS", "").replace(".BO", "")
@@ -969,22 +973,29 @@ def evaluate_earnings_watch(symbol_in: Optional[str] = None, horizon: str = "swi
         if q4_cached["latest_q"] != "N/A":
             q4_map[base] = q4_cached
         else:
+            if "_stale_fallback" in q4_cached:
+                stale_q4_map[base] = q4_cached["_stale_fallback"]
             missing_4q.append(base)
     if missing_4q:
-        ex_q4 = concurrent.futures.ThreadPoolExecutor(max_workers=min(4, len(missing_4q)))
+        ex_q4 = concurrent.futures.ThreadPoolExecutor(max_workers=min(6, len(missing_4q)))
         try:
             futs_q4 = {ex_q4.submit(_get_4q_traj, sym, True): sym for sym in missing_4q}
             try:
-                for fut in concurrent.futures.as_completed(futs_q4, timeout=6.0):
+                for fut in concurrent.futures.as_completed(futs_q4, timeout=15.0):
                     sym = futs_q4[fut]
                     try:
-                        q4_map[sym] = fut.result()
+                        res_q4 = fut.result()
+                        if res_q4.get("latest_q", "N/A") != "N/A":
+                            q4_map[sym] = res_q4
                     except Exception:
                         pass
             except concurrent.futures.TimeoutError:
-                logger.debug("Bounded 6s Screener backfill timeout hit; remaining symbols use N/A.")
+                logger.debug("Bounded 15s Screener backfill timeout hit; remaining symbols use stale/N/A.")
         finally:
             ex_q4.shutdown(wait=False, cancel_futures=True)
+    for sym, fb in stale_q4_map.items():
+        if sym not in q4_map:
+            q4_map[sym] = fb
 
     high_risk, watch_list, safe_list = [], [], []
     for h, yf_tk in zip(holdings, yf_syms):
@@ -1027,7 +1038,7 @@ def evaluate_earnings_watch(symbol_in: Optional[str] = None, horizon: str = "swi
         f"🟡 *MARGIN / GROWTH WATCH ({len(watch_list)}):*\n{wl_txt}\n\n"
         f"🟢 *COMPOUNDER HOLDS ({len(safe_list)}):* {sf_txt}\n\n"
         f"🧠 *CHIEF RISK OFFICER DIAGNOSTIC:*\n"
-        f"*{len(high_risk)}/{len(holdings)}* holdings show elevated pre-earnings vulnerability (Stage 3/4, >15% 20-EMA stretch, or negative PAT momentum). "
+        f"*{len(high_risk)}/{len(holdings)}* holdings show elevated pre-earnings vulnerability (Stage 3/4, >15% 20-EMA stretch, or <-15% PAT contraction). "
         f"Run `EARNINGS WATCH <SYM>` or `PR <SYM>` after results for post-earnings drift confirmation.\n\n"
         f"😈 *DEVIL'S ADVOCATE: 3 PRE-RESULT RISKS:*\n"
         f"1. *Overnight Gap Risk*: Stage 3/4 holdings suffer outsized overnight post-result gaps on minor margin misses.\n"
