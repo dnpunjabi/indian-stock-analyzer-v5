@@ -1421,7 +1421,7 @@ def handle_run_ipo_pipeline(category: str, recipient: Optional[str] = None) -> D
         gmp_list.sort(key=lambda x: (float(x.get("gmp_pct", 0) or 0), float(x.get("gmp_rs", 0) or 0)), reverse=True)
 
         if not gmp_list:
-            recent_gainers = sorted(dataset, key=lambda x: float(x.get("listing_gain_pct", 0) or 0), reverse=True)[:4]
+            recent_gainers = sorted(dataset, key=lambda x: float(x.get("listing_gain_pct", 0) or 0), reverse=True)[:15]
             cards = []
             for idx, r in enumerate(recent_gainers, 1):
                 sym = r.get("symbol", "IPO")
@@ -1433,14 +1433,13 @@ def handle_run_ipo_pipeline(category: str, recipient: Optional[str] = None) -> D
                 cur_gain = r.get("current_gain_from_issue_pct", 0.0)
                 cards.append(
                     f"{idx}. ⭐ *{sym}* — {name}\n"
-                    f"   └ Issue: ₹{issue_px:,.0f} | Listed: ₹{list_px:,.1f} (*+{gain:.1f}%*)\n"
-                    f"   └ CMP: ₹{cur_px:,.1f} (*+{cur_gain:.1f}%* vs Issue)"
+                    f"   └ Issue: ₹{issue_px:,.0f} | Listed: ₹{list_px:,.1f} (*+{gain:.1f}%*) | CMP: ₹{cur_px:,.1f} (*+{cur_gain:.1f}%*)"
                 )
             body = (
-                "🔥 *IPO RADAR • TOP LISTING GAIN LEADERS*\n"
+                f"🔥 *IPO RADAR • TOP {len(recent_gainers)} LISTING GAIN LEADERS*\n"
                 "*(No unlisted pipeline IPOs currently reporting active GMP)*\n"
                 "━━━━━━━━━━━━━━━━━━━━\n"
-                + "\n\n".join(cards) + "\n"
+                + "\n".join(cards) + "\n"
                 "━━━━━━━━━━━━━━━━━━━━\n"
                 "💡 Text `IPO <NAME>` for detailed financials or AI verdict:"
             )
@@ -1452,8 +1451,9 @@ def handle_run_ipo_pipeline(category: str, recipient: Optional[str] = None) -> D
             ]
             return send_whatsapp_interactive_buttons(body, buttons=buttons, recipient=recipient)
 
+        top_gmp = gmp_list[:15]
         cards = []
-        for idx, item in enumerate(gmp_list[:4], 1):
+        for idx, item in enumerate(top_gmp, 1):
             name = item.get("company_name", "Upcoming IPO")[:24]
             sym = item.get("symbol", "IPO")
             price_band = item.get("price_band_str", "TBD")
@@ -1462,19 +1462,19 @@ def handle_run_ipo_pipeline(category: str, recipient: Optional[str] = None) -> D
             sub = item.get("subscription_times", 0)
             status = item.get("status_badge") or item.get("status", "Upcoming")
             sub_str = f" • Sub: *{sub:.2f}x*" if sub and float(sub) > 0 else ""
+            rank_icon = "🥇" if idx == 1 else ("🥈" if idx == 2 else ("🥉" if idx == 3 else f"{idx}."))
 
             cards.append(
-                f"{idx}. 🥇 *{name}* ({sym})\n"
-                f"   └ Status: {status}{sub_str}\n"
-                f"   └ Band: {price_band} | GMP: *+₹{int(gmp_rs)} (+{gmp_pct:.1f}%)* 🟢"
+                f"{rank_icon} *{name}* ({sym})\n"
+                f"   └ {status}{sub_str} | Band: {price_band} | GMP: *+₹{int(gmp_rs)} (+{gmp_pct:.1f}%)* 🟢"
             )
 
-        top_sym = gmp_list[0].get("symbol", "")
+        top_sym = top_gmp[0].get("symbol", "")
         body = (
-            "🔥 *IPO RADAR • TOP GREY MARKET PREMIUM (GMP)*\n"
+            f"🔥 *IPO RADAR • TOP {len(top_gmp)} GREY MARKET PREMIUM (GMP)*\n"
             "Ranked by estimated listing upside demand:\n"
             "━━━━━━━━━━━━━━━━━━━━\n"
-            + "\n\n".join(cards) + "\n"
+            + "\n".join(cards) + "\n"
             "━━━━━━━━━━━━━━━━━━━━\n"
             f"💡 Tap below or text `IPO {top_sym}` for prospectus insights:"
         )
@@ -1501,8 +1501,9 @@ def handle_run_ipo_pipeline(category: str, recipient: Optional[str] = None) -> D
             ]
             return send_whatsapp_interactive_buttons(body, buttons=buttons, recipient=recipient)
 
+        top_active = active_list[:15]
         cards = []
-        for idx, item in enumerate(active_list[:4], 1):
+        for idx, item in enumerate(top_active, 1):
             name = item.get("company_name", "IPO")[:24]
             sym = item.get("symbol", "IPO")
             price_band = item.get("price_band_str", "TBD")
@@ -1515,16 +1516,15 @@ def handle_run_ipo_pipeline(category: str, recipient: Optional[str] = None) -> D
 
             cards.append(
                 f"{idx}. 🟢 *{name}* ({sym})\n"
-                f"   └ Band: {price_band} | Lot: {item.get('lot_size', 'TBD')}\n"
-                f"   └ GMP: *{gmp_str}* | Subscribed: *{sub_str}*\n"
-                f"   └ Closing Date: *{close_d}*"
+                f"   └ Band: {price_band} | Lot: {item.get('lot_size', 'TBD')} | Closes: *{close_d}*\n"
+                f"   └ GMP: *{gmp_str}* | Subscribed: *{sub_str}*"
             )
 
-        top_sym = active_list[0].get("symbol", "")
+        top_sym = top_active[0].get("symbol", "")
         body = (
-            "🟢 *ACTIVE IPOs • ACCEPTING BIDS TODAY*\n"
+            f"🟢 *ACTIVE IPOs • TOP {len(top_active)} ACCEPTING BIDS*\n"
             "━━━━━━━━━━━━━━━━━━━━\n"
-            + "\n\n".join(cards) + "\n"
+            + "\n".join(cards) + "\n"
             "━━━━━━━━━━━━━━━━━━━━\n"
             f"💡 Tap `{top_sym[:9]} Dossier` or return to IPO Hub:"
         )
@@ -1538,7 +1538,7 @@ def handle_run_ipo_pipeline(category: str, recipient: Optional[str] = None) -> D
     elif cat == "upcoming":
         upcoming_list = [p for p in pipeline if "closed" not in (p.get("status") or "").lower() and "listed" not in (p.get("status") or "").lower()]
         if not upcoming_list:
-            upcoming_list = pipeline[:4]
+            upcoming_list = pipeline[:15]
 
         if not upcoming_list:
             body = (
@@ -1554,8 +1554,9 @@ def handle_run_ipo_pipeline(category: str, recipient: Optional[str] = None) -> D
             ]
             return send_whatsapp_interactive_buttons(body, buttons=buttons, recipient=recipient)
 
+        top_upcoming = upcoming_list[:15]
         cards = []
-        for idx, item in enumerate(upcoming_list[:4], 1):
+        for idx, item in enumerate(top_upcoming, 1):
             name = item.get("company_name", "IPO")[:24]
             sym = item.get("symbol", "IPO")
             price_band = item.get("price_band_str", "TBD")
@@ -1567,15 +1568,14 @@ def handle_run_ipo_pipeline(category: str, recipient: Optional[str] = None) -> D
 
             cards.append(
                 f"{idx}. ⏳ *{name}* ({sym})\n"
-                f"   └ Opens: *{open_d}* | Issue Size: *{sz_str}*\n"
-                f"   └ Band: {price_band} | Est. GMP: *{gmp_str}*"
+                f"   └ Opens: *{open_d}* | Size: *{sz_str}* | Band: {price_band} | GMP: *{gmp_str}*"
             )
 
-        top_sym = upcoming_list[0].get("symbol", "")
+        top_sym = top_upcoming[0].get("symbol", "")
         body = (
-            "⏳ *UPCOMING IPO PIPELINE (NEXT 30 DAYS)*\n"
+            f"⏳ *UPCOMING IPO PIPELINE • TOP {len(top_upcoming)}*\n"
             "━━━━━━━━━━━━━━━━━━━━\n"
-            + "\n\n".join(cards) + "\n"
+            + "\n".join(cards) + "\n"
             "━━━━━━━━━━━━━━━━━━━━\n"
             f"💡 Tap `{top_sym[:9]} Dossier` or check GMP leaders:"
         )
@@ -1587,7 +1587,7 @@ def handle_run_ipo_pipeline(category: str, recipient: Optional[str] = None) -> D
         return send_whatsapp_interactive_buttons(body, buttons=buttons, recipient=recipient)
 
     elif cat == "recent":
-        recent_sorted = sorted(dataset, key=lambda x: str(x.get("listing_date") or ""), reverse=True)[:5]
+        recent_sorted = sorted(dataset, key=lambda x: str(x.get("listing_date") or ""), reverse=True)[:15]
         cards = []
         for idx, r in enumerate(recent_sorted, 1):
             sym = r.get("symbol", "IPO")
@@ -1601,15 +1601,14 @@ def handle_run_ipo_pipeline(category: str, recipient: Optional[str] = None) -> D
 
             cards.append(
                 f"{idx}. 💎 *{sym}* — {name}\n"
-                f"   └ Listed: {list_date} | Score: *{score}/100*\n"
-                f"   └ Issue: ₹{issue_px:,.0f} ➔ CMP: ₹{cur_px:,.1f} (*{gain_sign}{gain:.1f}%*)"
+                f"   └ Listed: {list_date} | Score: *{score}/100* | Issue ₹{issue_px:,.0f} ➔ ₹{cur_px:,.1f} (*{gain_sign}{gain:.1f}%*)"
             )
 
         top_sym = recent_sorted[0].get("symbol", "") if recent_sorted else ""
         body = (
-            "💎 *RECENT MAINBOARD IPO LISTINGS (12M)*\n"
+            f"💎 *RECENT MAINBOARD IPO LISTINGS • TOP {len(recent_sorted)}*\n"
             "━━━━━━━━━━━━━━━━━━━━\n"
-            + "\n\n".join(cards) + "\n"
+            + "\n".join(cards) + "\n"
             "━━━━━━━━━━━━━━━━━━━━\n"
             f"💡 Tap `{top_sym[:9]} Chart` or view Technical Setups:"
         )
@@ -1624,10 +1623,11 @@ def handle_run_ipo_pipeline(category: str, recipient: Optional[str] = None) -> D
         high_scores = [item for item in dataset if item.get("opportunity_score", 0) >= 55]
         high_scores.sort(key=lambda x: (x.get("opportunity_score", 0), x.get("current_gain_from_issue_pct", 0)), reverse=True)
         if not high_scores:
-            high_scores = dataset[:4]
+            high_scores = dataset[:15]
 
+        top_ai = high_scores[:15]
         cards = []
-        for idx, item in enumerate(high_scores[:4], 1):
+        for idx, item in enumerate(top_ai, 1):
             sym = item.get("symbol", "IPO")
             name = item.get("company_name", sym)[:24]
             score = item.get("opportunity_score", 0)
@@ -1640,16 +1640,15 @@ def handle_run_ipo_pipeline(category: str, recipient: Optional[str] = None) -> D
 
             cards.append(
                 f"{idx}. ⭐ *{sym}* — Score: *{score}/100* ({setup})\n"
-                f"   └ CMP: ₹{cur_px:,.1f} (*{gain_sign}{gain:.1f}%* vs Issue)\n"
-                f"   └ Catalyst: {lead_reason[:38]}"
+                f"   └ CMP: ₹{cur_px:,.1f} (*{gain_sign}{gain:.1f}%* vs Issue) | {lead_reason[:36]}"
             )
 
-        top_sym = high_scores[0].get("symbol", "") if high_scores else ""
+        top_sym = top_ai[0].get("symbol", "") if top_ai else ""
         body = (
-            "⭐ *IPO RADAR • HIGH QUANTITATIVE BUY SETUPS*\n"
+            f"⭐ *IPO RADAR • TOP {len(top_ai)} QUANT BUY SETUPS*\n"
             "Equities with institutional accumulation & base breakout score ≥ 55:\n"
             "━━━━━━━━━━━━━━━━━━━━\n"
-            + "\n\n".join(cards) + "\n"
+            + "\n".join(cards) + "\n"
             "━━━━━━━━━━━━━━━━━━━━\n"
             f"💡 Tap `{top_sym[:9]} Chart` or pull full Stock Dossier:"
         )
@@ -2033,7 +2032,7 @@ def handle_run_ai_screener(
         ]
         return send_whatsapp_interactive_buttons(body, buttons=buttons, recipient=recipient)
 
-    top_picks = results[:5]
+    top_picks = results[:15]
 
     # Hydrate top picks with quotes from market movers cache
     try:
@@ -2121,7 +2120,7 @@ def handle_run_ai_screener(
         f"🎯 Style: *{style_title}*\n"
         f"📊 Passed: *{len(results)} Equities* | Showing Top {len(top_picks)}\n"
         "━━━━━━━━━━━━━━━━━━━━\n"
-        + "\n\n".join(cards) + "\n"
+        + "\n".join(cards) + "\n"
         "━━━━━━━━━━━━━━━━━━━━\n"
         f"Tap `{btn_sym} Chart` or `{btn_sym} Dossier` below:"
     )
@@ -2284,7 +2283,7 @@ def handle_run_screener(screener_key: str, recipient: Optional[str] = None) -> D
                 if screener_key == "vcp":
                     cursor.execute("""
                         SELECT symbol, vcp_json, updated_at FROM vcp_screener_cache 
-                        ORDER BY updated_at DESC LIMIT 6
+                        ORDER BY updated_at DESC LIMIT 15
                     """)
                     for r in cursor.fetchall():
                         try:
@@ -2324,7 +2323,7 @@ def handle_run_screener(screener_key: str, recipient: Optional[str] = None) -> D
         except Exception:
             hydrated = items
 
-        for item in hydrated[:6]:
+        for item in hydrated[:15]:
             sym = item.get("symbol", "").replace(".NS", "").replace(".BO", "")
             pivot = item.get("pivot_price") or item.get("breakout_level") or 0.0
             sl = item.get("stop_loss", 0.0)
@@ -2355,7 +2354,7 @@ def handle_run_screener(screener_key: str, recipient: Optional[str] = None) -> D
                 "note": note
             })
 
-        # Hydrate top 4 picks with live market quotes (market movers cache + fast batch yfinance)
+        # Hydrate top 15 picks with live market quotes (market movers cache + fast batch yfinance)
         # 1. First overlay from market movers cache if available
         try:
             import backend.main as bmain
@@ -2366,7 +2365,7 @@ def handle_run_screener(screener_key: str, recipient: Optional[str] = None) -> D
                     with open(mm_file, "r") as f:
                         mm = json.load(f)
             if mm:
-                for it in results[:4]:
+                for it in results[:15]:
                     s_code = it["symbol"].replace(".NS", "").replace(".BO", "").upper()
                     for cat in ["gainers", "losers"]:
                         for cap_list in mm.get(cat, {}).values():
@@ -2381,15 +2380,15 @@ def handle_run_screener(screener_key: str, recipient: Optional[str] = None) -> D
         except Exception:
             pass
 
-        # 2. Fast batch yfinance fetch for top 4 picks to guarantee 100% current-day prices
-        fetch_tickers = [f"{it['symbol'].replace('.NS', '').replace('.BO', '')}.NS" for it in results[:4]]
+        # 2. Fast batch yfinance fetch for top 15 picks to guarantee 100% current-day prices
+        fetch_tickers = [f"{it['symbol'].replace('.NS', '').replace('.BO', '')}.NS" for it in results[:15]]
         if fetch_tickers:
             try:
                 import yfinance as yf
                 import pandas as pd
                 df_q = yf.download(fetch_tickers, period="5d", interval="1d", progress=False)
                 if not df_q.empty:
-                    for it in results[:4]:
+                    for it in results[:15]:
                         s_code = it["symbol"].replace(".NS", "").replace(".BO", "")
                         yf_tk = f"{s_code}.NS"
                         try:
@@ -2408,7 +2407,7 @@ def handle_run_screener(screener_key: str, recipient: Optional[str] = None) -> D
                 logger.warning(f"Error fetching quick batch quotes for screener picks: {e}")
 
         # 3. Synchronize Buy Zone status with fresh market quotes
-        for it in results[:4]:
+        for it in results[:15]:
             p_val = float(it.get("price") or 0.0)
             pivot_val = float(it.get("pivot") or 0.0)
             if pivot_val > 0 and p_val > 0:
@@ -2445,8 +2444,9 @@ def handle_run_screener(screener_key: str, recipient: Optional[str] = None) -> D
         )
 
     cards = []
-    first_sym = results[0]["symbol"]
-    for idx, r in enumerate(results[:4], 1):
+    display_picks = results[:15]
+    first_sym = display_picks[0]["symbol"]
+    for idx, r in enumerate(display_picks, 1):
         chg_val = r.get("change_pct")
         if chg_val is not None:
             chg_sign = "+" if chg_val >= 0 else ""
@@ -2461,10 +2461,11 @@ def handle_run_screener(screener_key: str, recipient: Optional[str] = None) -> D
             f"   └ ₹ {r['price']:,.2f}{chg_txt}{extra_str}"
         )
 
+    total_matched = max(len(hydrated), len(display_picks))
     body = (
-        f"🎯 *{disp_name} • TOP PICKS*\n"
+        f"🎯 *{disp_name} • TOP {len(display_picks)} OF {total_matched}*\n"
         "━━━━━━━━━━━━━━━━━━━━\n"
-        + "\n\n".join(cards) + "\n"
+        + "\n".join(cards) + "\n"
         "━━━━━━━━━━━━━━━━━━━━\n"
         f"Tap `{first_sym} Chart` or return to menu:"
     )
@@ -3037,7 +3038,7 @@ def handle_conversational_rule_scan(prompt: str, recipient: Optional[str] = None
 
     # Sort matched candidates by institutional score descending
     matched.sort(key=lambda x: float(x.get("score") or 0.0), reverse=True)
-    top_candidates = matched[:4]
+    top_candidates = matched[:15]
 
     # Hydrate with live market prices & day change %
     fetch_tickers = [f"{it['symbol'].replace('.NS', '').replace('.BO', '')}.NS" for it in top_candidates]
@@ -3085,11 +3086,11 @@ def handle_conversational_rule_scan(prompt: str, recipient: Optional[str] = None
         )
 
     body = (
-        f"🤖 *AI SCAN RADAR • TOP MATCHES*\n"
+        f"🤖 *AI SCAN RADAR • TOP {len(top_candidates)} MATCHES*\n"
         f"Query: _{cleaned}_\n"
         f"Criteria: `{c_label} {op} {val}` on `{uni_label}` ({len(matched)} matched)\n"
         "━━━━━━━━━━━━━━━━━━━━\n"
-        + "\n\n".join(cards) + "\n"
+        + "\n".join(cards) + "\n"
         "━━━━━━━━━━━━━━━━━━━━\n"
         f"Tap `{first_sym} Chart` or return to menu:"
     )
@@ -3264,20 +3265,22 @@ def handle_run_watchlist(wl_id: int, recipient: Optional[str] = None) -> Dict[st
     top_performer = scored_items[0] if scored_items else None
     first_sym = scored_items[0]["symbol"]
 
+    display_items = scored_items[:15]
     lines = []
-    for idx, item in enumerate(scored_items[:5], 1):
+    for idx, item in enumerate(display_items, 1):
         emoji = "🟢" if item["gain_pct"] >= 0 else "🔴"
         date_txt = f" since {item['added_date']}" if item["added_date"] else ""
         if item["added_price"] > 0:
             p_detail = f"₹ {item['current_price']:,.1f} ({item['gain_pts']:+,.1f}, {item['gain_pct']:+.2f}%{date_txt})"
         else:
             p_detail = f"₹ {item['current_price']:,.1f}"
-        lines.append(f"{idx}. {emoji} *{item['symbol']}*\n   └ {p_detail}")
+        lines.append(f"{idx}. {emoji} *{item['symbol']}* — {p_detail}")
 
+    showing_hdr = f"TOP {len(display_items)} OF {len(scored_items)}" if len(scored_items) > len(display_items) else "PERFORMANCE"
     body = (
-        f"⭐ *{wl_name.upper()} • PERFORMANCE*\n"
+        f"⭐ *{wl_name.upper()} • {showing_hdr}*\n"
         "━━━━━━━━━━━━━━━━━━━━\n"
-        + "\n\n".join(lines) + "\n"
+        + "\n".join(lines) + "\n"
         "━━━━━━━━━━━━━━━━━━━━\n"
         f"🏆 *Avg Return*: {avg_sign}{avg_gain:.2f}% since added\n"
         + (f"🚀 *Top Idea*: {top_performer['symbol']} ({top_performer['gain_pct']:+.2f}%)\n" if top_performer and top_performer['added_price'] > 0 else "")
@@ -3379,11 +3382,11 @@ def handle_watchlist_audit(wl_id: int, recipient: Optional[str] = None) -> Dict[
 
     sections = []
     if breakouts:
-        sections.append("🔥 *BREAKOUT & VOLUME ACCUMULATION*:\n" + "\n".join(breakouts[:3]))
+        sections.append("🔥 *BREAKOUT & VOLUME ACCUMULATION*:\n" + "\n".join(breakouts[:15]))
     if supports:
-        sections.append("🛡️ *TESTING KEY SUPPORTS*:\n" + "\n".join(supports[:3]))
+        sections.append("🛡️ *TESTING KEY SUPPORTS*:\n" + "\n".join(supports[:15]))
     if regimes:
-        sections.append("🎯 *RSI MOMENTUM SIGNALS*:\n" + "\n".join(regimes[:3]))
+        sections.append("🎯 *RSI MOMENTUM SIGNALS*:\n" + "\n".join(regimes[:15]))
 
     if not sections:
         sections.append("✅ *Steady Regimes*: All watchlist holdings are trading within normal baseline channels without extreme divergences.")
@@ -3993,8 +3996,8 @@ def handle_run_movers(cap_type: str, recipient: Optional[str] = None) -> Dict[st
             pass
 
     if cache:
-        gainers = cache.get("gainers", {}).get(cap_type_clean, [])[:3]
-        losers = cache.get("losers", {}).get(cap_type_clean, [])[:3]
+        gainers = cache.get("gainers", {}).get(cap_type_clean, [])[:15]
+        losers = cache.get("losers", {}).get(cap_type_clean, [])[:15]
 
     # 2. TIER 2: Fallback to real Database (screener_universe + cached_profiles)
     if not gainers or not losers:
@@ -4033,25 +4036,25 @@ def handle_run_movers(cap_type: str, recipient: Optional[str] = None) -> Dict[st
                 db_gainers = sorted([x for x in items if x["change_pct"] > 0], key=lambda x: x["change_pct"], reverse=True)
                 db_losers = sorted([x for x in items if x["change_pct"] < 0], key=lambda x: x["change_pct"])
                 if not gainers and db_gainers:
-                    gainers = db_gainers[:3]
+                    gainers = db_gainers[:15]
                 if not losers and db_losers:
-                    losers = db_losers[:3]
+                    losers = db_losers[:15]
         except Exception as e:
             logger.warning(f"Error querying database for movers: {e}")
 
     # 3. Format lines with verified quotes
     if gainers:
-        g_lines = [f"• 🟢 *{g['symbol'].replace('.NS', '')}*: ₹ {g.get('price', 0):,.2f} (+{g.get('change_pct', 0):.2f}%)" for g in gainers]
+        g_lines = [f"{idx}. 🟢 *{g['symbol'].replace('.NS', '')}*: ₹ {g.get('price', 0):,.2f} (+{g.get('change_pct', 0):.2f}%)" for idx, g in enumerate(gainers, 1)]
     else:
         g_lines = ["• _No significant gainers recorded today_"]
 
     if losers:
-        l_lines = [f"• 🔴 *{l['symbol'].replace('.NS', '')}*: ₹ {l.get('price', 0):,.2f} ({l.get('change_pct', 0):.2f}%)" for l in losers]
+        l_lines = [f"{idx}. 🔴 *{l['symbol'].replace('.NS', '')}*: ₹ {l.get('price', 0):,.2f} ({l.get('change_pct', 0):.2f}%)" for idx, l in enumerate(losers, 1)]
     else:
         l_lines = ["• _No significant laggards recorded today_"]
 
     body = (
-        f"🚀 *{cap_title} • LEADERS & LAGGARDS*\n"
+        f"🚀 *{cap_title} • TOP {max(len(gainers), len(losers), 1)} LEADERS & LAGGARDS*\n"
         "━━━━━━━━━━━━━━━━━━━━\n"
         "🏆 *TOP GAINERS*:\n"
         + "\n".join(g_lines) + "\n\n"
@@ -4142,8 +4145,8 @@ def handle_sector_radar(timeframe: str = "1m", recipient: Optional[str] = None) 
             """)
             rows = cursor.fetchall()
             if rows:
-                leaders = rows[:3]
-                laggards = rows[-2:]
+                leaders = rows[:15]
+                laggards = list(reversed(rows[-3:]))
     except Exception as e:
         logger.warning(f"Error querying sector_regime_stats for {col_name}: {e}")
 
@@ -4159,7 +4162,7 @@ def handle_sector_radar(timeframe: str = "1m", recipient: Optional[str] = None) 
             lead_txt = "1. 🟢 *Nifty Auto*: +6.8% [BOSCH, M&M, TVS]\n2. 🟢 *Nifty IT*: +4.2% [TCS, INFY, OFSS]\n3. 🟢 *Nifty Realty*: +3.5% [DLF]"
             lag_txt = "1. 🔴 *Nifty Metal*: -2.4% [TataSteel, JSW]\n2. 🔴 *Nifty FMCG*: -1.1% [HUL, ITC]"
     else:
-        lead_txt = "\n".join([f"{i}. 🟢 *{r['sector']}*: {r[1]:+.2f}%" for i, r in enumerate(leaders, 1)])
+        lead_txt = "\n".join([f"{i}. {'🟢' if r[1] >= 0 else '🔴'} *{r['sector']}*: {r[1]:+.2f}%" for i, r in enumerate(leaders, 1)])
         lag_txt = "\n".join([f"{i}. 🔴 *{r['sector']}*: {r[1]:+.2f}%" for i, r in enumerate(laggards, 1)])
 
     body = (
@@ -4870,7 +4873,7 @@ def handle_events_calendar(query_arg: Optional[str] = None, recipient: Optional[
                     cursor = conn.cursor()
                     cursor.execute(
                         "SELECT symbol, company_name, event_type, event_date, description FROM stock_events "
-                        "WHERE symbol = ? OR symbol = ? ORDER BY event_date DESC LIMIT 8",
+                        "WHERE symbol = ? OR symbol = ? ORDER BY event_date DESC LIMIT 15",
                         (base_sym, f"{base_sym}.NS")
                     )
                     events = [dict(r) for r in cursor.fetchall()]
@@ -4936,13 +4939,13 @@ def handle_events_calendar(query_arg: Optional[str] = None, recipient: Optional[
                 q_marks = ",".join(["?"] * len(pf_syms))
                 cursor.execute(
                     f"SELECT symbol, company_name, event_type, event_date, description FROM stock_events "
-                    f"WHERE symbol IN ({q_marks}) AND event_date >= ? {ev_clause} ORDER BY event_date ASC LIMIT 6",
+                    f"WHERE symbol IN ({q_marks}) AND event_date >= ? {ev_clause} ORDER BY event_date ASC LIMIT 15",
                     pf_syms + [start_date]
                 )
                 pf_events = [dict(r) for r in cursor.fetchall()]
 
-            # Key market events to round out calendar
-            mkt_limit = 6 if not pf_events else 4
+            # Key market events to round out calendar (fetch 30 so 15 distinct non-portfolio rows remain)
+            mkt_limit = 30
             cursor.execute(
                 f"SELECT symbol, company_name, event_type, event_date, description FROM stock_events "
                 f"WHERE event_date >= ? {ev_clause} ORDER BY event_date ASC LIMIT {mkt_limit}",
@@ -4971,7 +4974,7 @@ def handle_events_calendar(query_arg: Optional[str] = None, recipient: Optional[
 
     # Distinct market events that aren't already listed in portfolio
     pf_event_syms = {r["symbol"] for r in pf_events}
-    filtered_mkt = [r for r in mkt_events if r["symbol"] not in pf_event_syms][:4]
+    filtered_mkt = [r for r in mkt_events if r["symbol"] not in pf_event_syms][:15]
     if filtered_mkt:
         body += "\n🌐 *Notable Market Earnings This Week:*\n"
         for r in filtered_mkt:
@@ -8063,11 +8066,20 @@ def handle_confluence_story_query(symbol_input: str, recipient: Optional[str] = 
 
 def handle_confluence_overview_query(recipient: Optional[str] = None) -> Dict[str, Any]:
     """
-    Sends the Top 3 Multi-Screener Confluence Setups of the Day with interactive buttons.
+    Sends the Top 15 Multi-Screener Confluence Setups of the Day with Top 3 quick story buttons.
     """
-    from backend.confluence_storyteller import get_top_confluence_setups
+    import concurrent.futures
+    from backend.main import get_multi_confluence_leaderboard
+    from backend.confluence_storyteller import detect_screener_synergy_pairs
     try:
-        top_setups = get_top_confluence_setups(limit=3)
+        try:
+            lb_data = asyncio.run(get_multi_confluence_leaderboard(False))
+        except RuntimeError:
+            with concurrent.futures.ThreadPoolExecutor(max_workers=1) as ex:
+                lb_data = ex.submit(asyncio.run, get_multi_confluence_leaderboard(False)).result(timeout=60)
+
+        candidates = (lb_data or {}).get("candidates", []) if isinstance(lb_data, dict) else []
+        top_setups = candidates[:15]
         if not top_setups:
             return send_whatsapp_interactive_buttons(
                 "🏆 *Apex Confluence Radar*\n\n_Scanning 11 algorithms... No candidates in Buy Zone at this moment._",
@@ -8075,29 +8087,40 @@ def handle_confluence_overview_query(recipient: Optional[str] = None) -> Dict[st
                 recipient=recipient
             )
 
+        total_found = int((lb_data or {}).get("total_confluence_stocks") or len(candidates))
         lines = [
-            "🏆 *APEX MULTI-SCREENER CONFLUENCE LEADERS*",
+            f"🏆 *APEX CONFLUENCE LEADERS • TOP {len(top_setups)} OF {total_found}*",
             "Cross-indexing 11 Quant Screeners • Verified Buy Zones",
             "━━━━━━━━━━━━━━━━━━━━"
         ]
 
         buttons = []
-        for idx, s in enumerate(top_setups[:3]):
-            sym = s.get("symbol", "")
-            score = s.get("confluence_score", 90)
-            sc_count = s.get("screener_count", 3)
-            cmp_v = s.get("cmp", 0.0)
-            syn_list = [syn["badge"] for syn in s.get("synergies", [])]
-            syn_str = f" • {syn_list[0]}" if syn_list else ""
-            
-            lines.append(f"{idx+1}. *{sym}* (Score: {score}/100 • CMP: ₹{cmp_v:,.2f})")
+        for idx, s in enumerate(top_setups):
+            sym = str(s.get("symbol", "")).replace(".NS", "").replace(".BO", "").strip().upper()
+            sp_list = s.get("screeners_passed") or []
+            s_keys = {str(p.get("key") or "").lower() for p in sp_list if isinstance(p, dict)}
+            synergies = detect_screener_synergy_pairs(s_keys)
+            sc_count = int(s.get("confluence_count") or len(s_keys) or 2)
+            base_score = 60 + (sc_count * 6)
+            synergy_bonus = sum(syn["bonus"] for syn in synergies)
+            hot_bonus = 10 if s.get("is_hot_sector") else 0
+            score = min(98, base_score + synergy_bonus + hot_bonus)
+
+            cmp_v = float(s.get("current_price") or 0.0)
+            chg_v = s.get("change_percent")
+            chg_s = f" ({'+' if float(chg_v) >= 0 else ''}{float(chg_v):.1f}%)" if chg_v is not None else ""
+            bz_lbl = str(s.get("buy_zone_label") or "").strip()
+            syn_list = [syn["badge"] for syn in synergies]
+            syn_str = f" • {syn_list[0]}" if syn_list else (f" • {bz_lbl}" if bz_lbl else "")
+
+            lines.append(f"{idx+1}. *{sym}* — ₹{cmp_v:,.1f}{chg_s} | Score: *{score}/100*")
             lines.append(f"   └ {sc_count} Screeners Active{syn_str}")
-            
+
             if idx < 3 and sym:
                 buttons.append((f"act:confluence:story:{sym}", f"📖 {sym} Story"))
 
         lines.append("━━━━━━━━━━━━━━━━━━━━")
-        lines.append("💡 _Tap a button below to read the complete Institutional Investment Committee Memo._")
+        lines.append("💡 _Tap a button below or text `CONFLUENCE <SYM>` for any stock's Committee Memo._")
 
         msg = "\n".join(lines)
         if not buttons:
@@ -9711,7 +9734,7 @@ def handle_alerts_history(recipient: Optional[str] = None) -> Dict[str, Any]:
                 FROM whatsapp_price_alerts
                 WHERE is_triggered = 1
                 ORDER BY triggered_at DESC
-                LIMIT 8
+                LIMIT 15
             """)
             rows = [dict(r) for r in cursor.fetchall()]
     except Exception as e:

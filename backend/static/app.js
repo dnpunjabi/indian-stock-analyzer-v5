@@ -37737,8 +37737,8 @@ window.renderTVAdvancedChart = renderTVAdvancedChart;
     }
 
     function renderMoversTables(data) {
-        const gainersList = data.gainers[activeMoversFilter] || [];
-        const losersList = data.losers[activeMoversFilter] || [];
+        const gainersList = (data.gainers[activeMoversFilter] || []).slice(0, 10);
+        const losersList = (data.losers[activeMoversFilter] || []).slice(0, 10);
 
         const gainersTbody = document.getElementById('top-gainers-tbody');
         const losersTbody = document.getElementById('top-losers-tbody');

@@ -1693,12 +1693,12 @@ async def _refresh_market_movers_once():
             gainers_all.sort(key=lambda x: x["change_pct"], reverse=True)
             losers_all.sort(key=lambda x: x["change_pct"], reverse=False)
             
-            large_gainers = [s for s in gainers_all if s["cap_type"] == "large"][:10]
-            large_losers = [s for s in losers_all if s["cap_type"] == "large"][:10]
-            mid_gainers = [s for s in gainers_all if s["cap_type"] == "mid"][:10]
-            mid_losers = [s for s in losers_all if s["cap_type"] == "mid"][:10]
-            small_gainers = [s for s in gainers_all if s["cap_type"] == "small"][:10]
-            small_losers = [s for s in losers_all if s["cap_type"] == "small"][:10]
+            large_gainers = [s for s in gainers_all if s["cap_type"] == "large"][:15]
+            large_losers = [s for s in losers_all if s["cap_type"] == "large"][:15]
+            mid_gainers = [s for s in gainers_all if s["cap_type"] == "mid"][:15]
+            mid_losers = [s for s in losers_all if s["cap_type"] == "mid"][:15]
+            small_gainers = [s for s in gainers_all if s["cap_type"] == "small"][:15]
+            small_losers = [s for s in losers_all if s["cap_type"] == "small"][:15]
             
             avg_large = sum(large_cap_changes) / len(large_cap_changes) if large_cap_changes else 0.0
             avg_mid = sum(mid_cap_changes) / len(mid_cap_changes) if mid_cap_changes else 0.0
@@ -1724,13 +1724,13 @@ async def _refresh_market_movers_once():
                 "declines": declines_cnt,
                 "india_vix": round(india_vix_val, 2),
                 "gainers": {
-                    "all": gainers_all[:10],
+                    "all": gainers_all[:15],
                     "large": large_gainers,
                     "mid": mid_gainers,
                     "small": small_gainers
                 },
                 "losers": {
-                    "all": losers_all[:10],
+                    "all": losers_all[:15],
                     "large": large_losers,
                     "mid": mid_losers,
                     "small": small_losers

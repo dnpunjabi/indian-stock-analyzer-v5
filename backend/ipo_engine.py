@@ -1428,8 +1428,8 @@ def get_ipo_tracker_dataset(force_refresh: bool = False, sector_filter: str = No
 
 def generate_ipo_whatsapp_summary(dataset: list, upcoming_pipeline: list) -> str:
     """
-    Generates a publication-grade WhatsApp alert payload summarizing top 2-3 listed IPO opportunities
-    and top 2-3 high-demand upcoming/unlisted pipeline IPOs.
+    Generates a publication-grade WhatsApp alert payload summarizing top listed IPO opportunities
+    and top high-demand upcoming/unlisted pipeline IPOs (up to 15 each).
     """
     today_str = datetime.now().strftime("%d %b %Y")
     
@@ -1439,7 +1439,7 @@ def generate_ipo_whatsapp_summary(dataset: list, upcoming_pipeline: list) -> str
         if item.get("opportunity_score", 0) >= 60 and item.get("current_gain_from_issue_pct") is not None
     ]
     listed_candidates.sort(key=lambda x: (x.get("opportunity_score", 0), x.get("current_gain_from_issue_pct", 0)), reverse=True)
-    top_listed = listed_candidates[:3]
+    top_listed = listed_candidates[:15]
 
     # Filter & rank top upcoming / pipeline IPOs
     def pipeline_score(item):
@@ -1451,7 +1451,7 @@ def generate_ipo_whatsapp_summary(dataset: list, upcoming_pipeline: list) -> str
         return ((gmp_pct * 2.0) + (sub_times * 0.8)) * status_boost
 
     pipeline_candidates = sorted(upcoming_pipeline or [], key=pipeline_score, reverse=True)
-    top_pipeline = pipeline_candidates[:3]
+    top_pipeline = pipeline_candidates[:15]
 
     lines = [
         f"🚀 *DAILY IPO RADAR SUMMARY* ({today_str})",
