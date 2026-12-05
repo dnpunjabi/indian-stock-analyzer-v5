@@ -993,6 +993,7 @@ def generate_terminal_shortcuts_guide_pdf(output_path: str = "data/reports/ApexQ
         ("<b>SL &lt;SYM&gt; &lt;PRICE&gt;</b>", "Sets dynamic Stop-Loss sentinel trigger on any equity", "<code>SL BOSCH 48000</code>"),
         ("<b>ALERTS</b> / <b>CANCEL ALERT &lt;ID&gt;</b>", "Active price/SL sentinels, Alert History, Sentinel status &amp; cancellation", "<code>ALERTS</code> or <code>CANCEL ALERT 12</code>"),
         ("<b>WL</b> / <b>WL AUDIT</b> / <b>WL ADD/DEL</b>", "Watchlist live quotes, valuation/momentum audit &amp; add/remove symbols", "<code>WL AUDIT</code> or <code>WL ADD TRENT</code>"),
+        ("<b>TECH DIGEST</b> / <b>DMA DIGEST</b>", "Compact Daily Digest: Actionable Triggers (PF+WL) &amp; Portfolio 20/50/100/200 DMA %", "<code>TECH DIGEST</code> or <code>MY RADAR</code>"),
         ("<b>PULSE</b> / <b>PREMARKET</b> / <b>SURGE</b>", "Nifty 50, Sensex, VIX, Breadth, Pre-Market setup &amp; Intraday Volatility Surge", "<code>PULSE</code> or <code>SURGE</code>"),
         ("<b>CALENDAR</b> / <b>EVENTS</b> / <b>DIVIDENDS</b>", "Corporate Actions, Upcoming Earnings Dates &amp; Dividend Announcements", "<code>CALENDAR</code> or <code>EARNINGS</code>"),
         ("<b>NEWS [SYM]</b> / <b>MOVERS</b> / <b>SECTORS</b>", "Curated RSS News sentiment, Top Gainers/Losers &amp; Sector Heatmap", "<code>NEWS TCS</code> or <code>SECTORS</code>"),

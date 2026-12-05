@@ -857,7 +857,8 @@ def handle_guide_module(module_key: str, recipient: Optional[str] = None) -> Dic
             "• `CANCEL ALERT <ID>` ➔ Cancel an active price/SL sentinel\n\n"
             "• `WL` or `WATCHLIST` ➔ Primary Watchlist live quotes\n"
             "• `WL AUDIT` ➔ Valuation & momentum risk audit\n"
-            "• `WL ADD <SYM>` / `WL DEL <SYM>` ➔ Manage watchlist"
+            "• `WL ADD <SYM>` / `WL DEL <SYM>` ➔ Manage watchlist\n"
+            "• `TECH DIGEST` / `DMA DIGEST` / `MY RADAR` ➔ Compact PF + Watchlist Triggers & 20/50/100/200 DMA % snapshot"
         )
         buttons = [
             ("nav:sub:alerts", "🔔 Alerts Hub"),

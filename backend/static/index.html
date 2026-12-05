@@ -14638,7 +14638,7 @@
                             <h3 style="display: flex; align-items: center; gap: 8px; margin-bottom: 5px;">
                                 <span>📊 DAILY TECHNICAL DIGEST (PF + WATCHLISTS)</span>
                             </h3>
-                            <p class="helper-text" style="margin-bottom: 12px; margin-top: 5px;">Deduplicated daily WhatsApp alert for 20/50/100/200 DMA &amp; EMA distances, crossovers, RSI, 52W H/L &amp; TTM PE.</p>
+                            <p class="helper-text" style="margin-bottom: 12px; margin-top: 5px;">Compact daily WhatsApp alert: actionable triggers (PF + Watchlists) &amp; 20/50/100/200 DMA % snapshot for Portfolio holdings.</p>
 
                             <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; padding: 6px 10px; background: rgba(255,255,255,0.02); border: 1px solid var(--border-glass); border-radius: 6px;">
                                 <span style="font-size: 13.5px; font-weight: 600; color: var(--text-primary);">Enable Daily Tech Digest</span>
@@ -14664,7 +14664,7 @@
                                 <div style="flex: 1.2; min-width: 170px; display: flex; flex-direction: column; gap: 4px;">
                                     <span style="font-size: 12.5px; font-weight: 700; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.05em;">Alert Format</span>
                                     <select id="tech-digest-format" style="font-size: 13.5px; padding: 5px 10px; background: var(--bg-glass-input); border: 1px solid var(--border-glass); border-radius: 6px; color: var(--text-primary); cursor: pointer; outline: none; min-height: 34px; height: 34px; line-height: 1.3; box-sizing: border-box; font-family: inherit;">
-                                        <option value="triggers_matrix" selected>Triggers + Full Matrix</option>
+                                        <option value="triggers_matrix" selected>Triggers + PF Matrix (Compact)</option>
                                         <option value="triggers_only">Triggers Only (Compact)</option>
                                     </select>
                                 </div>
@@ -14842,6 +14842,8 @@
                                     <!-- Clear search button -->
                                     <button id="alerts-search-clear" style="position: absolute; right: 8px; background: none; border: none; color: var(--text-secondary); cursor: pointer; font-size: 14px; padding: 2px; line-height: 1; display: none; outline: none; transition: color 0.15s ease;" title="Clear Search">×</button>
                                 </div>
+                                <button class="btn-secondary" id="clear-filtered-alerts-btn" style="height: 28px; font-size: 13px; padding: 0 10px; display: none; align-items: center; justify-content: center; font-weight: 600; color: #f87171; border-color: rgba(248, 113, 113, 0.35);" title="Delete currently filtered alerts">🗑️ Clear Filtered</button>
+                                <button class="btn-secondary" id="clear-triggered-alerts-btn" style="height: 28px; font-size: 13px; padding: 0 10px; display: inline-flex; align-items: center; justify-content: center; font-weight: 600; color: #fbbf24; border-color: rgba(251, 191, 36, 0.35);" title="Delete all triggered alert logs (keeps active/armed alerts)">🧹 Clear Triggered</button>
                                 <button class="btn-secondary" id="scan-alerts-btn" style="height: 28px; font-size: 13.5px; padding: 0 12px; display: inline-flex; align-items: center; justify-content: center; font-weight: 600;">Run Scanning Sweep</button>
                             </div>
                         </div>

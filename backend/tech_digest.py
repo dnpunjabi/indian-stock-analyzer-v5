@@ -295,17 +295,34 @@ def compute_tech_digest_snapshot(symbols_meta: List[Dict[str, Any]]) -> List[Dic
     return results
 
 
-def _format_ma_line(label: str, ma_dict: Dict[int, Dict[str, Any]]) -> str:
+def _format_compact_ma_line(label: str, ma_dict: Dict[int, Dict[str, Any]]) -> str:
     parts = []
     for n in (20, 50, 100, 200):
         info = ma_dict.get(n)
         if not info:
-            parts.append(f"⚪{n}(N/A)")
+            parts.append("⚪N/A")
         else:
             dot = "🟢" if info["above"] else "🔴"
             d = info["dist"]
-            parts.append(f"{dot}{n}({'+' if d >= 0 else ''}{d:.1f}%)")
+            parts.append(f"{dot}{'+' if d >= 0 else ''}{d:.1f}%")
     return f"  {label}: " + " ".join(parts)
+
+
+def _format_compact_stock_block(
+    e: Dict[str, Any],
+    include_source: bool = True,
+    include_triggers: bool = False,
+) -> str:
+    src_txt = f" ({_source_tag(e)})" if include_source else ""
+    chg_s = f"{'+' if e['chg_1d'] >= 0 else ''}{e['chg_1d']:.1f}%"
+    rsi_s = f"{e['rsi']:.1f}" if e["rsi"] is not None else "N/A"
+    lines = [
+        f"• *{e['symbol']}*{src_txt} ₹{e['cmp']:,.1f} ({chg_s}) | R{rsi_s} {e['vol_ratio']:.1f}x H{e['dist_52w_h']:.1f}%"
+    ]
+    if include_triggers and e.get("triggers"):
+        lines.append(f"  ⚡ {' | '.join(e['triggers'][:3])}")
+    lines.append(_format_compact_ma_line("DMA", e["sma"]))
+    return "\n".join(lines)
 
 
 def _source_tag(entry: Dict[str, Any]) -> str:
@@ -319,12 +336,44 @@ def _source_tag(entry: Dict[str, Any]) -> str:
     return " + ".join(tags) if tags else "📋 Watchlist"
 
 
+def _chunk_digest_blocks(header: str, sections: List[Dict[str, Any]], max_chars: int) -> List[str]:
+    """Packs section headers and stock blocks into <=max_chars WhatsApp messages without splitting any stock block."""
+    chunks: List[str] = []
+    current = header
+
+    for sec in sections:
+        sec_header = sec["header"]
+        blocks = sec["blocks"]
+        if not blocks:
+            if len(current) + len(sec_header) + len(sec.get("empty_text", "")) > max_chars and current.strip():
+                chunks.append(current.rstrip())
+                current = f"📊 *TECHNICAL DIGEST (Cont. {len(chunks) + 1})*\n━━━━━━━━━━━━━━━━━━━━\n"
+            current += sec_header + sec.get("empty_text", "")
+            continue
+
+        for idx, blk in enumerate(blocks):
+            prefix = sec_header if idx == 0 else ""
+            sep = "\n" if current and not current.endswith("\n") else ""
+            candidate = current + sep + prefix + blk + "\n"
+            if len(candidate) > max_chars and current.strip() != header.strip():
+                chunks.append(current.rstrip())
+                cont_hdr = f"📊 *TECHNICAL DIGEST (Cont. {len(chunks) + 1})*\n━━━━━━━━━━━━━━━━━━━━\n"
+                cont_sec = sec_header if idx == 0 else f"{sec['cont_label']}\n"
+                current = cont_hdr + cont_sec + blk + "\n"
+            else:
+                current = candidate
+
+    if current.strip():
+        chunks.append(current.rstrip())
+    return chunks
+
+
 def format_tech_digest_messages(
     entries: List[Dict[str, Any]],
     format_mode: str = "triggers_matrix",
     max_chars: int = 3500,
 ) -> List[str]:
-    """Formats the deduplicated technical digest into <=3500-char WhatsApp message chunks."""
+    """Formats the deduplicated technical digest into compact <=3500-char WhatsApp message chunks."""
     now_ist = datetime.utcnow() + timedelta(hours=5, minutes=30)
     date_label = now_ist.strftime("%d %b %Y, %I:%M %p IST")
 
@@ -340,65 +389,44 @@ def format_tech_digest_messages(
     ob_count = sum(1 for e in entries if e["rsi"] is not None and e["rsi"] >= 70.0)
     os_count = sum(1 for e in entries if e["rsi"] is not None and e["rsi"] <= 30.0)
     triggered = [e for e in entries if e["triggers"]]
+    pf_entries = [e for e in entries if e.get("in_portfolio")]
 
     header = (
         f"📊 *DAILY TECHNICAL DIGEST* ({date_label})\n"
         f"📌 *{total}* Unique Stocks (PF + Watchlists)\n"
         f"📈 Above 200 DMA: *{above_200}/{total}* • 🔴 OB: *{ob_count}* • 🟢 OS: *{os_count}*\n"
+        "_20·50·100·200 DMA % | R=RSI | H=52W High_\n"
         "━━━━━━━━━━━━━━━━━━━━\n"
     )
 
-    trigger_lines: List[str] = ["🚨 *ACTIONABLE TRIGGERS TODAY*"]
-    if triggered:
-        for e in triggered:
-            src = _source_tag(e)
-            t_str = " | ".join(e["triggers"][:3])
-            trigger_lines.append(f"• *{e['symbol']}* ({src}): {t_str}")
-    else:
-        trigger_lines.append("• No fresh DMA/EMA crosses or RSI extremes today.")
+    trigger_blocks = [
+        _format_compact_stock_block(e, include_source=True, include_triggers=True)
+        for e in triggered
+    ]
+    sections: List[Dict[str, Any]] = [
+        {
+            "header": "🚨 *ACTIONABLE TRIGGERS TODAY*\n",
+            "cont_label": "🚨 *ACTIONABLE TRIGGERS (Cont.)*",
+            "blocks": trigger_blocks,
+            "empty_text": "• No fresh DMA/EMA crosses or RSI extremes today.\n",
+        }
+    ]
 
-    trigger_block = "\n".join(trigger_lines)
-
-    if format_mode == "triggers_only":
-        full_msg = header + trigger_block + "\n━━━━━━━━━━━━━━━━━━━━\n_Reply `TECH DIGEST` anytime for full matrix._"
-        return [full_msg[:4000]]
-
-    # Build full matrix blocks per stock
-    matrix_header = (
-        "\n━━━━━━━━━━━━━━━━━━━━\n"
-        "📋 *TECHNICAL MATRIX (20·50·100·200)*\n"
-        "_🟢 Above | 🔴 Below | % = Dist from MA_\n"
-    )
-    stock_blocks: List[str] = []
-    for e in entries:
-        src = _source_tag(e)
-        pe_txt = f" | PE: {e['pe_ratio']:.1f}" if e.get("pe_ratio") else ""
-        chg_s = f"{'+' if e['chg_1d'] >= 0 else ''}{e['chg_1d']:.1f}%"
-        m1_s = f"{'+' if e['move_1m'] >= 0 else ''}{e['move_1m']:.1f}%"
-        rsi_s = f"{e['rsi']:.1f}" if e["rsi"] is not None else "N/A"
-        block = (
-            f"• *{e['symbol']}* ({src}) ₹{e['cmp']:,.1f} ({chg_s} | 1M {m1_s}{pe_txt})\n"
-            + _format_ma_line("DMA", e["sma"]) + "\n"
-            + _format_ma_line("EMA", e["ema"]) + "\n"
-            + f"  RSI: {rsi_s} | Vol: {e['vol_ratio']:.1f}x | 52W: H {e['dist_52w_h']:.1f}% / L +{e['dist_52w_l']:.1f}%"
+    if format_mode != "triggers_only":
+        pf_blocks = [
+            _format_compact_stock_block(e, include_source=False, include_triggers=False)
+            for e in pf_entries
+        ]
+        sections.append(
+            {
+                "header": "\n━━━━━━━━━━━━━━━━━━━━\n💼 *PORTFOLIO (20·50·100·200 DMA %)*\n",
+                "cont_label": "💼 *PORTFOLIO (Cont.)*",
+                "blocks": pf_blocks,
+                "empty_text": "• No Portfolio holdings found.\n",
+            }
         )
-        stock_blocks.append(block)
 
-    # Chunk cleanly without cutting any stock block in half
-    chunks: List[str] = []
-    current = header + trigger_block + matrix_header
-    for idx, blk in enumerate(stock_blocks):
-        candidate = current + ("\n" if not current.endswith("\n") else "") + blk + "\n"
-        if len(candidate) > max_chars and idx > 0:
-            chunks.append(current.rstrip())
-            current = f"📊 *TECHNICAL DIGEST (Cont. {len(chunks) + 1})*\n━━━━━━━━━━━━━━━━━━━━\n" + blk + "\n"
-        else:
-            current = candidate
-
-    if current.strip():
-        chunks.append(current.rstrip())
-
-    return chunks
+    return _chunk_digest_blocks(header, sections, max_chars=max_chars)
 
 
 def build_tech_digest_messages(format_mode: str = "triggers_matrix", db_path: Optional[str] = None) -> Dict[str, Any]:

@@ -1268,62 +1268,6 @@ async def run_background_daily_wrapup_scheduler():
         await asyncio.sleep(300)  # Sweep every 5 minutes
 
 
-async def run_background_tech_digest_scheduler():
-    """
-    Sweeps every 5 minutes to dispatch the deduplicated Portfolio + Watchlist
-    20/50/100/200 DMA/EMA + RSI + 52W + TTM PE technical digest at the configured IST time (default 17:30).
-    """
-    await asyncio.sleep(25)
-    print("Background WhatsApp Daily Technical Digest scheduler started.")
-    while True:
-        try:
-            enabled = "true"
-            trigger_time_str = "17:30"
-            format_mode = "triggers_matrix"
-            last_sent = ""
-
-            with get_db() as conn:
-                cursor = conn.cursor()
-                cursor.execute(
-                    "SELECT key, value FROM alert_settings WHERE key IN ('tech_digest_enabled', 'tech_digest_time', 'tech_digest_format', 'tech_digest_last_sent')"
-                )
-                for row in cursor.fetchall():
-                    if row["key"] == "tech_digest_enabled":
-                        enabled = row["value"]
-                    elif row["key"] == "tech_digest_time":
-                        trigger_time_str = row["value"]
-                    elif row["key"] == "tech_digest_format":
-                        format_mode = row["value"]
-                    elif row["key"] == "tech_digest_last_sent":
-                        last_sent = row["value"]
-
-            if enabled.lower() == "true":
-                now_ist = datetime.utcnow() + timedelta(hours=5, minutes=30)
-                if now_ist.weekday() < 5:
-                    today_str = now_ist.strftime("%Y-%m-%d")
-                    if last_sent != today_str:
-                        t_parts = trigger_time_str.split(":")
-                        target_minutes = int(t_parts[0]) * 60 + int(t_parts[1])
-                        current_minutes = now_ist.hour * 60 + now_ist.minute
-                        if target_minutes <= current_minutes <= (target_minutes + 120):
-                            print(f"Tech Digest: Scheduled trigger reached ({trigger_time_str} IST). Dispatching...")
-                            from backend.tech_digest import send_tech_digest
-                            res = await send_tech_digest(format_mode=format_mode)
-                            if res.get("status") == "success":
-                                with get_db() as conn:
-                                    conn.execute(
-                                        "INSERT OR REPLACE INTO alert_settings (key, value) VALUES ('tech_digest_last_sent', ?)",
-                                        (today_str,),
-                                    )
-                                    conn.commit()
-                                print(f"Tech Digest: Dispatched {res.get('chunks_sent')} message(s) for {res.get('total_unique')} stocks.")
-                            else:
-                                print(f"Tech Digest: Dispatch failed: {res.get('message')}")
-        except Exception as e:
-            print(f"Tech Digest: Background scheduler error: {e}")
-
-        await asyncio.sleep(300)
-
 async def run_background_closing_bell_scheduler():
     """
     Asynchronous loop running every 60 seconds.
@@ -1474,62 +1418,6 @@ async def run_background_premarket_scheduler():
         await asyncio.sleep(300)  # Sweep every 5 minutes
 
 
-async def run_background_tech_digest_scheduler():
-    """
-    Sweeps every 5 minutes to dispatch the deduplicated Portfolio + Watchlist
-    20/50/100/200 DMA/EMA + RSI + 52W + TTM PE technical digest at the configured IST time (default 17:30).
-    """
-    await asyncio.sleep(25)
-    print("Background WhatsApp Daily Technical Digest scheduler started.")
-    while True:
-        try:
-            enabled = "true"
-            trigger_time_str = "17:30"
-            format_mode = "triggers_matrix"
-            last_sent = ""
-
-            with get_db() as conn:
-                cursor = conn.cursor()
-                cursor.execute(
-                    "SELECT key, value FROM alert_settings WHERE key IN ('tech_digest_enabled', 'tech_digest_time', 'tech_digest_format', 'tech_digest_last_sent')"
-                )
-                for row in cursor.fetchall():
-                    if row["key"] == "tech_digest_enabled":
-                        enabled = row["value"]
-                    elif row["key"] == "tech_digest_time":
-                        trigger_time_str = row["value"]
-                    elif row["key"] == "tech_digest_format":
-                        format_mode = row["value"]
-                    elif row["key"] == "tech_digest_last_sent":
-                        last_sent = row["value"]
-
-            if enabled.lower() == "true":
-                now_ist = datetime.utcnow() + timedelta(hours=5, minutes=30)
-                if now_ist.weekday() < 5:
-                    today_str = now_ist.strftime("%Y-%m-%d")
-                    if last_sent != today_str:
-                        t_parts = trigger_time_str.split(":")
-                        target_minutes = int(t_parts[0]) * 60 + int(t_parts[1])
-                        current_minutes = now_ist.hour * 60 + now_ist.minute
-                        if target_minutes <= current_minutes <= (target_minutes + 120):
-                            print(f"Tech Digest: Scheduled trigger reached ({trigger_time_str} IST). Dispatching...")
-                            from backend.tech_digest import send_tech_digest
-                            res = await send_tech_digest(format_mode=format_mode)
-                            if res.get("status") == "success":
-                                with get_db() as conn:
-                                    conn.execute(
-                                        "INSERT OR REPLACE INTO alert_settings (key, value) VALUES ('tech_digest_last_sent', ?)",
-                                        (today_str,),
-                                    )
-                                    conn.commit()
-                                print(f"Tech Digest: Dispatched {res.get('chunks_sent')} message(s) for {res.get('total_unique')} stocks.")
-                            else:
-                                print(f"Tech Digest: Dispatch failed: {res.get('message')}")
-        except Exception as e:
-            print(f"Tech Digest: Background scheduler error: {e}")
-
-        await asyncio.sleep(300)
-
 
 async def run_background_portfolio_catalyst_scheduler():
     """
@@ -1633,7 +1521,7 @@ async def run_background_weekly_wrapup_scheduler():
 async def run_background_tech_digest_scheduler():
     """
     Sweeps every 5 minutes to dispatch the deduplicated Portfolio + Watchlist
-    20/50/100/200 DMA/EMA + RSI + 52W + TTM PE technical digest at the configured IST time (default 17:30).
+    technical digest at the configured IST time (default 17:30).
     """
     await asyncio.sleep(25)
     print("Background WhatsApp Daily Technical Digest scheduler started.")
@@ -1685,6 +1573,7 @@ async def run_background_tech_digest_scheduler():
             print(f"Tech Digest: Background scheduler error: {e}")
 
         await asyncio.sleep(300)
+
 
 _MOVERS_REFRESH_LOCK = None
 
@@ -2823,13 +2712,12 @@ async def startup_warm_caching():
     except Exception as pa_err:
         logger.error(f"Failed to start WhatsApp price alerts checker: {pa_err}")
 
-    # 4.53 Fire Intraday Volatility & Surge Scanner (Market Hours 09:20 - 15:30 IST)
+    # 4.53 Initialize Intraday Surge DB (consolidated into Unified Watchlist Sentinel)
     try:
-        from backend.intraday_surge_monitor import init_intraday_surge_db, run_background_intraday_surge_scheduler
+        from backend.intraday_surge_monitor import init_intraday_surge_db
         init_intraday_surge_db()
-        asyncio.create_task(run_background_intraday_surge_scheduler())
     except Exception as surge_err:
-        logger.error(f"Failed to start Intraday Surge monitor: {surge_err}")
+        logger.error(f"Failed to initialize Intraday Surge DB: {surge_err}")
 
     # 4.6 Fire background FS alerts scheduler
     asyncio.create_task(run_background_fs_alerts_scheduler())
@@ -8886,6 +8774,54 @@ async def clear_all_alerts():
             pass
     return {"status": "success", "message": "All alerts cleared successfully."}
 
+
+def _prune_old_triggered_alerts(days: int = 7) -> int:
+    """Deletes triggered alert log entries older than `days` days without touching watchlist alert_config."""
+    try:
+        from datetime import datetime, timedelta
+        cutoff_str = (datetime.utcnow() + timedelta(hours=5, minutes=30) - timedelta(days=days)).strftime("%Y-%m-%d")
+        with get_db() as conn:
+            cursor = conn.cursor()
+            cursor.execute(
+                "DELETE FROM alerts WHERE (triggered = 1 OR LOWER(COALESCE(status, '')) = 'triggered') "
+                "AND trigger_date IS NOT NULL AND trigger_date != '' AND substr(trigger_date, 1, 10) < ?",
+                (cutoff_str,),
+            )
+            deleted = cursor.rowcount
+            conn.commit()
+            return deleted
+    except Exception as e:
+        logger.warning(f"Auto-prune old triggered alerts failed: {e}")
+        return 0
+
+
+@app.delete("/api/alerts/clear-triggered")
+async def clear_triggered_alerts():
+    """Deletes only triggered alert history entries, preserving active/armed alerts and watchlist 🔔 rules."""
+    with get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute("DELETE FROM alerts WHERE triggered = 1 OR LOWER(COALESCE(status, '')) = 'triggered'")
+        deleted = cursor.rowcount
+        conn.commit()
+    return {"status": "success", "deleted_count": deleted, "message": f"Cleared {deleted} triggered alert(s)."}
+
+
+@app.post("/api/alerts/clear-filtered")
+async def clear_filtered_alerts(payload: dict):
+    """Deletes a specific list of alert IDs (e.g. currently filtered alerts in Alerts Hub)."""
+    ids = payload.get("ids") or []
+    clean_ids = [str(i) for i in ids if i is not None and str(i).strip() != ""]
+    if not clean_ids:
+        return {"status": "success", "deleted_count": 0, "message": "No alerts selected to delete."}
+
+    with get_db() as conn:
+        cursor = conn.cursor()
+        placeholders = ",".join("?" for _ in clean_ids)
+        cursor.execute(f"DELETE FROM alerts WHERE id IN ({placeholders})", clean_ids)
+        deleted = cursor.rowcount
+        conn.commit()
+    return {"status": "success", "deleted_count": deleted, "message": f"Deleted {deleted} filtered alert(s)."}
+
 @app.delete("/api/alerts/{alert_id}")
 async def delete_alert(alert_id: str):
     """Deletes a single alert by ID."""
@@ -11303,6 +11239,16 @@ async def check_fuzzy_watchlist_whatsapp_alerts():
 
 async def sweep_watchlist_dip_alerts(watchlist_id: Optional[int] = None, force_dispatch: bool = False) -> Dict[str, Any]:
     """
+    Delegates to the Unified Watchlist Sentinel (Dips, Surges, Gap, 52W H/L,
+    20/50/100/200 DMA & EMA Crosses, Golden/Death Cross, Vol Shocker, RSI,
+    Fuzzy Conviction & Custom 🔔 Rules) under the `WhatsApp Alerts: ON/OFF` toggle.
+    """
+    from backend.watchlist_sentinel import sweep_unified_watchlist_sentinel
+    return await sweep_unified_watchlist_sentinel(watchlist_id=watchlist_id, force_dispatch=force_dispatch)
+
+
+async def _legacy_sweep_watchlist_dip_alerts_unused(watchlist_id: Optional[int] = None, force_dispatch: bool = False) -> Dict[str, Any]:
+    """
     Evaluates watchlist stocks for automated intraday price dips (>= 3% drop or 52W Lows).
     Strictly gates execution to active NSE market hours (09:15 - 15:35 IST, Mon-Fri).
     Valuation MOS auto-alerts are disabled to prevent repetitive non-intraday alerts.
@@ -11553,6 +11499,7 @@ async def run_background_watchlist_dip_alerts_scheduler():
             is_market_hours = is_weekday and (9 * 60 + 15 <= market_time_minutes <= 15 * 60 + 35)
 
             if is_market_hours:
+                _prune_old_triggered_alerts(days=7)
                 await sweep_watchlist_dip_alerts()
                 sleep_secs = 15 * 60  # 15 minutes during live trading
             else:
@@ -11571,10 +11518,9 @@ async def check_alerts():
     if os.environ.get("ENABLE_BACKGROUND_ALERTS", "true").lower() == "false":
         return {"status": "disabled", "triggers": []}
 
-    # Sweep Watchlist Fuzzy & Custom Stock Alerts
+    # Auto-prune triggered alerts >7 days old & Sweep Unified Watchlist Sentinel
     try:
-        await check_fuzzy_watchlist_whatsapp_alerts()
-        await sweep_watchlist_custom_alerts()
+        _prune_old_triggered_alerts(days=7)
         await sweep_watchlist_dip_alerts()
     except Exception as fz_alert_err:
         print(f"Watchlist alert sweep error: {fz_alert_err}")

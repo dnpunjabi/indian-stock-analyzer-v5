@@ -12298,6 +12298,52 @@ function setupAlertCenter() {
     document.getElementById('save-alert-btn').addEventListener('click', setAlertRule);
     document.getElementById('scan-alerts-btn').addEventListener('click', checkAlertRules);
 
+    const clearTrigBtn = document.getElementById('clear-triggered-alerts-btn');
+    if (clearTrigBtn) {
+        clearTrigBtn.addEventListener('click', async () => {
+            const trigCount = (lastAlertsList || []).filter(a => a.triggered === 1 || (a.status || '').toLowerCase() === 'triggered').length;
+            if (trigCount === 0) {
+                showToast("No triggered alerts to clear.", "info");
+                return;
+            }
+            if (!confirm(`Clear all ${trigCount} triggered alert log(s)? Active/armed alerts and watchlist 🔔 rules will stay intact.`)) return;
+            try {
+                const res = await fetch('/api/alerts/clear-triggered', { method: 'DELETE' });
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.detail || "Failed to clear triggered alerts.");
+                showToast(data.message || `Cleared ${data.deleted_count} triggered alert(s).`, "success");
+                if (typeof fetchAlertsList === 'function') fetchAlertsList();
+            } catch (e) {
+                showToast("Failed to clear triggered alerts: " + e.message, "error");
+            }
+        });
+    }
+
+    const clearFiltBtn = document.getElementById('clear-filtered-alerts-btn');
+    if (clearFiltBtn) {
+        clearFiltBtn.addEventListener('click', async () => {
+            const ids = window.lastFilteredAlertIds || [];
+            if (ids.length === 0) {
+                showToast("No matching alerts to clear.", "info");
+                return;
+            }
+            if (!confirm(`Delete ${ids.length} filtered alert(s) matching "${alertsLogSearchQuery}"?`)) return;
+            try {
+                const res = await fetch('/api/alerts/clear-filtered', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ ids })
+                });
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.detail || "Failed to clear filtered alerts.");
+                showToast(data.message || `Deleted ${data.deleted_count} filtered alert(s).`, "success");
+                if (typeof fetchAlertsList === 'function') fetchAlertsList();
+            } catch (e) {
+                showToast("Failed to clear filtered alerts: " + e.message, "error");
+            }
+        });
+    }
+
     // Natural Language Builder submit listener
     const nlSubmitBtn = document.getElementById('alert-nl-submit');
     if (nlSubmitBtn) {
@@ -12808,6 +12854,12 @@ function renderAlertsPage(page) {
     }
 
     alertsLogFilteredCount = filteredList.length;
+    window.lastFilteredAlertIds = filteredList.map(item => item.id);
+
+    const clearFiltBtn = document.getElementById('clear-filtered-alerts-btn');
+    if (clearFiltBtn) {
+        clearFiltBtn.style.display = (alertsLogSearchQuery && filteredList.length > 0) ? 'inline-flex' : 'none';
+    }
 
     // Telemetry matches count update
     const telBadge = document.getElementById('alerts-search-telemetry');
