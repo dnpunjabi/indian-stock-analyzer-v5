@@ -1050,21 +1050,29 @@ async def run_background_cache_warmer():
                     with get_db() as conn:
                         cursor = conn.cursor()
                         cursor.execute(
-                            "SELECT updated_at, json_extract(profile_json, '$.shareholding.FIIs_quarter') AS fii_q FROM cached_profiles WHERE symbol = ?",
+                            """SELECT updated_at,
+                                      json_extract(profile_json, '$.shareholding.FIIs_quarter') AS fii_q,
+                                      json_extract(profile_json, '$.shareholding.FIIs') AS has_fii
+                               FROM cached_profiles WHERE symbol = ?""",
                             (sym,),
                         )
                         row = cursor.fetchone()
                     
                     needs_update = True
+                    force_bypass = False
                     if row and row["updated_at"]:
                         try:
                             cached_time = datetime.strptime(row["updated_at"][:19], "%Y-%m-%d %H:%M:%S")
                             age_secs = (datetime.now() - cached_time).total_seconds()
                             fii_q = (row["fii_q"] or "").strip() if row["fii_q"] else ""
+                            has_fii = row["has_fii"] is not None
                             if age_secs < 24 * 3600 and fii_q == expected_q:
                                 needs_update = False
-                            elif age_secs < 12 * 3600 and not fii_q:
-                                # Avoid hammering if already scraped within last 12h and company has no shareholding table
+                            elif has_fii and not fii_q:
+                                # Backfill FIIs_quarter on existing pre-upgrade profiles immediately
+                                needs_update = True
+                                force_bypass = True
+                            elif not has_fii and age_secs < 12 * 3600:
                                 needs_update = False
                         except Exception:
                             pass  # Force refresh if date parsing fails
@@ -1074,7 +1082,7 @@ async def run_background_cache_warmer():
                         continue
                              
                     print(f"Background cache warmer: fetching profile for {sym}...")
-                    profile = await asyncio.to_thread(get_complete_financial_profile, sym)
+                    profile = await asyncio.to_thread(get_complete_financial_profile, sym, force_bypass)
                     
                     # Cache the profile
                     with get_db() as conn:
@@ -1083,6 +1091,8 @@ async def run_background_cache_warmer():
                             (sym, json.dumps(profile), datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
                         )
                         conn.commit()
+                    if force_bypass:
+                        _FII_BUYING_CACHE["ts"] = 0.0
                     print(f"Background cache warmer: successfully cached {sym}")
                     await asyncio.sleep(4 + random.uniform(0.5, 2.0))  # Paced sleep with jitter to prevent Screener blocks
 
