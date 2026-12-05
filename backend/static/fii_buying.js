@@ -340,13 +340,17 @@
                 h.dataset.fiiWired = 'true';
                 h.addEventListener('click', () => {
                     const col = h.getAttribute('data-sort');
+                    const defaultDir = (col === 'fii_delta' || col === 'price' || col === 'move_1m_pct') ? 'desc' : 'asc';
                     if (col === sortCol) {
-                        if (sortDir === 'asc') sortDir = 'desc';
-                        else if (sortDir === 'desc') { sortCol = 'default'; sortDir = 'asc'; }
-                        else sortDir = 'asc';
+                        if (sortDir === defaultDir) {
+                            sortDir = defaultDir === 'desc' ? 'asc' : 'desc';
+                        } else {
+                            sortCol = 'default';
+                            sortDir = 'asc';
+                        }
                     } else {
                         sortCol = col;
-                        sortDir = (col === 'fii_delta' || col === 'price' || col === 'move_1m_pct') ? 'desc' : 'asc';
+                        sortDir = defaultDir;
                     }
                     currentPage = 1;
                     invalidateFilterCache();
