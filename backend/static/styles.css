@@ -21369,6 +21369,41 @@ select option {
         color: var(--text-primary) !important;
     }
 
+    .fii-stage-pill-btn {
+        transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease !important;
+    }
+    .fii-stage-pill-btn:hover {
+        background: rgba(16, 185, 129, 0.08) !important;
+        border-color: rgba(16, 185, 129, 0.35) !important;
+        color: var(--text-primary) !important;
+    }
+    .fii-stage-pill-btn.active {
+        background: rgba(16, 185, 129, 0.16) !important;
+        border-color: rgba(16, 185, 129, 0.55) !important;
+        color: var(--text-primary) !important;
+    }
+    [data-mode="light"] .fii-stage-pill-btn,
+    [data-theme="light"] .fii-stage-pill-btn {
+        border-color: rgba(15, 23, 42, 0.14) !important;
+        color: #334155 !important;
+    }
+    [data-mode="light"] .fii-stage-pill-btn:hover,
+    [data-theme="light"] .fii-stage-pill-btn:hover {
+        background: rgba(16, 185, 129, 0.09) !important;
+        border-color: rgba(16, 185, 129, 0.45) !important;
+        color: #0f172a !important;
+    }
+    [data-mode="light"] .fii-stage-pill-btn.active,
+    [data-theme="light"] .fii-stage-pill-btn.active {
+        background: rgba(16, 185, 129, 0.16) !important;
+        border-color: rgba(16, 185, 129, 0.65) !important;
+        color: #0f172a !important;
+    }
+    #tab-fii-buying .fii-sortable-header.fii-sort-active,
+    #tab-fii-buying .fii-sortable-header.fii-sort-active .sort-direction {
+        color: var(--color-primary) !important;
+    }
+
     .technical-scan-row {
         border-bottom: 1px solid var(--border-glass) !important;
         cursor: pointer !important;

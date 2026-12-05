@@ -24,7 +24,7 @@
     <script type="text/javascript" src="https://s3.tradingview.com/tv.js"></script>
     <!-- Marked.js Markdown Parser -->
     <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
-    <link rel="stylesheet" href="styles.css?v=5.5.7">
+    <link rel="stylesheet" href="styles.css?v=5.5.8">
     <link rel="stylesheet" href="modernizer.css?v=5.0.7">
     <link rel="stylesheet" href="shark_radar.css?v=5.0.6">
     <style>
@@ -1953,7 +1953,7 @@
                 <button class="nav-btn" id="tab-technical-scans-btn" data-title="Technical Scans & Breakouts">
                     <span class="btn-icon">⚡</span> <span class="btn-text">Technical Scans & Breakouts</span>
                 </button>
-                <button class="nav-btn" id="tab-fii-buying-btn" data-title="FII Buying & Early Opportunity" onclick="window.switchTab && window.switchTab('fii-buying')">
+                <button class="nav-btn" id="tab-fii-buying-btn" data-title="FII Buying & Early Opportunity">
                     <span class="btn-icon">🏦</span> <span class="btn-text">FII Buying</span>
                 </button>
 
@@ -8754,17 +8754,17 @@
                     </div>
 
                     <!-- Opportunity Stage Filter Pills -->
-                    <div style="display: flex; gap: 8px; flex-wrap: wrap; padding-bottom: 10px; border-bottom: 1px solid var(--border-glass);">
-                        <button id="fii-stage-pill-all" class="tech-scan-tab-btn active" style="background: rgba(16, 185, 129, 0.16); border: 1px solid rgba(16, 185, 129, 0.45); color: var(--text-primary); padding: 5px 12px; font-size: 13px; border-radius: 6px; cursor: pointer; font-weight: 700;">
+                    <div id="fii-stage-pills-bar" style="display: flex; gap: 8px; flex-wrap: wrap; padding-bottom: 10px; border-bottom: 1px solid var(--border-glass);">
+                        <button type="button" id="fii-stage-pill-all" data-fii-stage="ALL" class="fii-stage-pill-btn active" style="background: rgba(16, 185, 129, 0.16); border: 1px solid rgba(16, 185, 129, 0.45); color: var(--text-primary); padding: 5px 12px; font-size: 13px; border-radius: 6px; cursor: pointer; font-weight: 700;">
                             All Qualifying (<span id="fii-count-all">0</span>)
                         </button>
-                        <button id="fii-stage-pill-early" class="tech-scan-tab-btn" style="background: transparent; border: 1px solid var(--border-glass); color: var(--text-secondary); padding: 5px 12px; font-size: 13px; border-radius: 6px; cursor: pointer; font-weight: 700;">
+                        <button type="button" id="fii-stage-pill-early" data-fii-stage="EARLY" class="fii-stage-pill-btn" style="background: transparent; border: 1px solid var(--border-glass); color: var(--text-secondary); padding: 5px 12px; font-size: 13px; border-radius: 6px; cursor: pointer; font-weight: 700;">
                             🟢 Early (&le;+8% 1M) (<span id="fii-count-early">0</span>)
                         </button>
-                        <button id="fii-stage-pill-breakout" class="tech-scan-tab-btn" style="background: transparent; border: 1px solid var(--border-glass); color: var(--text-secondary); padding: 5px 12px; font-size: 13px; border-radius: 6px; cursor: pointer; font-weight: 700;">
+                        <button type="button" id="fii-stage-pill-breakout" data-fii-stage="BREAKOUT" class="fii-stage-pill-btn" style="background: transparent; border: 1px solid var(--border-glass); color: var(--text-secondary); padding: 5px 12px; font-size: 13px; border-radius: 6px; cursor: pointer; font-weight: 700;">
                             🚀 Breakout (+8% to +25%) (<span id="fii-count-breakout">0</span>)
                         </button>
-                        <button id="fii-stage-pill-extended" class="tech-scan-tab-btn" style="background: transparent; border: 1px solid var(--border-glass); color: var(--text-secondary); padding: 5px 12px; font-size: 13px; border-radius: 6px; cursor: pointer; font-weight: 700;">
+                        <button type="button" id="fii-stage-pill-extended" data-fii-stage="EXTENDED" class="fii-stage-pill-btn" style="background: transparent; border: 1px solid var(--border-glass); color: var(--text-secondary); padding: 5px 12px; font-size: 13px; border-radius: 6px; cursor: pointer; font-weight: 700;">
                             ⚠️ Extended (&gt;+25% / RSI&gt;72) (<span id="fii-count-extended">0</span>)
                         </button>
                     </div>
@@ -18705,9 +18705,9 @@
     </div>
 
     <!-- Modernization Custom Layer -->
-    <script src="modernizer.js?v=8.53"></script>
+    <script src="modernizer.js?v=8.54"></script>
     <script src="shark_radar.js?v=5.0.6"></script>
-    <script src="fii_buying.js?v=5.0.0"></script>
+    <script src="fii_buying.js?v=5.0.1"></script>
 
     <!-- Mobile Frosted Glass Slide-up Details Bottom Sheet -->
     <div id="mobile-details-bottom-sheet" class="mobile-bottom-sheet no-print" style="display: none;">

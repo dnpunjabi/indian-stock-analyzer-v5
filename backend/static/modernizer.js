@@ -692,19 +692,7 @@
 
     // ==================== 6. SPOTLIGHT & 3D PARALLAX TILTING ====================
     function setupSpotlightAnd3DTilt() {
-        document.addEventListener('mousemove', (e) => {
-            const card = e.target.closest('.card');
-            if (card) {
-                const rect = card.getBoundingClientRect();
-                
-                // Track spotlight coordinates
-                const x = e.clientX - rect.left;
-                const y = e.clientY - rect.top;
-                card.style.setProperty('--mouse-x', `${x}px`);
-                card.style.setProperty('--mouse-y', `${y}px`);
-            }
-        });
-
+        // Spotlight CSS vars (--mouse-x/--mouse-y) are unused; skipping per-mousemove DOM writes prevents full-card style invalidation on large tables.
         console.log("APEX Modernizer: Spotlight hover active (3D tilt disabled).");
     }
 
@@ -835,38 +823,41 @@
 
     // ==================== 11. TACTILE MAGNETIC BUTTONS ====================
     function setupMagneticButtons() {
-        // Collect buttons we want to act magnet-like
-        const buttons = document.querySelectorAll(
-            '.nav-menu .nav-btn, .btn-primary, .btn-secondary, #rebalance-now-btn, #theme-toggle-btn, .mobile-menu-toggle'
-        );
+        const selector = '.nav-menu .nav-btn, #rebalance-now-btn, #theme-toggle-btn, .mobile-menu-toggle';
+        let activeBtn = null;
+        let rafId = null;
+        let lastEvent = null;
 
         document.addEventListener('mousemove', (e) => {
-            if (window.innerWidth < 768) return; // Skip on mobile viewports
-
-            buttons.forEach(btn => {
-                const rect = btn.getBoundingClientRect();
-                // Find coordinates of button's center point
-                const btnX = rect.left + rect.width / 2;
-                const btnY = rect.top + rect.height / 2;
-
-                const distanceX = e.clientX - btnX;
-                const distanceY = e.clientY - btnY;
-                const distance = Math.hypot(distanceX, distanceY);
-
-                const pullThreshold = 40; // Pixels distance to start pull
-                if (distance < pullThreshold) {
-                    const pullMultiplier = 0.22; // Strength of magnetism
-                    const translateValX = distanceX * pullMultiplier;
-                    const translateValY = distanceY * pullMultiplier;
-
-                    btn.style.transform = `translate(${translateValX.toFixed(1)}px, ${translateValY.toFixed(1)}px) scale(1.02)`;
-                    btn.style.transition = 'transform 0.08s ease-out';
-                } else {
-                    btn.style.transform = '';
-                    btn.style.transition = 'transform 0.25s ease-out';
+            if (window.innerWidth < 768) return;
+            lastEvent = e;
+            if (rafId) return;
+            rafId = requestAnimationFrame(() => {
+                rafId = null;
+                const ev = lastEvent;
+                if (!ev) return;
+                const targetBtn = ev.target && ev.target.closest ? ev.target.closest(selector) : null;
+                if (activeBtn && activeBtn !== targetBtn) {
+                    activeBtn.style.transform = '';
+                    activeBtn.style.transition = 'transform 0.2s ease-out';
+                    activeBtn = null;
+                }
+                if (targetBtn && targetBtn.offsetParent !== null) {
+                    const rect = targetBtn.getBoundingClientRect();
+                    const distanceX = ev.clientX - (rect.left + rect.width / 2);
+                    const distanceY = ev.clientY - (rect.top + rect.height / 2);
+                    if (Math.hypot(distanceX, distanceY) < 40) {
+                        targetBtn.style.transform = `translate(${(distanceX * 0.22).toFixed(1)}px, ${(distanceY * 0.22).toFixed(1)}px) scale(1.02)`;
+                        targetBtn.style.transition = 'transform 0.08s ease-out';
+                        activeBtn = targetBtn;
+                    } else if (activeBtn === targetBtn) {
+                        targetBtn.style.transform = '';
+                        targetBtn.style.transition = 'transform 0.2s ease-out';
+                        activeBtn = null;
+                    }
                 }
             });
-        });
+        }, { passive: true });
         console.log("APEX Modernizer: Magnetic button physics enabled.");
     }
 
@@ -6483,7 +6474,8 @@
                         let formattedVal = item.value;
                         let metricStyle = 'color: var(--text-primary); font-weight: 600;';
 
-                        if (window.activeTechnicalScan.includes('rsi')) {
+                        const activeScanKey = window.activeTechnicalScan || 'near_high';
+                        if (activeScanKey.includes('rsi')) {
                             const rsiVal = (item.rsi !== undefined && item.rsi !== null) ? Number(item.rsi) : (item.value !== undefined ? Number(item.value) : null);
                             if (rsiVal !== null && !isNaN(rsiVal)) {
                                 formattedVal = rsiVal.toFixed(1);
@@ -6494,9 +6486,9 @@
                                 }
                             }
                         } else if (typeof formattedVal === 'number') {
-                            if (window.activeTechnicalScan.includes('near') || window.activeTechnicalScan.includes('gap') || window.activeTechnicalScan.includes('pullback') || window.activeTechnicalScan.includes('fib')) {
+                            if (activeScanKey.includes('near') || activeScanKey.includes('gap') || activeScanKey.includes('pullback') || activeScanKey.includes('fib')) {
                                 formattedVal = formattedVal.toFixed(2) + '%';
-                            } else if (window.activeTechnicalScan.includes('volume')) {
+                            } else if (activeScanKey.includes('volume')) {
                                 formattedVal = formattedVal.toFixed(1) + 'x';
                             }
                         }
@@ -6786,8 +6778,8 @@
             const mobileTechScans = document.getElementById('mobile-home-tech-scans-container');
             if (!tbody && !fullscreenTbody && !mobileTechScans) return;
 
-            // 1. Wire homepage selectors once
-            const tabs = document.querySelectorAll('.tech-scan-tab-btn:not(.fullscreen-tech-scan-tab)');
+            // 1. Wire homepage selectors once (strictly scoped to technical scan tabs with data-scan)
+            const tabs = document.querySelectorAll('.technical-scans-selector .tech-scan-tab-btn[data-scan]:not(.fullscreen-tech-scan-tab)');
             tabs.forEach(tab => {
                 if (!tab.dataset.wired) {
                     tab.dataset.wired = "true";
@@ -6803,7 +6795,7 @@
                         tab.style.borderColor = 'var(--border-glass)';
                         tab.style.color = 'var(--text-primary)';
 
-                        window.activeTechnicalScan = tab.getAttribute('data-scan');
+                        window.activeTechnicalScan = tab.getAttribute('data-scan') || 'near_high';
                         renderTechnicalScansList();
                     });
                 }

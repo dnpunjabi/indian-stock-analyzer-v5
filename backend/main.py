@@ -2655,6 +2655,21 @@ async def startup_warm_caching():
 
     asyncio.create_task(init_angel_one())
 
+    async def warm_fii_buying_cache_startup():
+        try:
+            cached = await asyncio.to_thread(_load_fii_db_cache, 0.5)
+            if cached and _FII_BUYING_CACHE["payload"] is None:
+                _FII_BUYING_CACHE["min_delta"] = 0.5
+                _FII_BUYING_CACHE["payload"] = cached
+                _FII_BUYING_CACHE["ts"] = 0.0
+            await asyncio.sleep(25)
+            await asyncio.to_thread(compute_fii_buying_opportunities, 0.5, False, False)
+            logger.info("FII Buying cache pre-warmed successfully.")
+        except Exception as fii_warm_err:
+            logger.warning(f"FII Buying startup pre-warm notice: {fii_warm_err}")
+
+    asyncio.create_task(warm_fii_buying_cache_startup())
+
 
 @app.on_event("shutdown")
 async def shutdown_cleanup():
@@ -3850,7 +3865,11 @@ async def ask_fuzzy_ai_assistant(req: FuzzyAskRequest):
 
 _LIVE_SCAN_CACHE = {"ts": 0.0, "data": {}}
 _LIVE_SCAN_TTL_SECONDS = 300
+_LIVE_SCAN_LOCK = threading.Lock()
 _FII_BUYING_CACHE = {"ts": 0.0, "min_delta": None, "payload": None}
+_FII_BUYING_LOCK = threading.Lock()
+_FII_REFRESH_LOCK = threading.Lock()
+_FII_REFRESH_IN_FLIGHT = set()
 
 
 def _compute_ohlcv_snapshot_batch(symbols):
@@ -3949,19 +3968,94 @@ def _fetch_live_technical_snapshot(symbols):
     if _LIVE_SCAN_CACHE["data"] and (now - _LIVE_SCAN_CACHE["ts"]) < _LIVE_SCAN_TTL_SECONDS:
         return _LIVE_SCAN_CACHE["data"]
 
-    try:
-        result = _compute_ohlcv_snapshot_batch(symbols)
-        if result:
-            _LIVE_SCAN_CACHE["ts"] = now
-            _LIVE_SCAN_CACHE["data"] = result
-    except Exception as e:
-        print(f"Technical Scans: Live 1Y OHLCV batch fetch failed, using cached fallback: {e}")
-        return _LIVE_SCAN_CACHE["data"]
+    with _LIVE_SCAN_LOCK:
+        now = time.time()
+        if _LIVE_SCAN_CACHE["data"] and (now - _LIVE_SCAN_CACHE["ts"]) < _LIVE_SCAN_TTL_SECONDS:
+            return _LIVE_SCAN_CACHE["data"]
+
+        try:
+            result = _compute_ohlcv_snapshot_batch(symbols)
+            if result:
+                _LIVE_SCAN_CACHE["ts"] = time.time()
+                _LIVE_SCAN_CACHE["data"] = result
+        except Exception as e:
+            print(f"Technical Scans: Live 1Y OHLCV batch fetch failed, using cached fallback: {e}")
+            return _LIVE_SCAN_CACHE["data"]
 
     return result or _LIVE_SCAN_CACHE["data"]
 
 
-def compute_fii_buying_opportunities(min_delta: float = 0.5, force_refresh: bool = False) -> dict:
+def _fii_db_cache_key(min_delta: float) -> str:
+    return f"fii_buying_{round(float(min_delta), 2):.2f}"
+
+
+def _load_fii_db_cache(min_delta: float):
+    try:
+        key = _fii_db_cache_key(min_delta)
+        with get_db() as conn:
+            cursor = conn.cursor()
+            cursor.execute("SELECT cache_json FROM screener_results_cache WHERE screener_name = ?", (key,))
+            row = cursor.fetchone()
+            if row and row["cache_json"]:
+                data = json.loads(row["cache_json"])
+                if isinstance(data, dict) and isinstance(data.get("items"), list):
+                    return data
+    except Exception as e:
+        print(f"FII Buying: DB cache load error: {e}")
+    return None
+
+
+def _save_fii_db_cache(min_delta: float, payload: dict) -> None:
+    if not isinstance(payload, dict) or not payload.get("items"):
+        return
+    try:
+        key = _fii_db_cache_key(min_delta)
+        updated_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        with get_db() as conn:
+            conn.execute("""
+                INSERT INTO screener_results_cache (screener_name, cache_json, updated_at)
+                VALUES (?, ?, ?)
+                ON CONFLICT(screener_name) DO UPDATE SET
+                    cache_json=excluded.cache_json,
+                    updated_at=excluded.updated_at
+            """, (key, json.dumps(payload), updated_at))
+            conn.commit()
+    except Exception as e:
+        print(f"FII Buying: DB cache save error: {e}")
+
+
+def _parse_json_obj(val) -> dict:
+    if isinstance(val, dict):
+        return val
+    if isinstance(val, str) and val:
+        try:
+            parsed = json.loads(val)
+            return parsed if isinstance(parsed, dict) else {}
+        except Exception:
+            return {}
+    return {}
+
+
+def _trigger_fii_background_refresh(min_delta: float) -> None:
+    delta_key = round(float(min_delta), 2)
+    with _FII_REFRESH_LOCK:
+        if delta_key in _FII_REFRESH_IN_FLIGHT:
+            return
+        _FII_REFRESH_IN_FLIGHT.add(delta_key)
+
+    def _worker():
+        try:
+            compute_fii_buying_opportunities(min_delta=min_delta, force_refresh=True, allow_swr=False)
+        except Exception as e:
+            print(f"FII Buying: background refresh failed: {e}")
+        finally:
+            with _FII_REFRESH_LOCK:
+                _FII_REFRESH_IN_FLIGHT.discard(delta_key)
+
+    threading.Thread(target=_worker, daemon=True).start()
+
+
+def compute_fii_buying_opportunities(min_delta: float = 0.5, force_refresh: bool = False, allow_swr: bool = False) -> dict:
     """
     Identifies equities where FIIs increased quarterly shareholding (FII_curr - FII_prev >= min_delta,
     ignoring dummy fallback profiles missing FIIs_prev) and enriches them with live 1M price impact
@@ -3975,186 +4069,237 @@ def compute_fii_buying_opportunities(min_delta: float = 0.5, force_refresh: bool
         not force_refresh
         and _FII_BUYING_CACHE["payload"] is not None
         and _FII_BUYING_CACHE["min_delta"] == min_delta
+        and _FII_BUYING_CACHE["ts"] > 0
         and (now - _FII_BUYING_CACHE["ts"]) < _LIVE_SCAN_TTL_SECONDS
     ):
         return _FII_BUYING_CACHE["payload"]
 
-    candidates = []
-    latest_q_map = {}
-    with get_db() as conn:
-        cursor = conn.cursor()
-        cursor.execute("""
-            SELECT s.symbol, s.company_name, s.sector, s.cap_type, p.profile_json, p.updated_at
-            FROM screener_universe s
-            JOIN cached_profiles p ON s.symbol = p.symbol
-            WHERE s.symbol NOT LIKE '%DUMMY%'
-        """)
-        rows = cursor.fetchall()
-
-        try:
-            cursor.execute("SELECT symbol, data_json FROM cached_shareholdings")
-            for sh_row in cursor.fetchall():
-                try:
-                    sh_d = json.loads(sh_row["data_json"])
-                    qs = sh_d.get("quarters") or []
-                    if qs:
-                        latest_q_map[sh_row["symbol"].upper()] = str(qs[-1])
-                except Exception:
-                    continue
-        except Exception:
-            pass
-
-    for r in rows:
-        try:
-            prof = json.loads(r["profile_json"])
-        except Exception:
-            continue
-        sh = prof.get("shareholding") or {}
-        raw_fii = sh.get("FIIs")
-        raw_fii_prev = sh.get("FIIs_prev")
-        if raw_fii is None or raw_fii_prev is None:
-            continue
-
-        fii_curr = round(clean_float(raw_fii, 0.0), 2)
-        fii_prev = round(clean_float(raw_fii_prev, 0.0), 2)
-        fii_delta = round(fii_curr - fii_prev, 2)
-        if fii_delta < min_delta:
-            continue
-
-        dii_curr = round(clean_float(sh.get("DIIs"), 0.0), 2)
-        dii_prev_raw = sh.get("DIIs_prev")
-        dii_prev = round(clean_float(dii_prev_raw, dii_curr), 2) if dii_prev_raw is not None else None
-        dii_delta = round(dii_curr - dii_prev, 2) if dii_prev is not None else None
-
-        candidates.append({
-            "raw_symbol": r["symbol"],
-            "name": r["company_name"] or r["symbol"].replace(".NS", ""),
-            "sector": r["sector"] or prof.get("sector") or "General Equities",
-            "cap_raw": (r["cap_type"] or "").lower().strip(),
-            "prof": prof,
-            "updated_at": str(r["updated_at"] or "")[:10],
-            "fii_curr": fii_curr,
-            "fii_prev": fii_prev,
-            "fii_delta": fii_delta,
-            "dii_curr": dii_curr,
-            "dii_delta": dii_delta,
-        })
-
-    fii_syms = [c["raw_symbol"] for c in candidates]
-    live_snap = {}
-    if not force_refresh and _LIVE_SCAN_CACHE["data"] and (now - _LIVE_SCAN_CACHE["ts"]) < _LIVE_SCAN_TTL_SECONDS:
-        live_snap = _LIVE_SCAN_CACHE["data"]
-    elif fii_syms:
-        try:
-            live_snap = _compute_ohlcv_snapshot_batch(fii_syms)
-        except Exception as e:
-            print(f"FII Buying: live batch fetch failed, falling back to cached technicals: {e}")
-
-    cap_label_map = {"large": "Large Cap", "mid": "Mid Cap", "small": "Small Cap"}
-    stage_rank_map = {"EARLY": 0, "BREAKOUT": 1, "EXTENDED": 2}
-    items = []
-    early_count = 0
-    breakout_count = 0
-    extended_count = 0
-
-    for c in candidates:
-        sym = c["raw_symbol"]
-        clean_sym = sym.replace(".NS", "").replace(".BO", "")
-        prof = c["prof"]
-        t = prof.get("technicals") or {}
-        f = prof.get("fundamentals") or {}
-        perf = (prof.get("swot_performance") or {}).get("performance") or prof.get("performance") or {}
-        live = live_snap.get(sym) or {}
-
-        cp = live.get("cmp") or t.get("current_price") or f.get("current_price") or prof.get("current_price")
-        cp_val = round(clean_float(cp), 2) if cp is not None and clean_float(cp) > 0 else None
-        if not cp_val:
-            continue
-
-        pc = clean_float(live.get("prev_close") or t.get("daily_prev_close") or f.get("previous_close") or t.get("daily_close"), 0.0)
-        chg_pct = round(((cp_val - pc) / pc) * 100, 2) if pc > 0 else 0.0
-
-        move_1m_raw = live.get("move_1m_pct")
-        if move_1m_raw is None:
-            move_1m_raw = perf.get("1M") if perf.get("1M") is not None else t.get("chg_1m")
-        move_1m = round(clean_float(move_1m_raw, 0.0), 2)
-
-        rsi_raw = live.get("rsi") if live.get("rsi") is not None else t.get("rsi")
-        rsi_val = round(clean_float(rsi_raw), 1) if rsi_raw is not None and clean_float(rsi_raw) > 0 else None
-        vol_raw = live.get("vol_ratio") if live.get("vol_ratio") is not None else (t.get("volume_vs_avg20") or t.get("vol_ratio") or t.get("volume_ratio"))
-        vol_val = round(clean_float(vol_raw), 2) if vol_raw is not None and clean_float(vol_raw) > 0 else 1.0
-        s50 = live.get("sma_50") or t.get("sma_50") or t.get("sma50")
-        s200 = live.get("sma_200") or t.get("sma_200") or t.get("sma200")
-        h52 = live.get("high_52w") or t.get("high_52w") or f.get("high_52week")
-        l52 = live.get("low_52w") or t.get("low_52w") or f.get("low_52week")
-
-        s50_val = round(clean_float(s50), 2) if s50 is not None and clean_float(s50) > 0 else None
-        s200_val = round(clean_float(s200), 2) if s200 is not None and clean_float(s200) > 0 else None
-        h52_val = round(clean_float(h52), 2) if h52 is not None and clean_float(h52) > 0 else None
-        l52_val = round(clean_float(l52), 2) if l52 is not None and clean_float(l52) > 0 else None
-
-        if move_1m > 25.0 or (rsi_val is not None and rsi_val > 72.0):
-            stage = "EXTENDED"
-            stage_label = "Extended"
-            extended_count += 1
-        elif move_1m > 8.0:
-            stage = "BREAKOUT"
-            stage_label = "Breakout"
-            breakout_count += 1
+    live_scan_fresh = bool(_LIVE_SCAN_CACHE["data"]) and (now - _LIVE_SCAN_CACHE["ts"]) < _LIVE_SCAN_TTL_SECONDS
+    if allow_swr and not force_refresh and not live_scan_fresh:
+        stale_payload = None
+        if _FII_BUYING_CACHE["payload"] is not None and _FII_BUYING_CACHE["min_delta"] == min_delta:
+            stale_payload = _FII_BUYING_CACHE["payload"]
         else:
-            stage = "EARLY"
-            stage_label = "Early"
-            early_count += 1
+            stale_payload = _load_fii_db_cache(min_delta)
+            if stale_payload is not None and _FII_BUYING_CACHE["payload"] is None:
+                _FII_BUYING_CACHE["min_delta"] = min_delta
+                _FII_BUYING_CACHE["payload"] = stale_payload
+                _FII_BUYING_CACHE["ts"] = 0.0
+        if stale_payload is not None:
+            _trigger_fii_background_refresh(min_delta)
+            resp = dict(stale_payload)
+            resp["refreshing"] = True
+            resp["is_stale"] = True
+            return resp
 
-        score_val = clean_float(
-            prof.get("final_score")
-            or (prof.get("score_metrics") or {}).get("final_score")
-            or (prof.get("analysis") or {}).get("score"),
-            0.0
-        )
+    with _FII_BUYING_LOCK:
+        now = time.time()
+        if (
+            not force_refresh
+            and _FII_BUYING_CACHE["payload"] is not None
+            and _FII_BUYING_CACHE["min_delta"] == min_delta
+            and _FII_BUYING_CACHE["ts"] > 0
+            and (now - _FII_BUYING_CACHE["ts"]) < _LIVE_SCAN_TTL_SECONDS
+        ):
+            return _FII_BUYING_CACHE["payload"]
 
-        items.append({
-            "symbol": clean_sym,
-            "name": c["name"],
-            "sector": c["sector"],
-            "segment": cap_label_map.get(c["cap_raw"], "Small Cap"),
-            "price": cp_val,
-            "change_pct": chg_pct,
-            "move_1m_pct": move_1m,
-            "fii_prev": c["fii_prev"],
-            "fii_curr": c["fii_curr"],
-            "fii_delta": c["fii_delta"],
-            "dii_curr": c["dii_curr"],
-            "dii_delta": c["dii_delta"],
-            "stage": stage,
-            "stage_label": stage_label,
-            "value": f"+{c['fii_delta']:.2f}%",
-            "rsi": rsi_val,
-            "vol_mult": vol_val,
-            "sma50": s50_val,
-            "sma200": s200_val,
-            "high52": h52_val,
-            "low52": l52_val,
-            "score": round(score_val, 1),
-            "quarter": latest_q_map.get(clean_sym, "Latest Qtr"),
-            "updated_at": c["updated_at"],
-        })
+        candidates = []
+        latest_q_map = {}
+        with get_db() as conn:
+            cursor = conn.cursor()
+            cursor.execute("""
+                SELECT s.symbol, s.company_name, s.sector, s.cap_type, p.updated_at,
+                       json_extract(p.profile_json, '$.sector') AS p_sector,
+                       json_extract(p.profile_json, '$.shareholding') AS sh_json,
+                       json_extract(p.profile_json, '$.technicals') AS tech_json,
+                       json_extract(p.profile_json, '$.fundamentals') AS fund_json,
+                       COALESCE(
+                           json_extract(p.profile_json, '$.swot_performance.performance'),
+                           json_extract(p.profile_json, '$.performance')
+                       ) AS perf_json,
+                       COALESCE(
+                           json_extract(p.profile_json, '$.final_score'),
+                           json_extract(p.profile_json, '$.score_metrics.final_score'),
+                           json_extract(p.profile_json, '$.analysis.score')
+                       ) AS score_raw
+                FROM screener_universe s
+                JOIN cached_profiles p ON s.symbol = p.symbol
+                WHERE s.symbol NOT LIKE '%DUMMY%'
+                  AND json_extract(p.profile_json, '$.shareholding.FIIs') IS NOT NULL
+                  AND json_extract(p.profile_json, '$.shareholding.FIIs_prev') IS NOT NULL
+            """)
+            rows = cursor.fetchall()
 
-    items.sort(key=lambda x: (stage_rank_map.get(x["stage"], 9), -x["fii_delta"], -x["score"]))
-    payload = {
-        "status": "success",
-        "min_delta": min_delta,
-        "total": len(items),
-        "early_count": early_count,
-        "breakout_count": breakout_count,
-        "extended_count": extended_count,
-        "synced_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-        "items": items,
-    }
-    _FII_BUYING_CACHE["ts"] = now
-    _FII_BUYING_CACHE["min_delta"] = min_delta
-    _FII_BUYING_CACHE["payload"] = payload
-    return payload
+            try:
+                cursor.execute("SELECT symbol, data_json FROM cached_shareholdings")
+                for sh_row in cursor.fetchall():
+                    try:
+                        sh_d = json.loads(sh_row["data_json"])
+                        qs = sh_d.get("quarters") or []
+                        if qs:
+                            latest_q_map[sh_row["symbol"].upper()] = str(qs[-1])
+                    except Exception:
+                        continue
+            except Exception:
+                pass
+
+        for r in rows:
+            sh = _parse_json_obj(r["sh_json"])
+            raw_fii = sh.get("FIIs")
+            raw_fii_prev = sh.get("FIIs_prev")
+            if raw_fii is None or raw_fii_prev is None:
+                continue
+
+            fii_curr = round(clean_float(raw_fii, 0.0), 2)
+            fii_prev = round(clean_float(raw_fii_prev, 0.0), 2)
+            fii_delta = round(fii_curr - fii_prev, 2)
+            if fii_delta < min_delta:
+                continue
+
+            dii_curr = round(clean_float(sh.get("DIIs"), 0.0), 2)
+            dii_prev_raw = sh.get("DIIs_prev")
+            dii_prev = round(clean_float(dii_prev_raw, dii_curr), 2) if dii_prev_raw is not None else None
+            dii_delta = round(dii_curr - dii_prev, 2) if dii_prev is not None else None
+
+            candidates.append({
+                "raw_symbol": r["symbol"],
+                "name": r["company_name"] or r["symbol"].replace(".NS", ""),
+                "sector": r["sector"] or r["p_sector"] or "General Equities",
+                "cap_raw": (r["cap_type"] or "").lower().strip(),
+                "t": _parse_json_obj(r["tech_json"]),
+                "f": _parse_json_obj(r["fund_json"]),
+                "perf": _parse_json_obj(r["perf_json"]),
+                "score_raw": r["score_raw"],
+                "updated_at": str(r["updated_at"] or "")[:10],
+                "fii_curr": fii_curr,
+                "fii_prev": fii_prev,
+                "fii_delta": fii_delta,
+                "dii_curr": dii_curr,
+                "dii_delta": dii_delta,
+            })
+
+        fii_syms = [c["raw_symbol"] for c in candidates]
+        live_snap = {}
+        skip_live_download = False
+        now = time.time()
+        if not force_refresh and _LIVE_SCAN_CACHE["data"] and (now - _LIVE_SCAN_CACHE["ts"]) < _LIVE_SCAN_TTL_SECONDS:
+            live_snap = _LIVE_SCAN_CACHE["data"]
+        elif allow_swr and not force_refresh:
+            skip_live_download = True
+            live_snap = _LIVE_SCAN_CACHE["data"] or {}
+        elif fii_syms:
+            try:
+                live_snap = _compute_ohlcv_snapshot_batch(fii_syms)
+            except Exception as e:
+                print(f"FII Buying: live batch fetch failed, falling back to cached technicals: {e}")
+            if not live_snap and _LIVE_SCAN_CACHE["data"]:
+                live_snap = _LIVE_SCAN_CACHE["data"]
+
+        cap_label_map = {"large": "Large Cap", "mid": "Mid Cap", "small": "Small Cap"}
+        stage_rank_map = {"EARLY": 0, "BREAKOUT": 1, "EXTENDED": 2}
+        items = []
+        early_count = 0
+        breakout_count = 0
+        extended_count = 0
+
+        for c in candidates:
+            sym = c["raw_symbol"]
+            clean_sym = sym.replace(".NS", "").replace(".BO", "")
+            t = c["t"]
+            f = c["f"]
+            perf = c["perf"]
+            live = live_snap.get(sym) or {}
+
+            cp = live.get("cmp") or t.get("current_price") or f.get("current_price")
+            cp_val = round(clean_float(cp), 2) if cp is not None and clean_float(cp) > 0 else None
+            if not cp_val:
+                continue
+
+            pc = clean_float(live.get("prev_close") or t.get("daily_prev_close") or f.get("previous_close") or t.get("daily_close"), 0.0)
+            chg_pct = round(((cp_val - pc) / pc) * 100, 2) if pc > 0 else 0.0
+
+            move_1m_raw = live.get("move_1m_pct")
+            if move_1m_raw is None:
+                move_1m_raw = perf.get("1M") if perf.get("1M") is not None else t.get("chg_1m")
+            move_1m = round(clean_float(move_1m_raw, 0.0), 2)
+
+            rsi_raw = live.get("rsi") if live.get("rsi") is not None else t.get("rsi")
+            rsi_val = round(clean_float(rsi_raw), 1) if rsi_raw is not None and clean_float(rsi_raw) > 0 else None
+            vol_raw = live.get("vol_ratio") if live.get("vol_ratio") is not None else (t.get("volume_vs_avg20") or t.get("vol_ratio") or t.get("volume_ratio"))
+            vol_val = round(clean_float(vol_raw), 2) if vol_raw is not None and clean_float(vol_raw) > 0 else 1.0
+            s50 = live.get("sma_50") or t.get("sma_50") or t.get("sma50")
+            s200 = live.get("sma_200") or t.get("sma_200") or t.get("sma200")
+            h52 = live.get("high_52w") or t.get("high_52w") or f.get("high_52week")
+            l52 = live.get("low_52w") or t.get("low_52w") or f.get("low_52week")
+
+            s50_val = round(clean_float(s50), 2) if s50 is not None and clean_float(s50) > 0 else None
+            s200_val = round(clean_float(s200), 2) if s200 is not None and clean_float(s200) > 0 else None
+            h52_val = round(clean_float(h52), 2) if h52 is not None and clean_float(h52) > 0 else None
+            l52_val = round(clean_float(l52), 2) if l52 is not None and clean_float(l52) > 0 else None
+
+            if move_1m > 25.0 or (rsi_val is not None and rsi_val > 72.0):
+                stage = "EXTENDED"
+                stage_label = "Extended"
+                extended_count += 1
+            elif move_1m > 8.0:
+                stage = "BREAKOUT"
+                stage_label = "Breakout"
+                breakout_count += 1
+            else:
+                stage = "EARLY"
+                stage_label = "Early"
+                early_count += 1
+
+            score_val = clean_float(c["score_raw"], 0.0)
+
+            items.append({
+                "symbol": clean_sym,
+                "name": c["name"],
+                "sector": c["sector"],
+                "segment": cap_label_map.get(c["cap_raw"], "Small Cap"),
+                "price": cp_val,
+                "change_pct": chg_pct,
+                "move_1m_pct": move_1m,
+                "fii_prev": c["fii_prev"],
+                "fii_curr": c["fii_curr"],
+                "fii_delta": c["fii_delta"],
+                "dii_curr": c["dii_curr"],
+                "dii_delta": c["dii_delta"],
+                "stage": stage,
+                "stage_label": stage_label,
+                "value": f"+{c['fii_delta']:.2f}%",
+                "rsi": rsi_val,
+                "vol_mult": vol_val,
+                "sma50": s50_val,
+                "sma200": s200_val,
+                "high52": h52_val,
+                "low52": l52_val,
+                "score": round(score_val, 1),
+                "quarter": latest_q_map.get(clean_sym, "Latest Qtr"),
+                "updated_at": c["updated_at"],
+            })
+
+        items.sort(key=lambda x: (stage_rank_map.get(x["stage"], 9), -x["fii_delta"], -x["score"]))
+        payload = {
+            "status": "success",
+            "min_delta": min_delta,
+            "total": len(items),
+            "early_count": early_count,
+            "breakout_count": breakout_count,
+            "extended_count": extended_count,
+            "synced_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            "refreshing": skip_live_download,
+            "items": items,
+        }
+        _FII_BUYING_CACHE["min_delta"] = min_delta
+        _FII_BUYING_CACHE["payload"] = payload
+        if skip_live_download:
+            _FII_BUYING_CACHE["ts"] = 0.0
+            _trigger_fii_background_refresh(min_delta)
+        else:
+            _FII_BUYING_CACHE["ts"] = time.time()
+            _save_fii_db_cache(min_delta, payload)
+        return payload
 
 
 def _fetch_live_gap_ohlc(symbols):
@@ -23043,7 +23188,7 @@ async def trigger_shark_batch_sync(limit: int = Query(15, ge=1, le=50)):
 async def get_fii_buying_opportunities(min_delta: float = Query(0.5, ge=0.1, le=20.0), refresh: bool = False):
     """Returns all stocks where quarterly FII shareholding increased >= min_delta, enriched with live 1M price impact and Early/Breakout stage."""
     try:
-        return await asyncio.to_thread(compute_fii_buying_opportunities, min_delta, refresh)
+        return await asyncio.to_thread(compute_fii_buying_opportunities, min_delta, refresh, not refresh)
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to compute FII buying opportunities: {str(e)}")
 
