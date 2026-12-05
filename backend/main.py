@@ -319,9 +319,14 @@ def init_db():
             company_name TEXT NOT NULL,
             sector TEXT NOT NULL,
             cap_type TEXT NOT NULL,
-            last_rebalanced TEXT NOT NULL
+            last_rebalanced TEXT NOT NULL,
+            screener_path TEXT
         )
         """)
+        try:
+            cursor.execute("ALTER TABLE screener_universe ADD COLUMN screener_path TEXT")
+        except sqlite3.OperationalError:
+            pass  # Column already exists
         # Persistent cached profiles table
         cursor.execute("""
         CREATE TABLE IF NOT EXISTS cached_profiles (
@@ -993,7 +998,23 @@ def rebalance_index_universe() -> int:
             conn.commit()
         return len(new_universe)
     return 0
+def _expected_latest_shareholding_quarter(ref_dt: Optional[datetime] = None) -> str:
+    """Returns the latest expected quarterly shareholding label (e.g. 'Sep 2026') under SEBI's 21-day filing window."""
+    now = ref_dt or datetime.now()
+    m, d, y = now.month, now.day, now.year
+    if m == 1 and d <= 21:
+        return f"Sep {y - 1}"
+    if (m == 1 and d >= 22) or m in (2, 3) or (m == 4 and d <= 21):
+        return f"Dec {y - 1}"
+    if (m == 4 and d >= 22) or m in (5, 6) or (m == 7 and d <= 21):
+        return f"Mar {y}"
+    if (m == 7 and d >= 22) or m in (8, 9) or (m == 10 and d <= 21):
+        return f"Jun {y}"
+    return f"Sep {y}"
+
+
 async def run_background_cache_warmer():
+    import random
     print("Background cache warmer: initial 120s delay before start...")
     await asyncio.sleep(120)
     while True:
@@ -1014,21 +1035,36 @@ async def run_background_cache_warmer():
                         seen_syms.add(norm_s)
                         symbols.append(norm_s)
             
-            print(f"Background cache warmer: starting sweep for {len(symbols)} symbols...")
+            expected_q = _expected_latest_shareholding_quarter()
+            print(f"Background cache warmer: starting sweep for {len(symbols)} symbols (expected SHP quarter: {expected_q})...")
             
             for idx, sym in enumerate(symbols):
                 try:
-                    # Check if profile needs refresh
+                    from backend.financial_utils import is_screener_circuit_open
+                    if is_screener_circuit_open():
+                        print("Background cache warmer: Screener.in circuit breaker open; pausing 120s...")
+                        await asyncio.sleep(120)
+                        continue
+
+                    # Check if profile needs refresh (24h TTL or missing/stale shareholding quarter)
                     with get_db() as conn:
                         cursor = conn.cursor()
-                        cursor.execute("SELECT updated_at FROM cached_profiles WHERE symbol = ?", (sym,))
+                        cursor.execute(
+                            "SELECT updated_at, json_extract(profile_json, '$.shareholding.FIIs_quarter') AS fii_q FROM cached_profiles WHERE symbol = ?",
+                            (sym,),
+                        )
                         row = cursor.fetchone()
                     
                     needs_update = True
                     if row and row["updated_at"]:
                         try:
                             cached_time = datetime.strptime(row["updated_at"][:19], "%Y-%m-%d %H:%M:%S")
-                            if (datetime.now() - cached_time).total_seconds() < 24 * 3600:
+                            age_secs = (datetime.now() - cached_time).total_seconds()
+                            fii_q = (row["fii_q"] or "").strip() if row["fii_q"] else ""
+                            if age_secs < 24 * 3600 and fii_q == expected_q:
+                                needs_update = False
+                            elif age_secs < 12 * 3600 and not fii_q:
+                                # Avoid hammering if already scraped within last 12h and company has no shareholding table
                                 needs_update = False
                         except Exception:
                             pass  # Force refresh if date parsing fails
@@ -1048,7 +1084,7 @@ async def run_background_cache_warmer():
                         )
                         conn.commit()
                     print(f"Background cache warmer: successfully cached {sym}")
-                    await asyncio.sleep(4)  # Paced sleep to prevent API flooding & SQLite locking
+                    await asyncio.sleep(4 + random.uniform(0.5, 2.0))  # Paced sleep with jitter to prevent Screener blocks
 
                     # Warm events cache in background
                     try:
@@ -4175,6 +4211,7 @@ def compute_fii_buying_opportunities(min_delta: float = 0.5, force_refresh: bool
                 "fii_curr": fii_curr,
                 "fii_prev": fii_prev,
                 "fii_delta": fii_delta,
+                "fii_quarter": (str(sh.get("FIIs_quarter") or "").strip() or None),
                 "dii_curr": dii_curr,
                 "dii_delta": dii_delta,
             })
@@ -4297,7 +4334,7 @@ def compute_fii_buying_opportunities(min_delta: float = 0.5, force_refresh: bool
                 "high52": h52_val,
                 "low52": l52_val,
                 "score": round(score_val, 1),
-                "quarter": latest_q_map.get(clean_sym, "Latest Qtr"),
+                "quarter": c.get("fii_quarter") or latest_q_map.get(clean_sym, "Latest Qtr"),
                 "updated_at": c["updated_at"],
             })
 

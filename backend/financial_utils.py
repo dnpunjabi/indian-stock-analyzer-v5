@@ -34,6 +34,9 @@ import urllib.parse
 from datetime import datetime, timedelta
 from cachetools import TTLCache
 import threading
+import os
+import sqlite3
+import time
 
 _profile_cache = TTLCache(maxsize=200, ttl=300)
 _cache_lock = threading.Lock()
@@ -76,16 +79,59 @@ def normalize_symbol(symbol: str) -> str:
 _screener_scraper = None
 _scraper_lock = threading.Lock()
 
+# Circuit breaker for Screener.in 403/429 rate-limit protection
+_screener_cb_lock = threading.Lock()
+_screener_cb_failures = 0
+_screener_cb_open_until = 0.0
+_SCREENER_CB_THRESHOLD = 3
+_SCREENER_CB_COOLDOWN_SECS = 600  # 10 minutes
+_screener_path_cache = {}
+_screener_path_lock = threading.Lock()
+
+
+def is_screener_circuit_open() -> bool:
+    """Returns True when Screener.in circuit breaker is temporarily open due to 403/429 blocks."""
+    with _screener_cb_lock:
+        return time.time() < _screener_cb_open_until
+
+
+def _record_screener_status(status_code: int) -> None:
+    global _screener_cb_failures, _screener_cb_open_until
+    with _screener_cb_lock:
+        if status_code == 200:
+            _screener_cb_failures = 0
+        elif status_code in (403, 429):
+            _screener_cb_failures += 1
+            if _screener_cb_failures >= _SCREENER_CB_THRESHOLD:
+                _screener_cb_open_until = time.time() + _SCREENER_CB_COOLDOWN_SECS
+                print(
+                    f"Screener.in circuit breaker OPEN for {_SCREENER_CB_COOLDOWN_SECS}s "
+                    f"after {_screener_cb_failures} consecutive {status_code} responses."
+                )
+
+
+def _synthetic_429_response(url: str) -> requests.Response:
+    resp = requests.Response()
+    resp.status_code = 429
+    resp.url = url
+    resp._content = b"Screener.in circuit breaker open"
+    return resp
+
+
 def make_screener_request(url: str, headers: dict = None, cookies: dict = None, timeout: int = 4) -> requests.Response:
     """
     Centralized HTTP requester for Screener.in.
-    Uses cloudscraper with tight timeouts (capped at 4s) to prevent cloud VM thread pool starvation.
+    Uses cloudscraper with tight timeouts (capped at 4s) to prevent cloud VM thread pool starvation,
+    plus a 403/429 circuit breaker to avoid IP bans.
     """
     global _screener_scraper
-    
+
+    if is_screener_circuit_open():
+        return _synthetic_429_response(url)
+
     # Cap timeout to prevent multi-second thread pool hangs on Cloudflare blocks
     req_timeout = (2, min(timeout, 4))
-    
+
     # Lazily initialize cloudscraper safely across threads
     if _screener_scraper is None:
         with _scraper_lock:
@@ -93,7 +139,7 @@ def make_screener_request(url: str, headers: dict = None, cookies: dict = None, 
                 try:
                     import cloudscraper
                     _screener_scraper = cloudscraper.create_scraper()
-                except Exception as scraper_init_err:
+                except Exception:
                     _screener_scraper = False
 
     # Attempt to request using cloudscraper if successfully initialized
@@ -101,18 +147,25 @@ def make_screener_request(url: str, headers: dict = None, cookies: dict = None, 
         try:
             res = _screener_scraper.get(url, headers=headers, cookies=cookies, timeout=req_timeout)
             if res.status_code == 429 and cookies:
+                # Retry once without user session cookie in case cookie itself is rate-limited
                 res = _screener_scraper.get(url, headers=headers, timeout=req_timeout)
+            _record_screener_status(res.status_code)
             return res
         except Exception:
             pass  # Fallback to standard requests below
 
-    # Fallback to standard requests if cloudscraper fails
+    # Fallback to standard requests if cloudscraper is unavailable or threw a transport error
     try:
         if cookies:
             res = requests.get(url, headers=headers, cookies=cookies, timeout=req_timeout)
-            if res.status_code != 429:
+            if res.status_code == 429:
+                _record_screener_status(res.status_code)
                 return res
-        return requests.get(url, headers=headers, timeout=req_timeout)
+            _record_screener_status(res.status_code)
+            return res
+        res = requests.get(url, headers=headers, timeout=req_timeout)
+        _record_screener_status(res.status_code)
+        return res
     except Exception as e:
         raise e
 
@@ -525,26 +578,65 @@ def fetch_screener_data(symbol: str) -> dict:
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
     }
     
-    # Resolve correct Screener URL path using search suggestion API to handle custom slugs (e.g. TMCV for Tata Motors)
+    # Resolve correct Screener URL path (cached slug first, search API fallback)
     resolved_path = None
-    search_url = f"https://www.screener.in/api/company/search/?q={requests.utils.quote(base_symbol)}"
-    try:
-        search_res = make_screener_request(search_url, headers=headers, timeout=5)
-        if search_res.status_code == 200:
-            results = search_res.json()
-            if results and len(results) > 0:
-                # Find a close match
-                for item in results:
-                    url_val = item.get("url", "").lower()
-                    name_val = item.get("name", "").lower()
-                    b_sym_lower = base_symbol.lower()
-                    if b_sym_lower in url_val or b_sym_lower in name_val:
-                        resolved_path = item.get("url")
-                        break
-                if not resolved_path:
-                    resolved_path = results[0].get("url")
-    except Exception as search_err:
-        print(f"Screener search suggest query failed in fetch_screener_data for '{base_symbol}': {search_err}")
+    with _screener_path_lock:
+        resolved_path = _screener_path_cache.get(base_symbol)
+
+    db_path_local = os.path.join(
+        os.environ.get("DATABASE_DIR", os.path.join(os.path.dirname(__file__), "data")),
+        "watchlist_database.db",
+    )
+    if not resolved_path and os.path.exists(db_path_local):
+        try:
+            conn_slug = sqlite3.connect(db_path_local)
+            cur_slug = conn_slug.cursor()
+            cur_slug.execute(
+                "SELECT screener_path FROM screener_universe WHERE base_symbol = ? OR symbol = ? LIMIT 1",
+                (base_symbol, f"{base_symbol}.NS"),
+            )
+            slug_row = cur_slug.fetchone()
+            conn_slug.close()
+            if slug_row and slug_row[0]:
+                resolved_path = slug_row[0]
+                with _screener_path_lock:
+                    _screener_path_cache[base_symbol] = resolved_path
+        except Exception:
+            pass
+
+    if not resolved_path:
+        search_url = f"https://www.screener.in/api/company/search/?q={requests.utils.quote(base_symbol)}"
+        try:
+            search_res = make_screener_request(search_url, headers=headers, timeout=5)
+            if search_res.status_code == 200:
+                results = search_res.json()
+                if results and len(results) > 0:
+                    for item in results:
+                        url_val = item.get("url", "").lower()
+                        name_val = item.get("name", "").lower()
+                        b_sym_lower = base_symbol.lower()
+                        if b_sym_lower in url_val or b_sym_lower in name_val:
+                            resolved_path = item.get("url")
+                            break
+                    if not resolved_path:
+                        resolved_path = results[0].get("url")
+        except Exception as search_err:
+            print(f"Screener search suggest query failed in fetch_screener_data for '{base_symbol}': {search_err}")
+
+        if resolved_path:
+            with _screener_path_lock:
+                _screener_path_cache[base_symbol] = resolved_path
+            if os.path.exists(db_path_local):
+                try:
+                    conn_slug = sqlite3.connect(db_path_local)
+                    conn_slug.execute(
+                        "UPDATE screener_universe SET screener_path = ? WHERE base_symbol = ? OR symbol = ?",
+                        (resolved_path, base_symbol, f"{base_symbol}.NS"),
+                    )
+                    conn_slug.commit()
+                    conn_slug.close()
+                except Exception:
+                    pass
         
     if resolved_path:
         url = f"https://www.screener.in{resolved_path}"
@@ -724,6 +816,13 @@ def fetch_screener_data(symbol: str) -> dict:
         if sh_section:
             sh_table = sh_section.select_one("table")
             if sh_table:
+                sh_headers = [th.get_text(strip=True) for th in sh_table.select("thead th")]
+                q_labels = [h for h in sh_headers if h]
+                if q_labels:
+                    result["shareholding"]["FIIs_quarter"] = q_labels[-1]
+                    if len(q_labels) >= 2:
+                        result["shareholding"]["FIIs_prev_quarter"] = q_labels[-2]
+
                 rows = sh_table.select("tbody tr")
                 for row in rows:
                     cells = row.select("td")
