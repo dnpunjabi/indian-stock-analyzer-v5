@@ -1,0 +1,433 @@
+import json
+import os
+import sqlite3
+from datetime import datetime, timedelta
+from typing import Any, Dict, List, Optional
+
+import pandas as pd
+import yfinance as yf
+
+
+def _get_db_path() -> str:
+    db_dir = os.environ.get(
+        "DATABASE_DIR",
+        os.path.join(os.path.dirname(__file__), "data"),
+    )
+    return os.path.join(db_dir, "watchlist_database.db")
+
+
+def _clean_base_symbol(symbol: str) -> str:
+    if not symbol:
+        return ""
+    s = symbol.strip().upper()
+    if s.startswith("^") or "DUMMY" in s:
+        return ""
+    return s.split(".")[0].strip()
+
+
+def _to_yf_symbol(raw_symbol: str, base_symbol: str) -> str:
+    s = (raw_symbol or "").strip().upper()
+    if s.endswith(".NS") or s.endswith(".BO"):
+        return s
+    return f"{base_symbol}.NS"
+
+
+def _safe_float(val: Any) -> Optional[float]:
+    if val is None or val == "" or val == "N/A":
+        return None
+    try:
+        f = float(val)
+        return None if pd.isna(f) else f
+    except Exception:
+        return None
+
+
+def collect_unique_portfolio_watchlist_symbols(db_path: Optional[str] = None) -> List[Dict[str, Any]]:
+    """
+    Collects and deduplicates symbols across portfolio_items and all watchlists.
+    Portfolio holdings are ordered first, followed by watchlist-only stocks.
+    """
+    path = db_path or _get_db_path()
+    if not os.path.exists(path):
+        return []
+
+    merged: Dict[str, Dict[str, Any]] = {}
+    conn = sqlite3.connect(path)
+    conn.row_factory = sqlite3.Row
+    try:
+        cur = conn.cursor()
+
+        # 1. Portfolio items
+        try:
+            cur.execute("SELECT DISTINCT symbol FROM portfolio_items WHERE symbol IS NOT NULL AND symbol != ''")
+            for row in cur.fetchall():
+                raw = row["symbol"]
+                base = _clean_base_symbol(raw)
+                if not base:
+                    continue
+                entry = merged.setdefault(base, {
+                    "symbol": base,
+                    "yf_symbol": _to_yf_symbol(raw, base),
+                    "in_portfolio": False,
+                    "watchlists": [],
+                    "pe_ratio": None,
+                })
+                entry["in_portfolio"] = True
+        except Exception:
+            pass
+
+        # 2. Watchlist items (with watchlist name)
+        try:
+            cur.execute("""
+                SELECT wi.symbol, w.name AS wl_name
+                FROM watchlist_items wi
+                LEFT JOIN watchlists w ON wi.watchlist_id = w.id
+                WHERE wi.symbol IS NOT NULL AND wi.symbol != ''
+            """)
+            for row in cur.fetchall():
+                raw = row["symbol"]
+                base = _clean_base_symbol(raw)
+                if not base:
+                    continue
+                entry = merged.setdefault(base, {
+                    "symbol": base,
+                    "yf_symbol": _to_yf_symbol(raw, base),
+                    "in_portfolio": False,
+                    "watchlists": [],
+                    "pe_ratio": None,
+                })
+                wl_name = (row["wl_name"] or "Watchlist").strip()
+                if wl_name and wl_name not in entry["watchlists"]:
+                    entry["watchlists"].append(wl_name)
+        except Exception:
+            pass
+
+        # 3. Enrich TTM PE from cached_profiles (0 extra network calls)
+        if merged:
+            try:
+                cur.execute("SELECT symbol, profile_json FROM cached_profiles")
+                pe_map: Dict[str, float] = {}
+                for row in cur.fetchall():
+                    base = _clean_base_symbol(row["symbol"])
+                    if base not in merged or not row["profile_json"]:
+                        continue
+                    try:
+                        p = json.loads(row["profile_json"])
+                        fund = p.get("fundamentals") or {}
+                        ratios = p.get("ratios") or {}
+                        pe = _safe_float(fund.get("pe_ratio")) or _safe_float(ratios.get("Stock P/E"))
+                        if pe is not None and pe > 0:
+                            pe_map[base] = round(pe, 1)
+                    except Exception:
+                        continue
+                for base, pe_val in pe_map.items():
+                    merged[base]["pe_ratio"] = pe_val
+            except Exception:
+                pass
+    finally:
+        conn.close()
+
+    items = list(merged.values())
+    items.sort(key=lambda x: (0 if x["in_portfolio"] else 1, x["symbol"]))
+    return items
+
+
+def _calc_rsi(close: pd.Series, period: int = 14) -> Optional[float]:
+    if len(close) < period + 1:
+        return None
+    delta = close.diff()
+    gain = delta.clip(lower=0.0)
+    loss = -delta.clip(upper=0.0)
+    avg_gain = gain.ewm(alpha=1.0 / period, min_periods=period, adjust=False).mean()
+    avg_loss = loss.ewm(alpha=1.0 / period, min_periods=period, adjust=False).mean()
+    last_loss = _safe_float(avg_loss.iloc[-1])
+    last_gain = _safe_float(avg_gain.iloc[-1])
+    if last_loss is None or last_gain is None:
+        return None
+    if last_loss == 0:
+        return 100.0
+    rs = last_gain / last_loss
+    return round(100.0 - (100.0 / (1.0 + rs)), 1)
+
+
+def compute_tech_digest_snapshot(symbols_meta: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """
+    Fetches 1Y daily OHLCV in a single yfinance batch and computes 20/50/100/200 DMA & EMA,
+    % distance from each average, fresh crossovers, RSI-14, Volume ratio, 1D/1M %, and 52W High/Low distance.
+    """
+    if not symbols_meta:
+        return []
+
+    yf_syms = [s["yf_symbol"] for s in symbols_meta]
+    raw_df = yf.download(yf_syms, period="1y", progress=False, group_by="ticker", threads=True)
+    if raw_df is None or raw_df.empty:
+        return []
+
+    is_multi = isinstance(raw_df.columns, pd.MultiIndex)
+    results: List[Dict[str, Any]] = []
+    periods = (20, 50, 100, 200)
+
+    for meta in symbols_meta:
+        yf_sym = meta["yf_symbol"]
+        try:
+            if is_multi:
+                if yf_sym not in raw_df.columns.get_level_values(0):
+                    continue
+                df = raw_df[yf_sym].copy()
+            else:
+                df = raw_df.copy()
+
+            df = df.dropna(subset=["Close"])
+            if len(df) < 2:
+                continue
+
+            close = df["Close"].astype(float)
+            high_s = df["High"].astype(float) if "High" in df.columns else close
+            low_s = df["Low"].astype(float) if "Low" in df.columns else close
+            vol_s = df["Volume"].astype(float) if "Volume" in df.columns else pd.Series([0.0] * len(df), index=df.index)
+
+            cmp = float(close.iloc[-1])
+            prev_close = float(close.iloc[-2])
+            if cmp <= 0 or prev_close <= 0:
+                continue
+
+            chg_1d = round(((cmp - prev_close) / prev_close) * 100.0, 2)
+            idx_1m = max(0, len(close) - 22)
+            base_1m = float(close.iloc[idx_1m])
+            move_1m = round(((cmp - base_1m) / base_1m) * 100.0, 2) if base_1m > 0 else 0.0
+
+            high_52w = float(high_s.max())
+            low_52w = float(low_s.min())
+            dist_52w_h = round(((cmp - high_52w) / high_52w) * 100.0, 1) if high_52w > 0 else 0.0
+            dist_52w_l = round(((cmp - low_52w) / low_52w) * 100.0, 1) if low_52w > 0 else 0.0
+
+            rsi_val = _calc_rsi(close, 14)
+
+            vol_today = float(vol_s.iloc[-1]) if len(vol_s) else 0.0
+            vol_avg20 = float(vol_s.tail(20).mean()) if len(vol_s) >= 5 else 0.0
+            vol_ratio = round(vol_today / vol_avg20, 2) if vol_avg20 > 0 else 1.0
+
+            sma_info: Dict[int, Dict[str, Any]] = {}
+            ema_info: Dict[int, Dict[str, Any]] = {}
+            triggers: List[str] = []
+
+            for n in periods:
+                if len(close) >= n:
+                    sma_series = close.rolling(n).mean()
+                    s_curr = _safe_float(sma_series.iloc[-1])
+                    s_prev = _safe_float(sma_series.iloc[-2]) if len(sma_series) >= 2 else None
+                    if s_curr and s_curr > 0:
+                        dist_s = round(((cmp - s_curr) / s_curr) * 100.0, 1)
+                        above_s = cmp >= s_curr
+                        cross_s = None
+                        if s_prev and s_prev > 0:
+                            if prev_close <= s_prev and cmp > s_curr:
+                                cross_s = "ABOVE"
+                                triggers.append(f"Crossed Above {n} DMA")
+                            elif prev_close >= s_prev and cmp < s_curr:
+                                cross_s = "BELOW"
+                                triggers.append(f"Broke Below {n} DMA")
+                        sma_info[n] = {"val": s_curr, "dist": dist_s, "above": above_s, "cross": cross_s}
+
+                # EMA can be computed if we have at least n bars for reliable smoothing
+                if len(close) >= n:
+                    ema_series = close.ewm(span=n, adjust=False).mean()
+                    e_curr = _safe_float(ema_series.iloc[-1])
+                    e_prev = _safe_float(ema_series.iloc[-2]) if len(ema_series) >= 2 else None
+                    if e_curr and e_curr > 0:
+                        dist_e = round(((cmp - e_curr) / e_curr) * 100.0, 1)
+                        above_e = cmp >= e_curr
+                        cross_e = None
+                        if e_prev and e_prev > 0:
+                            if prev_close <= e_prev and cmp > e_curr:
+                                cross_e = "ABOVE"
+                                triggers.append(f"Crossed Above {n} EMA")
+                            elif prev_close >= e_prev and cmp < e_curr:
+                                cross_e = "BELOW"
+                                triggers.append(f"Broke Below {n} EMA")
+                        ema_info[n] = {"val": e_curr, "dist": dist_e, "above": above_e, "cross": cross_e}
+
+            # Golden / Death Cross (50 SMA vs 200 SMA)
+            if len(close) >= 201:
+                s50_s = close.rolling(50).mean()
+                s200_s = close.rolling(200).mean()
+                s50_c, s50_p = _safe_float(s50_s.iloc[-1]), _safe_float(s50_s.iloc[-2])
+                s200_c, s200_p = _safe_float(s200_s.iloc[-1]), _safe_float(s200_s.iloc[-2])
+                if all(v is not None for v in (s50_c, s50_p, s200_c, s200_p)):
+                    if s50_p <= s200_p and s50_c > s200_c:
+                        triggers.append("✨ Golden Cross (50>200 DMA)")
+                    elif s50_p >= s200_p and s50_c < s200_c:
+                        triggers.append("💀 Death Cross (50<200 DMA)")
+
+            if rsi_val is not None:
+                if rsi_val >= 70.0:
+                    triggers.append(f"RSI Overbought ({rsi_val:.1f})")
+                elif rsi_val <= 30.0:
+                    triggers.append(f"RSI Oversold ({rsi_val:.1f})")
+
+            if vol_ratio >= 1.8:
+                triggers.append(f"Vol Surge ({vol_ratio:.1f}x)")
+
+            if -3.0 <= dist_52w_h <= 0.0:
+                triggers.append(f"🔥 Near 52W High ({dist_52w_h:.1f}%)")
+            elif 0.0 <= dist_52w_l <= 5.0:
+                triggers.append(f"⚠️ Near 52W Low (+{dist_52w_l:.1f}%)")
+
+            results.append({
+                "symbol": meta["symbol"],
+                "in_portfolio": meta["in_portfolio"],
+                "watchlists": meta["watchlists"],
+                "pe_ratio": meta.get("pe_ratio"),
+                "cmp": round(cmp, 1),
+                "chg_1d": chg_1d,
+                "move_1m": move_1m,
+                "rsi": rsi_val,
+                "vol_ratio": vol_ratio,
+                "dist_52w_h": dist_52w_h,
+                "dist_52w_l": dist_52w_l,
+                "sma": sma_info,
+                "ema": ema_info,
+                "triggers": triggers,
+            })
+        except Exception:
+            continue
+
+    return results
+
+
+def _format_ma_line(label: str, ma_dict: Dict[int, Dict[str, Any]]) -> str:
+    parts = []
+    for n in (20, 50, 100, 200):
+        info = ma_dict.get(n)
+        if not info:
+            parts.append(f"⚪{n}(N/A)")
+        else:
+            dot = "🟢" if info["above"] else "🔴"
+            d = info["dist"]
+            parts.append(f"{dot}{n}({'+' if d >= 0 else ''}{d:.1f}%)")
+    return f"  {label}: " + " ".join(parts)
+
+
+def _source_tag(entry: Dict[str, Any]) -> str:
+    tags = []
+    if entry.get("in_portfolio"):
+        tags.append("💼 PF")
+    wls = entry.get("watchlists") or []
+    if wls:
+        wl_txt = ", ".join(wls[:2]) + (f" +{len(wls) - 2}" if len(wls) > 2 else "")
+        tags.append(f"📋 {wl_txt}")
+    return " + ".join(tags) if tags else "📋 Watchlist"
+
+
+def format_tech_digest_messages(
+    entries: List[Dict[str, Any]],
+    format_mode: str = "triggers_matrix",
+    max_chars: int = 3500,
+) -> List[str]:
+    """Formats the deduplicated technical digest into <=3500-char WhatsApp message chunks."""
+    now_ist = datetime.utcnow() + timedelta(hours=5, minutes=30)
+    date_label = now_ist.strftime("%d %b %Y, %I:%M %p IST")
+
+    if not entries:
+        return [
+            f"📊 *DAILY TECHNICAL DIGEST* ({date_label})\n"
+            "━━━━━━━━━━━━━━━━━━━━\n"
+            "No stocks found in your Portfolio or Watchlists."
+        ]
+
+    total = len(entries)
+    above_200 = sum(1 for e in entries if e["sma"].get(200, {}).get("above"))
+    ob_count = sum(1 for e in entries if e["rsi"] is not None and e["rsi"] >= 70.0)
+    os_count = sum(1 for e in entries if e["rsi"] is not None and e["rsi"] <= 30.0)
+    triggered = [e for e in entries if e["triggers"]]
+
+    header = (
+        f"📊 *DAILY TECHNICAL DIGEST* ({date_label})\n"
+        f"📌 *{total}* Unique Stocks (PF + Watchlists)\n"
+        f"📈 Above 200 DMA: *{above_200}/{total}* • 🔴 OB: *{ob_count}* • 🟢 OS: *{os_count}*\n"
+        "━━━━━━━━━━━━━━━━━━━━\n"
+    )
+
+    trigger_lines: List[str] = ["🚨 *ACTIONABLE TRIGGERS TODAY*"]
+    if triggered:
+        for e in triggered:
+            src = _source_tag(e)
+            t_str = " | ".join(e["triggers"][:3])
+            trigger_lines.append(f"• *{e['symbol']}* ({src}): {t_str}")
+    else:
+        trigger_lines.append("• No fresh DMA/EMA crosses or RSI extremes today.")
+
+    trigger_block = "\n".join(trigger_lines)
+
+    if format_mode == "triggers_only":
+        full_msg = header + trigger_block + "\n━━━━━━━━━━━━━━━━━━━━\n_Reply `TECH DIGEST` anytime for full matrix._"
+        return [full_msg[:4000]]
+
+    # Build full matrix blocks per stock
+    matrix_header = (
+        "\n━━━━━━━━━━━━━━━━━━━━\n"
+        "📋 *TECHNICAL MATRIX (20·50·100·200)*\n"
+        "_🟢 Above | 🔴 Below | % = Dist from MA_\n"
+    )
+    stock_blocks: List[str] = []
+    for e in entries:
+        src = _source_tag(e)
+        pe_txt = f" | PE: {e['pe_ratio']:.1f}" if e.get("pe_ratio") else ""
+        chg_s = f"{'+' if e['chg_1d'] >= 0 else ''}{e['chg_1d']:.1f}%"
+        m1_s = f"{'+' if e['move_1m'] >= 0 else ''}{e['move_1m']:.1f}%"
+        rsi_s = f"{e['rsi']:.1f}" if e["rsi"] is not None else "N/A"
+        block = (
+            f"• *{e['symbol']}* ({src}) ₹{e['cmp']:,.1f} ({chg_s} | 1M {m1_s}{pe_txt})\n"
+            + _format_ma_line("DMA", e["sma"]) + "\n"
+            + _format_ma_line("EMA", e["ema"]) + "\n"
+            + f"  RSI: {rsi_s} | Vol: {e['vol_ratio']:.1f}x | 52W: H {e['dist_52w_h']:.1f}% / L +{e['dist_52w_l']:.1f}%"
+        )
+        stock_blocks.append(block)
+
+    # Chunk cleanly without cutting any stock block in half
+    chunks: List[str] = []
+    current = header + trigger_block + matrix_header
+    for idx, blk in enumerate(stock_blocks):
+        candidate = current + ("\n" if not current.endswith("\n") else "") + blk + "\n"
+        if len(candidate) > max_chars and idx > 0:
+            chunks.append(current.rstrip())
+            current = f"📊 *TECHNICAL DIGEST (Cont. {len(chunks) + 1})*\n━━━━━━━━━━━━━━━━━━━━\n" + blk + "\n"
+        else:
+            current = candidate
+
+    if current.strip():
+        chunks.append(current.rstrip())
+
+    return chunks
+
+
+def build_tech_digest_messages(format_mode: str = "triggers_matrix", db_path: Optional[str] = None) -> Dict[str, Any]:
+    meta = collect_unique_portfolio_watchlist_symbols(db_path=db_path)
+    entries = compute_tech_digest_snapshot(meta)
+    messages = format_tech_digest_messages(entries, format_mode=format_mode)
+    return {
+        "total_unique": len(meta),
+        "computed_count": len(entries),
+        "messages": messages,
+    }
+
+
+async def send_tech_digest(format_mode: str = "triggers_matrix") -> Dict[str, Any]:
+    import asyncio
+    from backend.daily_wrapup import send_whatsapp_wrapup
+
+    digest = await asyncio.to_thread(build_tech_digest_messages, format_mode)
+    messages = digest["messages"]
+    last_res: Dict[str, Any] = {"status": "error", "message": "No messages generated"}
+    for msg in messages:
+        last_res = await send_whatsapp_wrapup(msg)
+        if last_res.get("status") != "success":
+            return {**last_res, "total_unique": digest["total_unique"], "messages": messages}
+        await asyncio.sleep(0.6)
+    return {
+        "status": "success",
+        "message_id": last_res.get("message_id"),
+        "chunks_sent": len(messages),
+        "total_unique": digest["total_unique"],
+        "messages": messages,
+    }

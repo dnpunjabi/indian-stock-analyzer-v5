@@ -12382,6 +12382,8 @@ function setupAlertCenter() {
     fetchWhatsAppSettings();
     fetchDailyWrapupSettings();
     setupDailyWrapupListeners();
+    fetchTechDigestSettings();
+    setupTechDigestListeners();
     fetchPremarketSettings();
     setupPremarketListeners();
     fetchWeeklyWrapupSettings();
@@ -13313,6 +13315,127 @@ function setupDailyWrapupListeners() {
         closePreviewBtn.addEventListener('click', () => {
             const previewContainer = document.getElementById('wrapup-preview-container');
             if (previewContainer) previewContainer.style.display = 'none';
+        });
+    }
+}
+
+function applyTechDigestDataToUI(data) {
+    if (!data) return;
+    const enabledToggle = document.getElementById('tech-digest-enabled');
+    const timeSelect = document.getElementById('tech-digest-time');
+    const formatSelect = document.getElementById('tech-digest-format');
+    const lastSentLbl = document.getElementById('tech-digest-last-sent-lbl');
+
+    if (enabledToggle && data.enabled !== undefined) enabledToggle.checked = !!data.enabled;
+    if (timeSelect && data.time) timeSelect.value = data.time;
+    if (formatSelect && data.format) formatSelect.value = data.format;
+    if (lastSentLbl && data.last_sent !== undefined) {
+        lastSentLbl.textContent = data.last_sent ? `Last dispatched: ${data.last_sent}` : "Last dispatched: Never";
+    }
+}
+
+async function saveTechDigestSettingsAuto(showFeedback = false) {
+    const enabled = document.getElementById('tech-digest-enabled')?.checked;
+    const time = document.getElementById('tech-digest-time')?.value;
+    const format = document.getElementById('tech-digest-format')?.value;
+    const payload = { enabled, time, format };
+    try {
+        localStorage.setItem('tech_digest_settings_cache', JSON.stringify(payload));
+    } catch (e) {}
+    try {
+        const response = await fetch('/api/alerts/tech-digest/settings', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+        });
+        if (response.ok && showFeedback) {
+            showToast("Daily Tech Digest schedule saved.", "success");
+        }
+    } catch (err) {
+        console.error("Save tech digest error:", err);
+    }
+}
+
+async function fetchTechDigestSettings() {
+    try {
+        const cached = localStorage.getItem('tech_digest_settings_cache');
+        if (cached) applyTechDigestDataToUI(JSON.parse(cached));
+    } catch (e) {}
+    try {
+        const response = await fetch('/api/alerts/tech-digest/settings');
+        if (!response.ok) return;
+        const data = await response.json();
+        applyTechDigestDataToUI(data);
+        try {
+            localStorage.setItem('tech_digest_settings_cache', JSON.stringify(data));
+        } catch (e) {}
+    } catch (err) {
+        console.error("Failed to fetch tech digest settings:", err);
+    }
+}
+
+function setupTechDigestListeners() {
+    ['tech-digest-enabled', 'tech-digest-time', 'tech-digest-format'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el && !el.dataset.autoBound) {
+            el.dataset.autoBound = 'true';
+            el.addEventListener('change', () => saveTechDigestSettingsAuto(false));
+        }
+    });
+
+    const saveBtn = document.getElementById('save-tech-digest-settings-btn');
+    if (saveBtn && !saveBtn.dataset.bound) {
+        saveBtn.dataset.bound = 'true';
+        saveBtn.addEventListener('click', () => saveTechDigestSettingsAuto(true));
+    }
+
+    const triggerBtn = document.getElementById('trigger-tech-digest-now-btn');
+    if (triggerBtn && !triggerBtn.dataset.bound) {
+        triggerBtn.dataset.bound = 'true';
+        triggerBtn.addEventListener('click', async () => {
+            triggerBtn.disabled = true;
+            const orig = triggerBtn.textContent;
+            triggerBtn.textContent = "⌛ Computing DMA/EMA/RSI...";
+            try {
+                const format = document.getElementById('tech-digest-format')?.value || 'triggers_matrix';
+                const response = await fetch('/api/alerts/tech-digest/trigger', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ format })
+                });
+                const data = await response.json();
+                if (!response.ok) {
+                    showToast(data.detail || "Tech Digest trigger failed.", "error");
+                    return;
+                }
+                const previewContainer = document.getElementById('tech-digest-preview-container');
+                const previewText = document.getElementById('tech-digest-preview-text');
+                if (previewContainer && previewText) {
+                    previewText.textContent = data.message_body || '';
+                    previewContainer.style.display = 'block';
+                }
+                if (data.dispatch_status === "success") {
+                    showToast(`Tech Digest sent (${data.chunks_sent} msg, ${data.total_unique} stocks)!`, "success");
+                } else {
+                    showToast(`Preview ready (WhatsApp: ${data.error || 'skipped'})`, "info");
+                }
+                await fetchTechDigestSettings();
+            } catch (err) {
+                console.error("Tech Digest trigger error:", err);
+                showToast("Failed to compute Tech Digest.", "error");
+            } finally {
+                triggerBtn.disabled = false;
+                triggerBtn.textContent = orig;
+            }
+        });
+    }
+
+    const closeBtn = document.getElementById('close-tech-digest-preview-btn');
+    if (closeBtn && !closeBtn.dataset.bound) {
+        closeBtn.dataset.bound = 'true';
+        closeBtn.addEventListener('click', () => {
+            const pc = document.getElementById('tech-digest-preview-container');
+            if (pc) pc.style.display = 'none';
         });
     }
 }

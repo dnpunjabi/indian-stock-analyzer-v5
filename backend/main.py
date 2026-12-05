@@ -677,6 +677,10 @@ def init_db():
             cursor.execute("INSERT OR IGNORE INTO alert_settings (key, value) VALUES ('daily_wrapup_include_deals', 'true')")
             cursor.execute("INSERT OR IGNORE INTO alert_settings (key, value) VALUES ('daily_wrapup_include_sentiment', 'true')")
             cursor.execute("INSERT OR IGNORE INTO alert_settings (key, value) VALUES ('daily_wrapup_include_breakouts', 'true')")
+            cursor.execute("INSERT OR IGNORE INTO alert_settings (key, value) VALUES ('tech_digest_enabled', 'false')")
+            cursor.execute("INSERT OR IGNORE INTO alert_settings (key, value) VALUES ('tech_digest_time', '17:30')")
+            cursor.execute("INSERT OR IGNORE INTO alert_settings (key, value) VALUES ('tech_digest_format', 'triggers_matrix')")
+            cursor.execute("INSERT OR IGNORE INTO alert_settings (key, value) VALUES ('tech_digest_last_sent', '')")
 
             # Seed default WhatsApp pre-market morning intelligence configurations
             cursor.execute("INSERT OR IGNORE INTO alert_settings (key, value) VALUES ('premarket_alert_enabled', 'false')")
@@ -1263,6 +1267,63 @@ async def run_background_daily_wrapup_scheduler():
             
         await asyncio.sleep(300)  # Sweep every 5 minutes
 
+
+async def run_background_tech_digest_scheduler():
+    """
+    Sweeps every 5 minutes to dispatch the deduplicated Portfolio + Watchlist
+    20/50/100/200 DMA/EMA + RSI + 52W + TTM PE technical digest at the configured IST time (default 17:30).
+    """
+    await asyncio.sleep(25)
+    print("Background WhatsApp Daily Technical Digest scheduler started.")
+    while True:
+        try:
+            enabled = "false"
+            trigger_time_str = "17:30"
+            format_mode = "triggers_matrix"
+            last_sent = ""
+
+            with get_db() as conn:
+                cursor = conn.cursor()
+                cursor.execute(
+                    "SELECT key, value FROM alert_settings WHERE key IN ('tech_digest_enabled', 'tech_digest_time', 'tech_digest_format', 'tech_digest_last_sent')"
+                )
+                for row in cursor.fetchall():
+                    if row["key"] == "tech_digest_enabled":
+                        enabled = row["value"]
+                    elif row["key"] == "tech_digest_time":
+                        trigger_time_str = row["value"]
+                    elif row["key"] == "tech_digest_format":
+                        format_mode = row["value"]
+                    elif row["key"] == "tech_digest_last_sent":
+                        last_sent = row["value"]
+
+            if enabled.lower() == "true":
+                now_ist = datetime.utcnow() + timedelta(hours=5, minutes=30)
+                if now_ist.weekday() < 5:
+                    today_str = now_ist.strftime("%Y-%m-%d")
+                    if last_sent != today_str:
+                        t_parts = trigger_time_str.split(":")
+                        target_minutes = int(t_parts[0]) * 60 + int(t_parts[1])
+                        current_minutes = now_ist.hour * 60 + now_ist.minute
+                        if target_minutes <= current_minutes <= (target_minutes + 120):
+                            print(f"Tech Digest: Scheduled trigger reached ({trigger_time_str} IST). Dispatching...")
+                            from backend.tech_digest import send_tech_digest
+                            res = await send_tech_digest(format_mode=format_mode)
+                            if res.get("status") == "success":
+                                with get_db() as conn:
+                                    conn.execute(
+                                        "INSERT OR REPLACE INTO alert_settings (key, value) VALUES ('tech_digest_last_sent', ?)",
+                                        (today_str,),
+                                    )
+                                    conn.commit()
+                                print(f"Tech Digest: Dispatched {res.get('chunks_sent')} message(s) for {res.get('total_unique')} stocks.")
+                            else:
+                                print(f"Tech Digest: Dispatch failed: {res.get('message')}")
+        except Exception as e:
+            print(f"Tech Digest: Background scheduler error: {e}")
+
+        await asyncio.sleep(300)
+
 async def run_background_closing_bell_scheduler():
     """
     Asynchronous loop running every 60 seconds.
@@ -1413,6 +1474,63 @@ async def run_background_premarket_scheduler():
         await asyncio.sleep(300)  # Sweep every 5 minutes
 
 
+async def run_background_tech_digest_scheduler():
+    """
+    Sweeps every 5 minutes to dispatch the deduplicated Portfolio + Watchlist
+    20/50/100/200 DMA/EMA + RSI + 52W + TTM PE technical digest at the configured IST time (default 17:30).
+    """
+    await asyncio.sleep(25)
+    print("Background WhatsApp Daily Technical Digest scheduler started.")
+    while True:
+        try:
+            enabled = "false"
+            trigger_time_str = "17:30"
+            format_mode = "triggers_matrix"
+            last_sent = ""
+
+            with get_db() as conn:
+                cursor = conn.cursor()
+                cursor.execute(
+                    "SELECT key, value FROM alert_settings WHERE key IN ('tech_digest_enabled', 'tech_digest_time', 'tech_digest_format', 'tech_digest_last_sent')"
+                )
+                for row in cursor.fetchall():
+                    if row["key"] == "tech_digest_enabled":
+                        enabled = row["value"]
+                    elif row["key"] == "tech_digest_time":
+                        trigger_time_str = row["value"]
+                    elif row["key"] == "tech_digest_format":
+                        format_mode = row["value"]
+                    elif row["key"] == "tech_digest_last_sent":
+                        last_sent = row["value"]
+
+            if enabled.lower() == "true":
+                now_ist = datetime.utcnow() + timedelta(hours=5, minutes=30)
+                if now_ist.weekday() < 5:
+                    today_str = now_ist.strftime("%Y-%m-%d")
+                    if last_sent != today_str:
+                        t_parts = trigger_time_str.split(":")
+                        target_minutes = int(t_parts[0]) * 60 + int(t_parts[1])
+                        current_minutes = now_ist.hour * 60 + now_ist.minute
+                        if target_minutes <= current_minutes <= (target_minutes + 120):
+                            print(f"Tech Digest: Scheduled trigger reached ({trigger_time_str} IST). Dispatching...")
+                            from backend.tech_digest import send_tech_digest
+                            res = await send_tech_digest(format_mode=format_mode)
+                            if res.get("status") == "success":
+                                with get_db() as conn:
+                                    conn.execute(
+                                        "INSERT OR REPLACE INTO alert_settings (key, value) VALUES ('tech_digest_last_sent', ?)",
+                                        (today_str,),
+                                    )
+                                    conn.commit()
+                                print(f"Tech Digest: Dispatched {res.get('chunks_sent')} message(s) for {res.get('total_unique')} stocks.")
+                            else:
+                                print(f"Tech Digest: Dispatch failed: {res.get('message')}")
+        except Exception as e:
+            print(f"Tech Digest: Background scheduler error: {e}")
+
+        await asyncio.sleep(300)
+
+
 async def run_background_portfolio_catalyst_scheduler():
     """
     Asynchronous loop that sweeps every 2 minutes.
@@ -1510,6 +1628,63 @@ async def run_background_weekly_wrapup_scheduler():
             print(f"Weekly Wrap-up: Background scheduler loop error: {loop_err}")
             
         await asyncio.sleep(300)  # Sweep every 5 minutes
+
+
+async def run_background_tech_digest_scheduler():
+    """
+    Sweeps every 5 minutes to dispatch the deduplicated Portfolio + Watchlist
+    20/50/100/200 DMA/EMA + RSI + 52W + TTM PE technical digest at the configured IST time (default 17:30).
+    """
+    await asyncio.sleep(25)
+    print("Background WhatsApp Daily Technical Digest scheduler started.")
+    while True:
+        try:
+            enabled = "false"
+            trigger_time_str = "17:30"
+            format_mode = "triggers_matrix"
+            last_sent = ""
+
+            with get_db() as conn:
+                cursor = conn.cursor()
+                cursor.execute(
+                    "SELECT key, value FROM alert_settings WHERE key IN ('tech_digest_enabled', 'tech_digest_time', 'tech_digest_format', 'tech_digest_last_sent')"
+                )
+                for row in cursor.fetchall():
+                    if row["key"] == "tech_digest_enabled":
+                        enabled = row["value"]
+                    elif row["key"] == "tech_digest_time":
+                        trigger_time_str = row["value"]
+                    elif row["key"] == "tech_digest_format":
+                        format_mode = row["value"]
+                    elif row["key"] == "tech_digest_last_sent":
+                        last_sent = row["value"]
+
+            if enabled.lower() == "true":
+                now_ist = datetime.utcnow() + timedelta(hours=5, minutes=30)
+                if now_ist.weekday() < 5:
+                    today_str = now_ist.strftime("%Y-%m-%d")
+                    if last_sent != today_str:
+                        t_parts = trigger_time_str.split(":")
+                        target_minutes = int(t_parts[0]) * 60 + int(t_parts[1])
+                        current_minutes = now_ist.hour * 60 + now_ist.minute
+                        if target_minutes <= current_minutes <= (target_minutes + 120):
+                            print(f"Tech Digest: Scheduled trigger reached ({trigger_time_str} IST). Dispatching...")
+                            from backend.tech_digest import send_tech_digest
+                            res = await send_tech_digest(format_mode=format_mode)
+                            if res.get("status") == "success":
+                                with get_db() as conn:
+                                    conn.execute(
+                                        "INSERT OR REPLACE INTO alert_settings (key, value) VALUES ('tech_digest_last_sent', ?)",
+                                        (today_str,),
+                                    )
+                                    conn.commit()
+                                print(f"Tech Digest: Dispatched {res.get('chunks_sent')} message(s) for {res.get('total_unique')} stocks.")
+                            else:
+                                print(f"Tech Digest: Dispatch failed: {res.get('message')}")
+        except Exception as e:
+            print(f"Tech Digest: Background scheduler error: {e}")
+
+        await asyncio.sleep(300)
 
 _MOVERS_REFRESH_LOCK = None
 
@@ -2633,6 +2808,7 @@ async def startup_warm_caching():
     asyncio.create_task(run_background_market_movers_updater())
     # 4.5 Fire background WhatsApp daily, pre-market & weekly wrap-up schedulers
     asyncio.create_task(run_background_daily_wrapup_scheduler())
+    asyncio.create_task(run_background_tech_digest_scheduler())
     asyncio.create_task(run_background_closing_bell_scheduler())
     asyncio.create_task(run_background_premarket_scheduler())
     asyncio.create_task(run_background_portfolio_catalyst_scheduler())
@@ -8401,6 +8577,92 @@ async def trigger_daily_wrapup(payload: Optional[dict] = None):
         }
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Daily Wrap-up Generation failed: {str(e)}")
+
+
+@app.get("/api/alerts/tech-digest/settings")
+async def get_tech_digest_settings():
+    """Returns Daily Technical Digest schedule and format settings."""
+    enabled = "false"
+    trigger_time = "17:30"
+    format_mode = "triggers_matrix"
+    last_sent = ""
+    with get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute(
+            "SELECT key, value FROM alert_settings WHERE key IN ('tech_digest_enabled', 'tech_digest_time', 'tech_digest_format', 'tech_digest_last_sent')"
+        )
+        for row in cursor.fetchall():
+            if row["key"] == "tech_digest_enabled":
+                enabled = row["value"]
+            elif row["key"] == "tech_digest_time":
+                trigger_time = row["value"]
+            elif row["key"] == "tech_digest_format":
+                format_mode = row["value"]
+            elif row["key"] == "tech_digest_last_sent":
+                last_sent = row["value"]
+    return {
+        "enabled": enabled.lower() == "true",
+        "time": trigger_time or "17:30",
+        "format": format_mode if format_mode in ("triggers_matrix", "triggers_only") else "triggers_matrix",
+        "last_sent": last_sent,
+    }
+
+
+@app.post("/api/alerts/tech-digest/settings")
+async def save_tech_digest_settings(payload: dict):
+    """Updates Daily Technical Digest schedule and format settings."""
+    with get_db() as conn:
+        cursor = conn.cursor()
+        if "enabled" in payload:
+            val = "true" if payload["enabled"] else "false"
+            cursor.execute("INSERT OR REPLACE INTO alert_settings (key, value) VALUES ('tech_digest_enabled', ?)", (val,))
+        if "time" in payload and payload["time"]:
+            cursor.execute("INSERT OR REPLACE INTO alert_settings (key, value) VALUES ('tech_digest_time', ?)", (str(payload["time"]),))
+        if "format" in payload and payload["format"] in ("triggers_matrix", "triggers_only"):
+            cursor.execute("INSERT OR REPLACE INTO alert_settings (key, value) VALUES ('tech_digest_format', ?)", (payload["format"],))
+        conn.commit()
+    return {"status": "success"}
+
+
+@app.post("/api/alerts/tech-digest/trigger")
+async def trigger_tech_digest(payload: Optional[dict] = None):
+    """Manually compiles the deduplicated Portfolio + Watchlist technical digest and dispatches to WhatsApp."""
+    from backend.tech_digest import build_tech_digest_messages
+    from backend.daily_wrapup import send_whatsapp_wrapup
+
+    format_mode = "triggers_matrix"
+    if payload and payload.get("format") in ("triggers_matrix", "triggers_only"):
+        format_mode = payload["format"]
+    try:
+        digest = await asyncio.to_thread(build_tech_digest_messages, format_mode)
+        messages = digest.get("messages") or []
+        wa_token = os.environ.get("WHATSAPP_TOKEN", "")
+        wa_phone_id = os.environ.get("WHATSAPP_PHONE_ID", "")
+        wa_recipient = os.environ.get("WHATSAPP_RECIPIENT", "")
+
+        dispatch_status = "skipped"
+        dispatch_error = None
+        if wa_token and wa_phone_id and wa_recipient:
+            for msg in messages:
+                res = await send_whatsapp_wrapup(msg)
+                dispatch_status = res.get("status", "error")
+                if dispatch_status != "success":
+                    dispatch_error = res.get("message", "Unknown dispatch failure")
+                    break
+                await asyncio.sleep(0.5)
+        else:
+            dispatch_error = "WhatsApp credentials not configured in environment variables."
+
+        return {
+            "status": "success",
+            "total_unique": digest.get("total_unique", 0),
+            "chunks_sent": len(messages),
+            "message_body": "\n\n---\n\n".join(messages),
+            "dispatch_status": dispatch_status,
+            "error": dispatch_error,
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Tech Digest generation failed: {str(e)}")
 
 # ─── PRE-MARKET MORNING INTELLIGENCE WHATSAPP ALERT ROUTES ────────────────────
 

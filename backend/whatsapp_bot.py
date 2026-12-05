@@ -2950,6 +2950,38 @@ def handle_run_fundamental(fund_key: str, recipient: Optional[str] = None, unive
     return send_whatsapp_interactive_buttons(body, buttons=buttons, recipient=recipient)
 
 
+def handle_tech_digest(recipient: Optional[str] = None, format_mode: str = "triggers_matrix") -> Dict[str, Any]:
+    """Compiles and sends the deduplicated Portfolio + Watchlist 20/50/100/200 DMA/EMA + RSI + 52W + PE digest."""
+    try:
+        from backend.tech_digest import build_tech_digest_messages
+        digest = build_tech_digest_messages(format_mode=format_mode)
+        messages = digest.get("messages") or []
+        if not messages:
+            return send_whatsapp_interactive_buttons(
+                "📊 *DAILY TECHNICAL DIGEST*\nNo stocks found in your Portfolio or Watchlists.",
+                buttons=[("nav:menu:main", "🏠 Main Menu")],
+                recipient=recipient,
+            )
+        last_res = {}
+        for idx, msg in enumerate(messages):
+            if idx == len(messages) - 1:
+                last_res = send_whatsapp_interactive_buttons(
+                    msg,
+                    buttons=[("run:tech:digest:triggers", "🚨 Triggers Only"), ("nav:menu:main", "🏠 Main Menu")],
+                    recipient=recipient,
+                )
+            else:
+                last_res = send_whatsapp_text(msg, recipient=recipient)
+        return last_res
+    except Exception as e:
+        logger.error(f"Error generating WhatsApp Tech Digest: {e}", exc_info=True)
+        return send_whatsapp_interactive_buttons(
+            f"⚠️ Failed to compute Tech Digest: {e}",
+            buttons=[("nav:menu:main", "🏠 Main Menu")],
+            recipient=recipient,
+        )
+
+
 def handle_fii_buying(recipient: Optional[str] = None, universe: str = "all", mode: str = "fii") -> Dict[str, Any]:
     """Displays Top 15 NSE stocks with Institutional QoQ stake accumulation >= +0.5% + 0-100 Opportunity Score."""
     uni = (universe or "all").lower().strip()
@@ -11295,6 +11327,10 @@ def dispatch_incoming_whatsapp_message(text_body: str, sender: Optional[str] = N
     elif cleaned.startswith("run:fund:"):
         fund_key = cleaned.replace("run:fund:", "")
         return handle_run_fundamental(fund_key, recipient=sender)
+    elif cleaned == "run:tech:digest:triggers":
+        return handle_tech_digest(recipient=sender, format_mode="triggers_only")
+    elif upper in ["TECH DIGEST", "TECHNICAL DIGEST", "MY RADAR", "PF WATCH", "DMA DIGEST"]:
+        return handle_tech_digest(recipient=sender, format_mode="triggers_matrix")
     elif cleaned == "run:fii:buying":
         return handle_fii_buying(recipient=sender, mode="fii")
     elif cleaned == "run:fii:buying:dii":
