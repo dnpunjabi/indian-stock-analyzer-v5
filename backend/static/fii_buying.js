@@ -15,6 +15,8 @@
 
     let fiiPayload = null;
     let allItems = [];
+    let filteredSortedItems = [];
+    let filterDirty = true;
     let currentPageItems = [];
     let stageFilter = 'ALL'; // 'ALL' | 'EARLY' | 'BREAKOUT' | 'EXTENDED'
     let searchQuery = '';
@@ -29,6 +31,8 @@
     let searchTimer = null;
     let bgPollTimer = null;
     let bgPollAttempts = 0;
+    let prefetchDone = false;
+    let dom = null;
 
     const STAGE_MAP = {
         ALL: 'fii-stage-pill-all',
@@ -79,19 +83,51 @@
         ).join('');
     }
 
+    function getDom() {
+        if (dom && dom.tbody && dom.tbody.isConnected) return dom;
+        dom = {
+            tbody: document.getElementById('fii-buying-table-body'),
+            countBadge: document.getElementById('fii-buying-count-badge'),
+            pagContainer: document.getElementById('fii-buying-pagination'),
+            pageInfo: document.getElementById('fii-buying-page-info'),
+            prevBtn: document.getElementById('fii-buying-prev-btn'),
+            nextBtn: document.getElementById('fii-buying-next-btn'),
+            sizeSel: document.getElementById('fii-buying-pagesize-select'),
+            refreshBtn: document.getElementById('fii-buying-refresh-btn'),
+            syncEl: document.getElementById('fii-buying-sync-time'),
+            searchEl: document.getElementById('fii-buying-search'),
+            pillsBar: document.getElementById('fii-stage-pills-bar'),
+            tabBtn: document.getElementById('tab-fii-buying-btn'),
+            stageBtns: {
+                ALL: document.getElementById(STAGE_MAP.ALL),
+                EARLY: document.getElementById(STAGE_MAP.EARLY),
+                BREAKOUT: document.getElementById(STAGE_MAP.BREAKOUT),
+                EXTENDED: document.getElementById(STAGE_MAP.EXTENDED)
+            },
+            stageCounts: {
+                ALL: document.getElementById('fii-count-all'),
+                EARLY: document.getElementById('fii-count-early'),
+                BREAKOUT: document.getElementById('fii-count-breakout'),
+                EXTENDED: document.getElementById('fii-count-extended')
+            },
+            sortHeaders: Array.from(document.querySelectorAll('#tab-fii-buying .fii-sortable-header'))
+        };
+        return dom;
+    }
+
     function stageBadgeHtml(stage) {
         if (stage === 'EARLY') {
-            return `<span class="signal-badge buy" style="min-width:86px;background:rgba(16,185,129,0.16);color:#10b981;border:1px solid rgba(16,185,129,0.35);">🟢 EARLY</span>`;
+            return `<span class="signal-badge buy fii-stage-badge" style="background:rgba(16,185,129,0.16);color:#10b981;border:1px solid rgba(16,185,129,0.35);">🟢 EARLY</span>`;
         }
         if (stage === 'BREAKOUT') {
-            return `<span class="signal-badge volume-surge" style="min-width:86px;background:rgba(56,189,248,0.16);color:#38bdf8;border:1px solid rgba(56,189,248,0.35);">🚀 BREAKOUT</span>`;
+            return `<span class="signal-badge volume-surge fii-stage-badge" style="background:rgba(56,189,248,0.16);color:#38bdf8;border:1px solid rgba(56,189,248,0.35);">🚀 BREAKOUT</span>`;
         }
-        return `<span class="signal-badge hold" style="min-width:86px;background:rgba(245,158,11,0.16);color:#f59e0b;border:1px solid rgba(245,158,11,0.35);">⚠️ EXTENDED</span>`;
+        return `<span class="signal-badge hold fii-stage-badge" style="background:rgba(245,158,11,0.16);color:#f59e0b;border:1px solid rgba(245,158,11,0.35);">⚠️ EXTENDED</span>`;
     }
 
     function updateStageButtons() {
-        Object.entries(STAGE_MAP).forEach(([key, id]) => {
-            const btn = document.getElementById(id);
+        const d = getDom();
+        Object.entries(d.stageBtns).forEach(([key, btn]) => {
             if (!btn) return;
             const active = stageFilter === key;
             btn.classList.toggle('active', active);
@@ -101,20 +137,16 @@
         });
 
         if (fiiPayload) {
-            const cAll = document.getElementById('fii-count-all');
-            const cEarly = document.getElementById('fii-count-early');
-            const cBreak = document.getElementById('fii-count-breakout');
-            const cExt = document.getElementById('fii-count-extended');
-            if (cAll) cAll.textContent = fiiPayload.total ?? allItems.length;
-            if (cEarly) cEarly.textContent = fiiPayload.early_count ?? 0;
-            if (cBreak) cBreak.textContent = fiiPayload.breakout_count ?? 0;
-            if (cExt) cExt.textContent = fiiPayload.extended_count ?? 0;
+            if (d.stageCounts.ALL) d.stageCounts.ALL.textContent = fiiPayload.total ?? allItems.length;
+            if (d.stageCounts.EARLY) d.stageCounts.EARLY.textContent = fiiPayload.early_count ?? 0;
+            if (d.stageCounts.BREAKOUT) d.stageCounts.BREAKOUT.textContent = fiiPayload.breakout_count ?? 0;
+            if (d.stageCounts.EXTENDED) d.stageCounts.EXTENDED.textContent = fiiPayload.extended_count ?? 0;
         }
     }
 
     function updateSortHeaders() {
-        const headers = document.querySelectorAll('#tab-fii-buying .fii-sortable-header');
-        headers.forEach(h => {
+        const { sortHeaders } = getDom();
+        sortHeaders.forEach(h => {
             const col = h.getAttribute('data-sort');
             const isActive = col === sortCol && sortDir !== 'none';
             const dirSpan = h.querySelector('.sort-direction');
@@ -135,18 +167,12 @@
         });
     }
 
-    function renderFiiBuyingTable() {
-        const tbody = document.getElementById('fii-buying-table-body');
-        const countBadge = document.getElementById('fii-buying-count-badge');
-        const pagContainer = document.getElementById('fii-buying-pagination');
-        if (!tbody) return;
+    function invalidateFilterCache() {
+        filterDirty = true;
+    }
 
-        updateStageButtons();
-        updateSortHeaders();
-
-        if (isLoading && allItems.length === 0) {
-            return;
-        }
+    function getFilteredSortedItems() {
+        if (!filterDirty) return filteredSortedItems;
 
         let filtered = stageFilter === 'ALL'
             ? allItems.slice()
@@ -173,6 +199,25 @@
             });
         }
 
+        filteredSortedItems = filtered;
+        filterDirty = false;
+        return filteredSortedItems;
+    }
+
+    function renderFiiBuyingTable() {
+        const d = getDom();
+        const { tbody, countBadge, pagContainer, pageInfo, prevBtn, nextBtn } = d;
+        if (!tbody) return;
+
+        updateStageButtons();
+        updateSortHeaders();
+
+        if (isLoading && allItems.length === 0) {
+            return;
+        }
+
+        const filtered = getFilteredSortedItems();
+
         if (countBadge) countBadge.textContent = `${filtered.length} Stocks`;
 
         const totalPages = Math.ceil(filtered.length / pageSize) || 1;
@@ -183,10 +228,7 @@
         currentPageItems = filtered.slice(startIdx, startIdx + pageSize);
 
         if (pagContainer) pagContainer.style.display = filtered.length > 0 ? 'flex' : 'none';
-        const pageInfo = document.getElementById('fii-buying-page-info');
         if (pageInfo) pageInfo.textContent = `Page ${currentPage} of ${totalPages} (${filtered.length} total)`;
-        const prevBtn = document.getElementById('fii-buying-prev-btn');
-        const nextBtn = document.getElementById('fii-buying-next-btn');
         if (prevBtn) prevBtn.disabled = currentPage <= 1;
         if (nextBtn) nextBtn.disabled = currentPage >= totalPages;
 
@@ -208,27 +250,20 @@
             const qTag = item.quarter && item.quarter !== 'Latest Qtr' ? item.quarter : 'QoQ';
 
             return `
-                <tr class="technical-scan-row fii-buying-row" data-index="${idx}" data-symbol="${item.symbol}" title="Click for FII & Technical Prospectus" style="border-bottom:1px solid var(--border-glass);height:48px;cursor:pointer;">
-                    <td class="col-hide-mobile" style="padding:8px 12px;color:var(--text-secondary);">${startIdx + idx + 1}</td>
-                    <td style="padding:8px 12px;font-weight:800;color:var(--text-primary);font-family:'Outfit',sans-serif;">
-                        <span>${item.symbol}</span>
+                <tr class="technical-scan-row fii-buying-row" data-index="${idx}" data-symbol="${item.symbol}" title="Click for FII & Technical Prospectus">
+                    <td class="col-hide-mobile fii-cell fii-cell-num">${startIdx + idx + 1}</td>
+                    <td class="fii-cell fii-cell-symbol"><span>${item.symbol}</span></td>
+                    <td class="fii-cell fii-cell-name">${compName}</td>
+                    <td class="col-hide-mobile fii-cell fii-cell-muted">${item.sector || 'N/A'}</td>
+                    <td class="col-hide-mobile fii-cell fii-cell-muted">${item.segment || 'N/A'}</td>
+                    <td class="fii-cell fii-cell-price">${priceDisp}${chgDisp}</td>
+                    <td class="fii-cell fii-cell-delta">
+                        <div class="fii-delta-val">+${fiiDelta.toFixed(2)}%</div>
+                        <div class="fii-delta-sub">${fiiPrev}% → ${fiiCurr}% (${qTag})</div>
                     </td>
-                    <td style="padding:8px 12px;color:var(--text-secondary);max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${compName}</td>
-                    <td class="col-hide-mobile" style="padding:8px 12px;color:var(--text-secondary);">${item.sector || 'N/A'}</td>
-                    <td class="col-hide-mobile" style="padding:8px 12px;color:var(--text-secondary);">${item.segment || 'N/A'}</td>
-                    <td style="padding:8px 12px;text-align:right;font-family:'Inter',monospace;font-weight:700;color:var(--text-primary);">
-                        ${priceDisp}
-                        ${chgDisp}
-                    </td>
-                    <td style="padding:8px 12px;text-align:right;font-family:'Inter',monospace;">
-                        <div style="font-weight:800;color:#10b981;">+${fiiDelta.toFixed(2)}%</div>
-                        <div style="font-size:11px;color:var(--text-muted);">${fiiPrev}% → ${fiiCurr}% (${qTag})</div>
-                    </td>
-                    <td style="padding:8px 12px;text-align:right;font-family:'Inter',monospace;font-weight:700;color:${m1Color};">
-                        ${m1 >= 0 ? '+' : ''}${m1.toFixed(2)}%
-                    </td>
-                    <td style="padding:8px 12px;text-align:center;">
-                        <div style="display:flex;align-items:center;justify-content:center;gap:8px;">
+                    <td class="fii-cell fii-cell-impact" style="color:${m1Color};">${m1 >= 0 ? '+' : ''}${m1.toFixed(2)}%</td>
+                    <td class="fii-cell fii-cell-opp">
+                        <div class="fii-opp-wrap">
                             ${stageBadgeHtml(item.stage)}
                             <div class="wl-quick-add-wrap">
                                 <button type="button" class="wl-quick-add-btn" title="Quick Add to Watchlist">+</button>
@@ -242,12 +277,14 @@
     }
 
     function wireControlsOnce() {
-        const searchEl = document.getElementById('fii-buying-search');
+        const d = getDom();
+        const { searchEl, pillsBar, sortHeaders, tbody, prevBtn, nextBtn, sizeSel, refreshBtn, tabBtn } = d;
         if (searchEl && !searchEl.dataset.fiiWired) {
             searchEl.dataset.fiiWired = 'true';
             searchEl.addEventListener('input', (e) => {
                 searchQuery = e.target.value || '';
                 currentPage = 1;
+                invalidateFilterCache();
                 if (searchTimer) clearTimeout(searchTimer);
                 if (!searchQuery.trim()) {
                     renderFiiBuyingTable();
@@ -266,12 +303,12 @@
                     }
                     searchQuery = searchEl.value || '';
                     currentPage = 1;
+                    invalidateFilterCache();
                     renderFiiBuyingTable();
                 }
             });
         }
 
-        const pillsBar = document.getElementById('fii-stage-pills-bar');
         if (pillsBar && !pillsBar.dataset.fiiWired) {
             pillsBar.dataset.fiiWired = 'true';
             pillsBar.addEventListener('click', (e) => {
@@ -281,23 +318,24 @@
                 if (!stageKey || !STAGE_MAP[stageKey]) return;
                 stageFilter = stageKey;
                 currentPage = 1;
+                invalidateFilterCache();
                 renderFiiBuyingTable();
             });
         } else {
-            Object.entries(STAGE_MAP).forEach(([key, id]) => {
-                const btn = document.getElementById(id);
+            Object.entries(d.stageBtns).forEach(([key, btn]) => {
                 if (btn && !btn.dataset.fiiWired) {
                     btn.dataset.fiiWired = 'true';
                     btn.addEventListener('click', () => {
                         stageFilter = key;
                         currentPage = 1;
+                        invalidateFilterCache();
                         renderFiiBuyingTable();
                     });
                 }
             });
         }
 
-        document.querySelectorAll('#tab-fii-buying .fii-sortable-header').forEach(h => {
+        sortHeaders.forEach(h => {
             if (!h.dataset.fiiWired) {
                 h.dataset.fiiWired = 'true';
                 h.addEventListener('click', () => {
@@ -311,12 +349,12 @@
                         sortDir = (col === 'fii_delta' || col === 'price' || col === 'move_1m_pct') ? 'desc' : 'asc';
                     }
                     currentPage = 1;
+                    invalidateFilterCache();
                     renderFiiBuyingTable();
                 });
             }
         });
 
-        const tbody = document.getElementById('fii-buying-table-body');
         if (tbody && !tbody.dataset.fiiWired) {
             tbody.dataset.fiiWired = 'true';
             tbody.addEventListener('click', async (e) => {
@@ -358,7 +396,7 @@
                     const sym = row ? row.getAttribute('data-symbol') : '';
                     if (!menu || !sym) return;
                     const isShown = menu.classList.contains('show');
-                    document.querySelectorAll('.wl-dropdown-menu').forEach(m => m.classList.remove('show'));
+                    tbody.querySelectorAll('.wl-dropdown-menu.show').forEach(m => m.classList.remove('show'));
                     if (!isShown) {
                         const rect = wlBtn.getBoundingClientRect();
                         if (window.innerHeight - rect.bottom < 160) {
@@ -386,10 +424,10 @@
             });
         }
 
-        const prevBtn = document.getElementById('fii-buying-prev-btn');
-        const nextBtn = document.getElementById('fii-buying-next-btn');
-        const sizeSel = document.getElementById('fii-buying-pagesize-select');
-        const refreshBtn = document.getElementById('fii-buying-refresh-btn');
+        if (tabBtn && !tabBtn.dataset.fiiPrefetchWired) {
+            tabBtn.dataset.fiiPrefetchWired = 'true';
+            tabBtn.addEventListener('pointerenter', prefetchFiiBuying, { passive: true, once: true });
+        }
 
         if (prevBtn && !prevBtn.dataset.fiiWired) {
             prevBtn.dataset.fiiWired = 'true';
@@ -427,9 +465,10 @@
         if (!data || !Array.isArray(data.items)) return;
         fiiPayload = data;
         allItems = prepareItems(data.items);
+        invalidateFilterCache();
         lastLoadedAt = Date.now();
 
-        const syncEl = document.getElementById('fii-buying-sync-time');
+        const { syncEl } = getDom();
         if (syncEl && data.synced_at) {
             syncEl.textContent = data.refreshing
                 ? `Synced: ${data.synced_at} (live sync...)`
@@ -454,7 +493,16 @@
         bgPollTimer = setTimeout(async () => {
             bgPollTimer = null;
             try {
-                const fresh = await fetchApiJson('/api/fii-buying?min_delta=0.5');
+                const sinceParam = (fiiPayload && fiiPayload.synced_at)
+                    ? `&since=${encodeURIComponent(fiiPayload.synced_at)}`
+                    : '';
+                const fresh = await fetchApiJson(`/api/fii-buying?min_delta=0.5${sinceParam}`);
+                if (fresh && fresh.status === 'unchanged') {
+                    if (fresh.refreshing && bgPollAttempts < 4) {
+                        scheduleBackgroundLivePoll();
+                    }
+                    return;
+                }
                 if (fresh && Array.isArray(fresh.items)) {
                     applyPayload(fresh, true);
                     if (fresh.refreshing && bgPollAttempts < 4) {
@@ -466,10 +514,45 @@
     }
 
     function setRefreshBtnBusy(busy) {
-        const refreshBtn = document.getElementById('fii-buying-refresh-btn');
+        const { refreshBtn } = getDom();
         if (!refreshBtn) return;
         refreshBtn.disabled = busy;
         refreshBtn.textContent = busy ? '↻ Syncing...' : '↻ Refresh FII Scan';
+    }
+
+    function prefetchFiiBuying() {
+        if (prefetchDone || allItems.length > 0 || inFlightLoad || isLoading) return;
+        prefetchDone = true;
+        try {
+            const rawCached = localStorage.getItem(SWR_CACHE_KEY);
+            if (rawCached) {
+                const cached = JSON.parse(rawCached);
+                if (cached && Array.isArray(cached.items) && cached.items.length > 0) {
+                    fiiPayload = { ...cached, refreshing: true, is_stale: true };
+                    allItems = prepareItems(cached.items);
+                    invalidateFilterCache();
+                }
+            }
+        } catch (e) {}
+        const req = fetchApiJson('/api/fii-buying?min_delta=0.5')
+            .then(data => {
+                if (data && Array.isArray(data.items)) {
+                    fiiPayload = data;
+                    allItems = prepareItems(data.items);
+                    invalidateFilterCache();
+                    lastLoadedAt = Date.now();
+                    if (!data.is_stale && !data.refreshing) {
+                        try {
+                            localStorage.setItem(SWR_CACHE_KEY, JSON.stringify(data));
+                        } catch (e) {}
+                    }
+                }
+            })
+            .catch(() => {})
+            .finally(() => {
+                if (inFlightLoad === req) inFlightLoad = null;
+            });
+        inFlightLoad = req;
     }
 
     window.loadFiiBuyingData = async function (forceRefresh = false) {
@@ -543,9 +626,18 @@
         return reqPromise;
     };
 
-    if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', wireControlsOnce);
-    } else {
+    function initFiiBuying() {
         wireControlsOnce();
+        if (typeof window.requestIdleCallback === 'function') {
+            window.requestIdleCallback(() => prefetchFiiBuying(), { timeout: 4000 });
+        } else {
+            setTimeout(prefetchFiiBuying, 3000);
+        }
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', initFiiBuying);
+    } else {
+        initFiiBuying();
     }
 })();

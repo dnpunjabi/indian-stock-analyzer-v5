@@ -4127,7 +4127,8 @@ def compute_fii_buying_opportunities(min_delta: float = 0.5, force_refresh: bool
                 WHERE s.symbol NOT LIKE '%DUMMY%'
                   AND json_extract(p.profile_json, '$.shareholding.FIIs') IS NOT NULL
                   AND json_extract(p.profile_json, '$.shareholding.FIIs_prev') IS NOT NULL
-            """)
+                  AND (CAST(json_extract(p.profile_json, '$.shareholding.FIIs') AS REAL) - CAST(json_extract(p.profile_json, '$.shareholding.FIIs_prev') AS REAL)) >= ?
+            """, (float(min_delta) - 0.005,))
             rows = cursor.fetchall()
 
             try:
@@ -4190,10 +4191,26 @@ def compute_fii_buying_opportunities(min_delta: float = 0.5, force_refresh: bool
         elif fii_syms:
             try:
                 live_snap = _compute_ohlcv_snapshot_batch(fii_syms)
+                if live_snap:
+                    with _LIVE_SCAN_LOCK:
+                        if isinstance(_LIVE_SCAN_CACHE.get("data"), dict):
+                            _LIVE_SCAN_CACHE["data"].update(live_snap)
+                        else:
+                            _LIVE_SCAN_CACHE["data"] = dict(live_snap)
+                        if _LIVE_SCAN_CACHE.get("ts", 0.0) <= 0.0:
+                            _LIVE_SCAN_CACHE["ts"] = time.time()
             except Exception as e:
                 print(f"FII Buying: live batch fetch failed, falling back to cached technicals: {e}")
             if not live_snap and _LIVE_SCAN_CACHE["data"]:
                 live_snap = _LIVE_SCAN_CACHE["data"]
+
+        live_tick_store = None
+        try:
+            from backend.websocket_server import tick_store as _ts
+            if _ts and _ts.count > 0:
+                live_tick_store = _ts
+        except Exception:
+            live_tick_store = None
 
         cap_label_map = {"large": "Large Cap", "mid": "Mid Cap", "small": "Small Cap"}
         stage_rank_map = {"EARLY": 0, "BREAKOUT": 1, "EXTENDED": 2}
@@ -4209,14 +4226,19 @@ def compute_fii_buying_opportunities(min_delta: float = 0.5, force_refresh: bool
             f = c["f"]
             perf = c["perf"]
             live = live_snap.get(sym) or {}
+            live_tick = (live_tick_store.get(clean_sym) or live_tick_store.get(sym)) if live_tick_store else None
 
-            cp = live.get("cmp") or t.get("current_price") or f.get("current_price")
+            tick_price = clean_float(live_tick.get("price"), 0.0) if live_tick else 0.0
+            cp = tick_price if tick_price > 0 else (live.get("cmp") or t.get("current_price") or f.get("current_price"))
             cp_val = round(clean_float(cp), 2) if cp is not None and clean_float(cp) > 0 else None
             if not cp_val:
                 continue
 
-            pc = clean_float(live.get("prev_close") or t.get("daily_prev_close") or f.get("previous_close") or t.get("daily_close"), 0.0)
-            chg_pct = round(((cp_val - pc) / pc) * 100, 2) if pc > 0 else 0.0
+            if live_tick and tick_price > 0 and live_tick.get("change_pct") is not None:
+                chg_pct = round(clean_float(live_tick.get("change_pct"), 0.0), 2)
+            else:
+                pc = clean_float(live.get("prev_close") or t.get("daily_prev_close") or f.get("previous_close") or t.get("daily_close"), 0.0)
+                chg_pct = round(((cp_val - pc) / pc) * 100, 2) if pc > 0 else 0.0
 
             move_1m_raw = live.get("move_1m_pct")
             if move_1m_raw is None:
@@ -23185,10 +23207,21 @@ async def trigger_shark_batch_sync(limit: int = Query(15, ge=1, le=50)):
 
 
 @app.get("/api/fii-buying")
-async def get_fii_buying_opportunities(min_delta: float = Query(0.5, ge=0.1, le=20.0), refresh: bool = False):
+async def get_fii_buying_opportunities(
+    min_delta: float = Query(0.5, ge=0.1, le=20.0),
+    refresh: bool = False,
+    since: Optional[str] = None,
+):
     """Returns all stocks where quarterly FII shareholding increased >= min_delta, enriched with live 1M price impact and Early/Breakout stage."""
     try:
-        return await asyncio.to_thread(compute_fii_buying_opportunities, min_delta, refresh, not refresh)
+        payload = await asyncio.to_thread(compute_fii_buying_opportunities, min_delta, refresh, not refresh)
+        if since and not refresh and isinstance(payload, dict) and payload.get("synced_at") == since:
+            return {
+                "status": "unchanged",
+                "synced_at": payload.get("synced_at"),
+                "refreshing": bool(payload.get("refreshing")),
+            }
+        return payload
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to compute FII buying opportunities: {str(e)}")
 

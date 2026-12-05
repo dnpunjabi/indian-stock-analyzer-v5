@@ -21403,6 +21403,67 @@ select option {
     #tab-fii-buying .fii-sortable-header.fii-sort-active .sort-direction {
         color: var(--color-primary) !important;
     }
+    #tab-fii-buying .card {
+        contain: layout style;
+    }
+    .fii-buying-row {
+        height: 48px;
+        contain: layout style;
+    }
+    .fii-cell {
+        padding: 8px 12px;
+    }
+    .fii-cell-num,
+    .fii-cell-muted {
+        color: var(--text-secondary);
+    }
+    .fii-cell-symbol {
+        font-weight: 800;
+        color: var(--text-primary);
+        font-family: 'Outfit', sans-serif;
+    }
+    .fii-cell-name {
+        color: var(--text-secondary);
+        max-width: 190px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+    .fii-cell-price {
+        text-align: right;
+        font-family: 'Inter', monospace;
+        font-weight: 700;
+        color: var(--text-primary);
+    }
+    .fii-cell-delta {
+        text-align: right;
+        font-family: 'Inter', monospace;
+    }
+    .fii-delta-val {
+        font-weight: 800;
+        color: #10b981;
+    }
+    .fii-delta-sub {
+        font-size: 11px;
+        color: var(--text-muted);
+    }
+    .fii-cell-impact {
+        text-align: right;
+        font-family: 'Inter', monospace;
+        font-weight: 700;
+    }
+    .fii-cell-opp {
+        text-align: center;
+    }
+    .fii-opp-wrap {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+    }
+    .fii-stage-badge {
+        min-width: 86px;
+    }
 
     .technical-scan-row {
         border-bottom: 1px solid var(--border-glass) !important;
