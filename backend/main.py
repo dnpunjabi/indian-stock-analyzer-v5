@@ -677,7 +677,7 @@ def init_db():
             cursor.execute("INSERT OR IGNORE INTO alert_settings (key, value) VALUES ('daily_wrapup_include_deals', 'true')")
             cursor.execute("INSERT OR IGNORE INTO alert_settings (key, value) VALUES ('daily_wrapup_include_sentiment', 'true')")
             cursor.execute("INSERT OR IGNORE INTO alert_settings (key, value) VALUES ('daily_wrapup_include_breakouts', 'true')")
-            cursor.execute("INSERT OR IGNORE INTO alert_settings (key, value) VALUES ('tech_digest_enabled', 'false')")
+            cursor.execute("INSERT OR IGNORE INTO alert_settings (key, value) VALUES ('tech_digest_enabled', 'true')")
             cursor.execute("INSERT OR IGNORE INTO alert_settings (key, value) VALUES ('tech_digest_time', '17:30')")
             cursor.execute("INSERT OR IGNORE INTO alert_settings (key, value) VALUES ('tech_digest_format', 'triggers_matrix')")
             cursor.execute("INSERT OR IGNORE INTO alert_settings (key, value) VALUES ('tech_digest_last_sent', '')")
@@ -1277,7 +1277,7 @@ async def run_background_tech_digest_scheduler():
     print("Background WhatsApp Daily Technical Digest scheduler started.")
     while True:
         try:
-            enabled = "false"
+            enabled = "true"
             trigger_time_str = "17:30"
             format_mode = "triggers_matrix"
             last_sent = ""
@@ -1383,7 +1383,7 @@ async def run_background_premarket_scheduler():
     
     while True:
         try:
-            enabled = "false"
+            enabled = "true"
             trigger_time_str = "08:15"
             last_sent = ""
             persona = "institutional"
@@ -1483,7 +1483,7 @@ async def run_background_tech_digest_scheduler():
     print("Background WhatsApp Daily Technical Digest scheduler started.")
     while True:
         try:
-            enabled = "false"
+            enabled = "true"
             trigger_time_str = "17:30"
             format_mode = "triggers_matrix"
             last_sent = ""
@@ -1639,7 +1639,7 @@ async def run_background_tech_digest_scheduler():
     print("Background WhatsApp Daily Technical Digest scheduler started.")
     while True:
         try:
-            enabled = "false"
+            enabled = "true"
             trigger_time_str = "17:30"
             format_mode = "triggers_matrix"
             last_sent = ""
@@ -8582,7 +8582,7 @@ async def trigger_daily_wrapup(payload: Optional[dict] = None):
 @app.get("/api/alerts/tech-digest/settings")
 async def get_tech_digest_settings():
     """Returns Daily Technical Digest schedule and format settings."""
-    enabled = "false"
+    enabled = "true"
     trigger_time = "17:30"
     format_mode = "triggers_matrix"
     last_sent = ""
