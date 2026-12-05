@@ -10,7 +10,7 @@
         !((location.hostname === 'localhost' || location.hostname === '127.0.0.1') &&
             (location.port === '8000' || location.port === '8001' || location.port === '8002' || location.port === '5000'));
     const apiBaseUrl = isCapacitor ? 'https://my-stock-advisor.duckdns.org' : '';
-    const SWR_CACHE_KEY = 'fii_buying_swr_v1';
+    const SWR_CACHE_KEY_PREFIX = 'fii_buying_swr_v2_';
     const CLIENT_STALE_MS = 300000;
 
     let fiiPayload = null;
@@ -18,6 +18,7 @@
     let filteredSortedItems = [];
     let filterDirty = true;
     let currentPageItems = [];
+    let flowMode = 'fii'; // 'fii' | 'dii' | 'combined' | 'both'
     let stageFilter = 'ALL'; // 'ALL' | 'EARLY' | 'BREAKOUT' | 'EXTENDED'
     let searchQuery = '';
     let sortCol = 'default';
@@ -27,12 +28,23 @@
     let cachedWatchlists = [];
     let isLoading = false;
     let inFlightLoad = null;
-    let lastLoadedAt = 0;
+    let lastLoadedAtByMode = {};
     let searchTimer = null;
     let bgPollTimer = null;
     let bgPollAttempts = 0;
     let prefetchDone = false;
     let dom = null;
+
+    function getSwrCacheKey(mode = flowMode) {
+        return `${SWR_CACHE_KEY_PREFIX}${mode}`;
+    }
+
+    const MODE_META = {
+        fii: { colLabel: 'FII Δ (Prev→Curr)', pillId: 'fii-mode-pill-fii' },
+        dii: { colLabel: 'DII Δ (Prev→Curr)', pillId: 'fii-mode-pill-dii' },
+        combined: { colLabel: 'FII+DII Δ (Prev→Curr)', pillId: 'fii-mode-pill-combined' },
+        both: { colLabel: 'FII+DII Δ (Both ↑)', pillId: 'fii-mode-pill-both' }
+    };
 
     const STAGE_MAP = {
         ALL: 'fii-stage-pill-all',
@@ -96,6 +108,8 @@
             refreshBtn: document.getElementById('fii-buying-refresh-btn'),
             syncEl: document.getElementById('fii-buying-sync-time'),
             searchEl: document.getElementById('fii-buying-search'),
+            flowModesBar: document.getElementById('fii-flow-modes-bar'),
+            deltaColLabel: document.getElementById('fii-delta-col-label'),
             pillsBar: document.getElementById('fii-stage-pills-bar'),
             tabBtn: document.getElementById('tab-fii-buying-btn'),
             stageBtns: {
@@ -123,6 +137,22 @@
             return `<span class="signal-badge volume-surge fii-stage-badge" style="background:rgba(56,189,248,0.16);color:#38bdf8;border:1px solid rgba(56,189,248,0.35);">🚀 BREAKOUT</span>`;
         }
         return `<span class="signal-badge hold fii-stage-badge" style="background:rgba(245,158,11,0.16);color:#f59e0b;border:1px solid rgba(245,158,11,0.35);">⚠️ EXTENDED</span>`;
+    }
+
+    function updateModeButtons() {
+        const d = getDom();
+        Object.entries(MODE_META).forEach(([key, meta]) => {
+            const btn = document.getElementById(meta.pillId);
+            if (!btn) return;
+            const active = flowMode === key;
+            btn.classList.toggle('active', active);
+            btn.style.background = active ? 'rgba(56, 189, 248, 0.16)' : 'transparent';
+            btn.style.borderColor = active ? 'rgba(56, 189, 248, 0.55)' : 'var(--border-glass)';
+            btn.style.color = active ? 'var(--text-primary)' : 'var(--text-secondary)';
+        });
+        if (d.deltaColLabel && MODE_META[flowMode]) {
+            d.deltaColLabel.textContent = MODE_META[flowMode].colLabel;
+        }
     }
 
     function updateStageButtons() {
@@ -209,6 +239,7 @@
         const { tbody, countBadge, pagContainer, pageInfo, prevBtn, nextBtn } = d;
         if (!tbody) return;
 
+        updateModeButtons();
         updateStageButtons();
         updateSortHeaders();
 
@@ -233,7 +264,7 @@
         if (nextBtn) nextBtn.disabled = currentPage >= totalPages;
 
         if (currentPageItems.length === 0) {
-            tbody.innerHTML = `<tr><td colspan="9" class="recent-research-empty" style="padding:32px 0;text-align:center;">No stocks match your current FII Buying filters.</td></tr>`;
+            tbody.innerHTML = `<tr><td colspan="10" class="recent-research-empty" style="padding:32px 0;text-align:center;">No stocks match your current filters.</td></tr>`;
             return;
         }
 
@@ -242,15 +273,37 @@
             const priceDisp = item.price != null ? `₹${Number(item.price).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '--';
             const chg = Number(item.change_pct || 0);
             const chgDisp = `<span class="${chg >= 0 ? 'cmp-badge-up' : 'cmp-badge-down'}" style="font-size:12px;display:block;">${chg >= 0 ? '+' : ''}${chg.toFixed(2)}%</span>`;
-            const fiiDelta = Number(item.fii_delta || 0);
-            const fiiPrev = Number(item.fii_prev || 0).toFixed(2);
-            const fiiCurr = Number(item.fii_curr || 0).toFixed(2);
+
+            let deltaVal = Number(item.active_delta ?? item.fii_delta ?? 0);
+            let prevVal = Number(item.fii_prev || 0);
+            let currVal = Number(item.fii_curr || 0);
+            if (flowMode === 'dii') {
+                deltaVal = Number(item.dii_delta || 0);
+                prevVal = Number(item.dii_prev ?? item.dii_curr ?? 0);
+                currVal = Number(item.dii_curr || 0);
+            } else if (flowMode === 'combined' || flowMode === 'both') {
+                deltaVal = Number(item.combined_delta ?? ((item.fii_delta || 0) + (item.dii_delta || 0)));
+                prevVal = Number(item.combined_prev ?? ((item.fii_prev || 0) + (item.dii_prev ?? item.dii_curr ?? 0)));
+                currVal = Number(item.combined_curr ?? ((item.fii_curr || 0) + (item.dii_curr || 0)));
+            }
+
             const m1 = Number(item.move_1m_pct || 0);
             const m1Color = m1 > 25 ? '#f59e0b' : (m1 >= 0 ? '#10b981' : '#ef4444');
             const qTag = item.quarter && item.quarter !== 'Latest Qtr' ? item.quarter : 'QoQ';
 
+            const oppScore = item.opp_score != null ? Number(item.opp_score) : null;
+            const scoreColor = oppScore == null ? '#94a3b8' : (oppScore >= 70 ? '#10b981' : (oppScore >= 50 ? '#38bdf8' : '#94a3b8'));
+            const scoreBg = oppScore == null ? 'rgba(148,163,184,0.12)' : (oppScore >= 70 ? 'rgba(16,185,129,0.15)' : (oppScore >= 50 ? 'rgba(56,189,248,0.14)' : 'rgba(148,163,184,0.12)'));
+            const scoreDisp = oppScore != null ? `<span style="display:inline-block;padding:2px 8px;border-radius:10px;font-weight:800;font-size:12px;color:${scoreColor};background:${scoreBg};border:1px solid ${scoreColor}44;">${oppScore.toFixed(0)}</span>` : '--';
+
+            const flowMicro = item.flow_tag === 'BOTH'
+                ? `<span style="display:inline-block;margin-left:4px;font-size:10.5px;font-weight:700;color:#38bdf8;">🤝 FII+DII</span>`
+                : (item.prom_delta != null && Number(item.prom_delta) <= -1.0
+                    ? `<span style="display:inline-block;margin-left:4px;font-size:10.5px;font-weight:700;color:#f59e0b;" title="Promoter stake change">⚠️ Prom ${Number(item.prom_delta).toFixed(1)}%</span>`
+                    : '');
+
             return `
-                <tr class="technical-scan-row fii-buying-row" data-index="${idx}" data-symbol="${item.symbol}" title="Click for FII & Technical Prospectus">
+                <tr class="technical-scan-row fii-buying-row" data-index="${idx}" data-symbol="${item.symbol}" title="Click for Institutional & Technical Prospectus">
                     <td class="col-hide-mobile fii-cell fii-cell-num">${startIdx + idx + 1}</td>
                     <td class="fii-cell fii-cell-symbol"><span>${item.symbol}</span></td>
                     <td class="fii-cell fii-cell-name">${compName}</td>
@@ -258,10 +311,11 @@
                     <td class="col-hide-mobile fii-cell fii-cell-muted">${item.segment || 'N/A'}</td>
                     <td class="fii-cell fii-cell-price">${priceDisp}${chgDisp}</td>
                     <td class="fii-cell fii-cell-delta">
-                        <div class="fii-delta-val">+${fiiDelta.toFixed(2)}%</div>
-                        <div class="fii-delta-sub">${fiiPrev}% → ${fiiCurr}% (${qTag})</div>
+                        <div class="fii-delta-val">${deltaVal >= 0 ? '+' : ''}${deltaVal.toFixed(2)}%</div>
+                        <div class="fii-delta-sub">${prevVal.toFixed(2)}% → ${currVal.toFixed(2)}% (${qTag})${flowMicro}</div>
                     </td>
                     <td class="fii-cell fii-cell-impact" style="color:${m1Color};">${m1 >= 0 ? '+' : ''}${m1.toFixed(2)}%</td>
+                    <td class="fii-cell" style="text-align:center;">${scoreDisp}</td>
                     <td class="fii-cell fii-cell-opp">
                         <div class="fii-opp-wrap">
                             ${stageBadgeHtml(item.stage)}
@@ -278,7 +332,23 @@
 
     function wireControlsOnce() {
         const d = getDom();
-        const { searchEl, pillsBar, sortHeaders, tbody, prevBtn, nextBtn, sizeSel, refreshBtn, tabBtn } = d;
+        const { searchEl, flowModesBar, pillsBar, sortHeaders, tbody, prevBtn, nextBtn, sizeSel, refreshBtn, tabBtn } = d;
+        if (flowModesBar && !flowModesBar.dataset.fiiWired) {
+            flowModesBar.dataset.fiiWired = 'true';
+            flowModesBar.addEventListener('click', (e) => {
+                const btn = e.target.closest('.fii-mode-pill-btn');
+                if (!btn) return;
+                const nextMode = btn.getAttribute('data-fii-mode');
+                if (!nextMode || !MODE_META[nextMode] || nextMode === flowMode) return;
+                flowMode = nextMode;
+                currentPage = 1;
+                allItems = [];
+                filteredSortedItems = [];
+                invalidateFilterCache();
+                updateModeButtons();
+                window.loadFiiBuyingData(false);
+            });
+        }
         if (searchEl && !searchEl.dataset.fiiWired) {
             searchEl.dataset.fiiWired = 'true';
             searchEl.addEventListener('input', (e) => {
@@ -340,7 +410,7 @@
                 h.dataset.fiiWired = 'true';
                 h.addEventListener('click', () => {
                     const col = h.getAttribute('data-sort');
-                    const defaultDir = (col === 'fii_delta' || col === 'price' || col === 'move_1m_pct') ? 'desc' : 'asc';
+                    const defaultDir = (col === 'fii_delta' || col === 'active_delta' || col === 'price' || col === 'move_1m_pct' || col === 'opp_score') ? 'desc' : 'asc';
                     if (col === sortCol) {
                         if (sortDir === defaultDir) {
                             sortDir = defaultDir === 'desc' ? 'asc' : 'desc';
@@ -465,12 +535,13 @@
         }
     }
 
-    function applyPayload(data, preserveViewState = false) {
+    function applyPayload(data, preserveViewState = false, targetMode = flowMode) {
         if (!data || !Array.isArray(data.items)) return;
+        if (targetMode !== flowMode) return;
         fiiPayload = data;
         allItems = prepareItems(data.items);
         invalidateFilterCache();
-        lastLoadedAt = Date.now();
+        lastLoadedAtByMode[targetMode] = Date.now();
 
         const { syncEl } = getDom();
         if (syncEl && data.synced_at) {
@@ -481,7 +552,7 @@
 
         if (!data.is_stale && !data.refreshing) {
             try {
-                localStorage.setItem(SWR_CACHE_KEY, JSON.stringify(data));
+                localStorage.setItem(getSwrCacheKey(targetMode), JSON.stringify(data));
             } catch (e) {}
         }
 
@@ -491,26 +562,27 @@
         renderFiiBuyingTable();
     }
 
-    function scheduleBackgroundLivePoll() {
+    function scheduleBackgroundLivePoll(targetMode = flowMode) {
         if (bgPollTimer || bgPollAttempts >= 4) return;
         bgPollAttempts++;
         bgPollTimer = setTimeout(async () => {
             bgPollTimer = null;
+            if (targetMode !== flowMode) return;
             try {
                 const sinceParam = (fiiPayload && fiiPayload.synced_at)
                     ? `&since=${encodeURIComponent(fiiPayload.synced_at)}`
                     : '';
-                const fresh = await fetchApiJson(`/api/fii-buying?min_delta=0.5${sinceParam}`);
+                const fresh = await fetchApiJson(`/api/fii-buying?min_delta=0.5&mode=${encodeURIComponent(targetMode)}${sinceParam}`);
                 if (fresh && fresh.status === 'unchanged') {
                     if (fresh.refreshing && bgPollAttempts < 4) {
-                        scheduleBackgroundLivePoll();
+                        scheduleBackgroundLivePoll(targetMode);
                     }
                     return;
                 }
                 if (fresh && Array.isArray(fresh.items)) {
-                    applyPayload(fresh, true);
+                    applyPayload(fresh, true, targetMode);
                     if (fresh.refreshing && bgPollAttempts < 4) {
-                        scheduleBackgroundLivePoll();
+                        scheduleBackgroundLivePoll(targetMode);
                     }
                 }
             } catch (e) {}
@@ -527,8 +599,9 @@
     function prefetchFiiBuying() {
         if (prefetchDone || allItems.length > 0 || inFlightLoad || isLoading) return;
         prefetchDone = true;
+        const targetMode = flowMode;
         try {
-            const rawCached = localStorage.getItem(SWR_CACHE_KEY);
+            const rawCached = localStorage.getItem(getSwrCacheKey(targetMode));
             if (rawCached) {
                 const cached = JSON.parse(rawCached);
                 if (cached && Array.isArray(cached.items) && cached.items.length > 0) {
@@ -538,16 +611,16 @@
                 }
             }
         } catch (e) {}
-        const req = fetchApiJson('/api/fii-buying?min_delta=0.5')
+        const req = fetchApiJson(`/api/fii-buying?min_delta=0.5&mode=${encodeURIComponent(targetMode)}`)
             .then(data => {
-                if (data && Array.isArray(data.items)) {
+                if (data && Array.isArray(data.items) && targetMode === flowMode) {
                     fiiPayload = data;
                     allItems = prepareItems(data.items);
                     invalidateFilterCache();
-                    lastLoadedAt = Date.now();
+                    lastLoadedAtByMode[targetMode] = Date.now();
                     if (!data.is_stale && !data.refreshing) {
                         try {
-                            localStorage.setItem(SWR_CACHE_KEY, JSON.stringify(data));
+                            localStorage.setItem(getSwrCacheKey(targetMode), JSON.stringify(data));
                         } catch (e) {}
                     }
                 }
@@ -562,22 +635,24 @@
     window.loadFiiBuyingData = async function (forceRefresh = false) {
         wireControlsOnce();
         ensureWatchlists();
+        const targetMode = flowMode;
+        const lastAt = lastLoadedAtByMode[targetMode] || 0;
 
-        if (!forceRefresh && allItems.length > 0) {
+        if (!forceRefresh && allItems.length > 0 && fiiPayload && (fiiPayload.mode || 'fii') === targetMode) {
             renderFiiBuyingTable();
-            if ((Date.now() - lastLoadedAt) < CLIENT_STALE_MS) {
+            if ((Date.now() - lastAt) < CLIENT_STALE_MS) {
                 return;
             }
         }
 
-        let hadImmediateData = allItems.length > 0;
+        let hadImmediateData = allItems.length > 0 && fiiPayload && (fiiPayload.mode || 'fii') === targetMode;
         if (!forceRefresh && !hadImmediateData) {
             try {
-                const rawCached = localStorage.getItem(SWR_CACHE_KEY);
+                const rawCached = localStorage.getItem(getSwrCacheKey(targetMode));
                 if (rawCached) {
                     const cached = JSON.parse(rawCached);
                     if (cached && Array.isArray(cached.items) && cached.items.length > 0) {
-                        applyPayload({ ...cached, refreshing: true, is_stale: true }, false);
+                        applyPayload({ ...cached, refreshing: true, is_stale: true }, false, targetMode);
                         hadImmediateData = true;
                     }
                 }
@@ -590,7 +665,7 @@
 
         const tbody = document.getElementById('fii-buying-table-body');
         if (!hadImmediateData && tbody) {
-            tbody.innerHTML = `<tr><td colspan="9" class="recent-research-empty" style="padding:36px 0;text-align:center;">Scanning FII QoQ buying + live 1M price impact across NSE 500...</td></tr>`;
+            tbody.innerHTML = `<tr><td colspan="10" class="recent-research-empty" style="padding:36px 0;text-align:center;">Scanning institutional QoQ buying + live 1M price impact across NSE 500...</td></tr>`;
         }
         if (forceRefresh) {
             setRefreshBtnBusy(true);
@@ -600,23 +675,23 @@
         isLoading = true;
         const reqPromise = (async () => {
             try {
-                const url = `/api/fii-buying?min_delta=0.5${forceRefresh ? '&refresh=true' : ''}`;
+                const url = `/api/fii-buying?min_delta=0.5&mode=${encodeURIComponent(targetMode)}${forceRefresh ? '&refresh=true' : ''}`;
                 const data = await fetchApiJson(url);
                 isLoading = false;
                 if (data && Array.isArray(data.items)) {
-                    applyPayload(data, hadImmediateData && !forceRefresh);
-                    if (data.refreshing && !forceRefresh) {
+                    applyPayload(data, hadImmediateData && !forceRefresh, targetMode);
+                    if (data.refreshing && !forceRefresh && targetMode === flowMode) {
                         bgPollAttempts = 0;
-                        scheduleBackgroundLivePoll();
+                        scheduleBackgroundLivePoll(targetMode);
                     }
                 }
             } catch (err) {
                 isLoading = false;
                 console.error('[FiiBuying] Load error:', err);
                 if (!hadImmediateData && tbody) {
-                    tbody.innerHTML = `<tr><td colspan="9" class="recent-research-empty" style="padding:32px 0;text-align:center;color:var(--neon-red,#ef4444);">Failed to load FII Buying scanner.</td></tr>`;
+                    tbody.innerHTML = `<tr><td colspan="10" class="recent-research-empty" style="padding:32px 0;text-align:center;color:var(--neon-red,#ef4444);">Failed to load institutional buying scanner.</td></tr>`;
                 } else {
-                    showToast('Failed to refresh FII Buying data.', 'error');
+                    showToast('Failed to refresh institutional buying data.', 'error');
                 }
             } finally {
                 if (inFlightLoad === reqPromise) inFlightLoad = null;

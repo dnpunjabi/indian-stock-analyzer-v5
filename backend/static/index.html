@@ -8753,6 +8753,23 @@
                         </div>
                     </div>
 
+                    <!-- Institutional Flow Mode Toggle -->
+                    <div id="fii-flow-modes-bar" style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center; padding-bottom: 10px; border-bottom: 1px solid var(--border-glass);">
+                        <span style="font-size: 11.5px; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.4px; margin-right: 4px;">Flow:</span>
+                        <button type="button" id="fii-mode-pill-fii" data-fii-mode="fii" class="fii-mode-pill-btn active" style="background: rgba(56, 189, 248, 0.16); border: 1px solid rgba(56, 189, 248, 0.55); color: var(--text-primary); padding: 4px 11px; font-size: 12.5px; border-radius: 6px; cursor: pointer; font-weight: 700;">
+                            🌍 FII Buying
+                        </button>
+                        <button type="button" id="fii-mode-pill-dii" data-fii-mode="dii" class="fii-mode-pill-btn" style="background: transparent; border: 1px solid var(--border-glass); color: var(--text-secondary); padding: 4px 11px; font-size: 12.5px; border-radius: 6px; cursor: pointer; font-weight: 700;">
+                            🏛️ DII Buying
+                        </button>
+                        <button type="button" id="fii-mode-pill-combined" data-fii-mode="combined" class="fii-mode-pill-btn" style="background: transparent; border: 1px solid var(--border-glass); color: var(--text-secondary); padding: 4px 11px; font-size: 12.5px; border-radius: 6px; cursor: pointer; font-weight: 700;">
+                            ⚡ Combined (FII+DII)
+                        </button>
+                        <button type="button" id="fii-mode-pill-both" data-fii-mode="both" class="fii-mode-pill-btn" style="background: transparent; border: 1px solid var(--border-glass); color: var(--text-secondary); padding: 4px 11px; font-size: 12.5px; border-radius: 6px; cursor: pointer; font-weight: 700;">
+                            🤝 Both Buying
+                        </button>
+                    </div>
+
                     <!-- Opportunity Stage Filter Pills -->
                     <div id="fii-stage-pills-bar" style="display: flex; gap: 8px; flex-wrap: wrap; padding-bottom: 10px; border-bottom: 1px solid var(--border-glass);">
                         <button type="button" id="fii-stage-pill-all" data-fii-stage="ALL" class="fii-stage-pill-btn active" style="background: rgba(16, 185, 129, 0.16); border: 1px solid rgba(16, 185, 129, 0.45); color: var(--text-primary); padding: 5px 12px; font-size: 13px; border-radius: 6px; cursor: pointer; font-weight: 700;">
@@ -8780,14 +8797,15 @@
                                     <th class="fii-sortable-header col-hide-mobile" data-sort="sector" style="width: 140px; padding: 6px 12px; cursor: pointer;">Sector <span class="sort-direction"></span></th>
                                     <th class="fii-sortable-header col-hide-mobile" data-sort="segment" style="width: 95px; padding: 6px 12px; cursor: pointer;">Cap <span class="sort-direction"></span></th>
                                     <th class="fii-sortable-header" data-sort="price" style="width: 115px; padding: 6px 12px; text-align: right; cursor: pointer;">CMP / Chg <span class="sort-direction"></span></th>
-                                    <th class="fii-sortable-header" data-sort="fii_delta" style="width: 155px; padding: 6px 12px; text-align: right; cursor: pointer;">FII Δ (Prev→Curr) <span class="sort-direction"></span></th>
+                                    <th class="fii-sortable-header" id="fii-delta-col-header" data-sort="active_delta" style="width: 165px; padding: 6px 12px; text-align: right; cursor: pointer;"><span id="fii-delta-col-label">FII Δ (Prev→Curr)</span> <span class="sort-direction"></span></th>
                                     <th class="fii-sortable-header" data-sort="move_1m_pct" style="width: 105px; padding: 6px 12px; text-align: right; cursor: pointer;">1M Impact <span class="sort-direction"></span></th>
+                                    <th class="fii-sortable-header" data-sort="opp_score" style="width: 82px; padding: 6px 10px; text-align: center; cursor: pointer;" title="0-100 Institutional Flow + Early Timing + Trend + Quality Score">Score <span class="sort-direction"></span></th>
                                     <th class="fii-sortable-header" data-sort="stage" style="width: 155px; padding: 6px 12px; text-align: center; cursor: pointer;">Opportunity <span class="sort-direction"></span></th>
                                 </tr>
                             </thead>
                             <tbody id="fii-buying-table-body">
                                 <tr>
-                                    <td colspan="9" class="recent-research-empty" style="padding: 32px 0; text-align: center;">Open FII Buying tab to load institutional accumulation signals...</td>
+                                    <td colspan="10" class="recent-research-empty" style="padding: 32px 0; text-align: center;">Open FII Buying tab to load institutional accumulation signals...</td>
                                 </tr>
                             </tbody>
                         </table>
@@ -18707,7 +18725,7 @@
     <!-- Modernization Custom Layer -->
     <script src="modernizer.js?v=8.54"></script>
     <script src="shark_radar.js?v=5.0.6"></script>
-    <script src="fii_buying.js?v=5.0.3"></script>
+    <script src="fii_buying.js?v=5.0.4"></script>
 
     <!-- Mobile Frosted Glass Slide-up Details Bottom Sheet -->
     <div id="mobile-details-bottom-sheet" class="mobile-bottom-sheet no-print" style="display: none;">

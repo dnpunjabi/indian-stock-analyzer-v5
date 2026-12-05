@@ -1093,6 +1093,7 @@ async def run_background_cache_warmer():
                         conn.commit()
                     if force_bypass:
                         _FII_BUYING_CACHE["ts"] = 0.0
+                        _FII_BUYING_MODE_CACHE.clear()
                     print(f"Background cache warmer: successfully cached {sym}")
                     await asyncio.sleep(4 + random.uniform(0.5, 2.0))  # Paced sleep with jitter to prevent Screener blocks
 
@@ -4031,13 +4032,19 @@ def _fetch_live_technical_snapshot(symbols):
     return result or _LIVE_SCAN_CACHE["data"]
 
 
-def _fii_db_cache_key(min_delta: float) -> str:
-    return f"fii_buying_{round(float(min_delta), 2):.2f}"
+_FII_BUYING_MODE_CACHE = {}
 
 
-def _load_fii_db_cache(min_delta: float):
+def _fii_db_cache_key(min_delta: float, mode: str = "fii") -> str:
+    norm_mode = (mode or "fii").strip().lower()
+    if norm_mode == "fii":
+        return f"fii_buying_{round(float(min_delta), 2):.2f}"
+    return f"fii_buying_{norm_mode}_{round(float(min_delta), 2):.2f}"
+
+
+def _load_fii_db_cache(min_delta: float, mode: str = "fii"):
     try:
-        key = _fii_db_cache_key(min_delta)
+        key = _fii_db_cache_key(min_delta, mode)
         with get_db() as conn:
             cursor = conn.cursor()
             cursor.execute("SELECT cache_json FROM screener_results_cache WHERE screener_name = ?", (key,))
@@ -4051,11 +4058,11 @@ def _load_fii_db_cache(min_delta: float):
     return None
 
 
-def _save_fii_db_cache(min_delta: float, payload: dict) -> None:
+def _save_fii_db_cache(min_delta: float, payload: dict, mode: str = "fii") -> None:
     if not isinstance(payload, dict) or not payload.get("items"):
         return
     try:
-        key = _fii_db_cache_key(min_delta)
+        key = _fii_db_cache_key(min_delta, mode)
         updated_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         with get_db() as conn:
             conn.execute("""
@@ -4082,8 +4089,9 @@ def _parse_json_obj(val) -> dict:
     return {}
 
 
-def _trigger_fii_background_refresh(min_delta: float) -> None:
-    delta_key = round(float(min_delta), 2)
+def _trigger_fii_background_refresh(min_delta: float, mode: str = "fii") -> None:
+    norm_mode = (mode or "fii").strip().lower()
+    delta_key = (norm_mode, round(float(min_delta), 2))
     with _FII_REFRESH_LOCK:
         if delta_key in _FII_REFRESH_IN_FLIGHT:
             return
@@ -4091,7 +4099,7 @@ def _trigger_fii_background_refresh(min_delta: float) -> None:
 
     def _worker():
         try:
-            compute_fii_buying_opportunities(min_delta=min_delta, force_refresh=True, allow_swr=False)
+            compute_fii_buying_opportunities(min_delta=min_delta, force_refresh=True, allow_swr=False, mode=norm_mode)
         except Exception as e:
             print(f"FII Buying: background refresh failed: {e}")
         finally:
@@ -4101,38 +4109,110 @@ def _trigger_fii_background_refresh(min_delta: float) -> None:
     threading.Thread(target=_worker, daemon=True).start()
 
 
-def compute_fii_buying_opportunities(min_delta: float = 0.5, force_refresh: bool = False, allow_swr: bool = False) -> dict:
+def _compute_institutional_opportunity_score(
+    active_delta: float,
+    fii_delta: float,
+    dii_delta: Optional[float],
+    prom_delta: Optional[float],
+    move_1m: float,
+    rsi_val: Optional[float],
+    price: float,
+    sma50: Optional[float],
+    sma200: Optional[float],
+    vol_mult: float,
+    fund_score: float,
+) -> float:
+    """Computes a 0-100 institutional accumulation + timing + trend + quality score."""
+    # 1. Institutional Flow (0-40 pts)
+    flow_pts = min(28.0, max(0.0, active_delta * 7.0))
+    dii_d = dii_delta if dii_delta is not None else 0.0
+    if fii_delta >= 0.25 and dii_d >= 0.25:
+        flow_pts += 12.0
+    elif fii_delta > 0.0 and dii_d > 0.0:
+        flow_pts += 6.0
+    if prom_delta is not None and prom_delta <= -1.0:
+        flow_pts -= 10.0
+    flow_pts = max(0.0, min(40.0, flow_pts))
+
+    # 2. Early Timing / Price Readiness (0-30 pts)
+    if 0.0 <= move_1m <= 8.0:
+        move_pts = 18.0
+    elif -5.0 <= move_1m < 0.0:
+        move_pts = 12.0
+    elif 8.0 < move_1m <= 18.0:
+        move_pts = max(6.0, 14.0 - (move_1m - 8.0) * 0.8)
+    elif 18.0 < move_1m <= 25.0:
+        move_pts = 4.0
+    elif move_1m > 25.0:
+        move_pts = 1.0
+    else:
+        move_pts = 4.0 if move_1m >= -12.0 else 2.0
+
+    if rsi_val is None:
+        rsi_pts = 6.0
+    elif 45.0 <= rsi_val <= 62.0:
+        rsi_pts = 12.0
+    elif 62.0 < rsi_val <= 72.0:
+        rsi_pts = 7.0
+    elif 35.0 <= rsi_val < 45.0:
+        rsi_pts = 6.0
+    elif rsi_val > 72.0:
+        rsi_pts = 1.0
+    else:
+        rsi_pts = 3.0
+
+    # 3. Trend & Volume Confirmation (0-20 pts)
+    trend_pts = 0.0
+    if sma50 and price > sma50:
+        trend_pts += 7.0
+    if sma200 and price > sma200:
+        trend_pts += 7.0
+    if vol_mult >= 1.5:
+        trend_pts += 6.0
+    elif vol_mult >= 1.1:
+        trend_pts += 3.0
+
+    # 4. Fundamental Quality (0-10 pts)
+    qual_pts = min(10.0, max(0.0, (fund_score / 100.0) * 10.0))
+
+    total = flow_pts + move_pts + rsi_pts + trend_pts + qual_pts
+    return round(max(0.0, min(100.0, total)), 1)
+
+
+def compute_fii_buying_opportunities(min_delta: float = 0.5, force_refresh: bool = False, allow_swr: bool = False, mode: str = "fii") -> dict:
     """
-    Identifies equities where FIIs increased quarterly shareholding (FII_curr - FII_prev >= min_delta,
-    ignoring dummy fallback profiles missing FIIs_prev) and enriches them with live 1M price impact
-    and Early / Breakout / Extended readiness tags. Returns ALL matches for full pagination.
+    Identifies equities where institutional investors (FII, DII, or combined) increased quarterly
+    shareholding >= min_delta, enriched with live 1M price impact, Early/Breakout/Extended tags,
+    and a 0-100 Opportunity Score.
     """
     import time
     from backend.swing_utils import clean_float
 
+    norm_mode = (mode or "fii").strip().lower()
+    if norm_mode not in ("fii", "dii", "combined", "both"):
+        norm_mode = "fii"
+    cache_key = (norm_mode, round(float(min_delta), 2))
+
     now = time.time()
+    cached_entry = _FII_BUYING_MODE_CACHE.get(cache_key)
     if (
         not force_refresh
-        and _FII_BUYING_CACHE["payload"] is not None
-        and _FII_BUYING_CACHE["min_delta"] == min_delta
-        and _FII_BUYING_CACHE["ts"] > 0
-        and (now - _FII_BUYING_CACHE["ts"]) < _LIVE_SCAN_TTL_SECONDS
+        and cached_entry is not None
+        and cached_entry.get("payload") is not None
+        and cached_entry.get("ts", 0.0) > 0
+        and (now - cached_entry["ts"]) < _LIVE_SCAN_TTL_SECONDS
     ):
-        return _FII_BUYING_CACHE["payload"]
+        return cached_entry["payload"]
 
     live_scan_fresh = bool(_LIVE_SCAN_CACHE["data"]) and (now - _LIVE_SCAN_CACHE["ts"]) < _LIVE_SCAN_TTL_SECONDS
     if allow_swr and not force_refresh and not live_scan_fresh:
-        stale_payload = None
-        if _FII_BUYING_CACHE["payload"] is not None and _FII_BUYING_CACHE["min_delta"] == min_delta:
-            stale_payload = _FII_BUYING_CACHE["payload"]
-        else:
-            stale_payload = _load_fii_db_cache(min_delta)
-            if stale_payload is not None and _FII_BUYING_CACHE["payload"] is None:
-                _FII_BUYING_CACHE["min_delta"] = min_delta
-                _FII_BUYING_CACHE["payload"] = stale_payload
-                _FII_BUYING_CACHE["ts"] = 0.0
+        stale_payload = cached_entry.get("payload") if cached_entry else None
+        if stale_payload is None:
+            stale_payload = _load_fii_db_cache(min_delta, norm_mode)
+            if stale_payload is not None:
+                _FII_BUYING_MODE_CACHE[cache_key] = {"ts": 0.0, "payload": stale_payload}
         if stale_payload is not None:
-            _trigger_fii_background_refresh(min_delta)
+            _trigger_fii_background_refresh(min_delta, norm_mode)
             resp = dict(stale_payload)
             resp["refreshing"] = True
             resp["is_stale"] = True
@@ -4140,41 +4220,64 @@ def compute_fii_buying_opportunities(min_delta: float = 0.5, force_refresh: bool
 
     with _FII_BUYING_LOCK:
         now = time.time()
+        cached_entry = _FII_BUYING_MODE_CACHE.get(cache_key)
         if (
             not force_refresh
-            and _FII_BUYING_CACHE["payload"] is not None
-            and _FII_BUYING_CACHE["min_delta"] == min_delta
-            and _FII_BUYING_CACHE["ts"] > 0
-            and (now - _FII_BUYING_CACHE["ts"]) < _LIVE_SCAN_TTL_SECONDS
+            and cached_entry is not None
+            and cached_entry.get("payload") is not None
+            and cached_entry.get("ts", 0.0) > 0
+            and (now - cached_entry["ts"]) < _LIVE_SCAN_TTL_SECONDS
         ):
-            return _FII_BUYING_CACHE["payload"]
+            return cached_entry["payload"]
 
         candidates = []
         latest_q_map = {}
         with get_db() as conn:
             cursor = conn.cursor()
-            cursor.execute("""
-                SELECT s.symbol, s.company_name, s.sector, s.cap_type, p.updated_at,
-                       json_extract(p.profile_json, '$.sector') AS p_sector,
-                       json_extract(p.profile_json, '$.shareholding') AS sh_json,
-                       json_extract(p.profile_json, '$.technicals') AS tech_json,
-                       json_extract(p.profile_json, '$.fundamentals') AS fund_json,
-                       COALESCE(
-                           json_extract(p.profile_json, '$.swot_performance.performance'),
-                           json_extract(p.profile_json, '$.performance')
-                       ) AS perf_json,
-                       COALESCE(
-                           json_extract(p.profile_json, '$.final_score'),
-                           json_extract(p.profile_json, '$.score_metrics.final_score'),
-                           json_extract(p.profile_json, '$.analysis.score')
-                       ) AS score_raw
-                FROM screener_universe s
-                JOIN cached_profiles p ON s.symbol = p.symbol
-                WHERE s.symbol NOT LIKE '%DUMMY%'
-                  AND json_extract(p.profile_json, '$.shareholding.FIIs') IS NOT NULL
-                  AND json_extract(p.profile_json, '$.shareholding.FIIs_prev') IS NOT NULL
-                  AND (CAST(json_extract(p.profile_json, '$.shareholding.FIIs') AS REAL) - CAST(json_extract(p.profile_json, '$.shareholding.FIIs_prev') AS REAL)) >= ?
-            """, (float(min_delta) - 0.005,))
+            if norm_mode == "fii":
+                cursor.execute("""
+                    SELECT s.symbol, s.company_name, s.sector, s.cap_type, p.updated_at,
+                           json_extract(p.profile_json, '$.sector') AS p_sector,
+                           json_extract(p.profile_json, '$.shareholding') AS sh_json,
+                           json_extract(p.profile_json, '$.technicals') AS tech_json,
+                           json_extract(p.profile_json, '$.fundamentals') AS fund_json,
+                           COALESCE(
+                               json_extract(p.profile_json, '$.swot_performance.performance'),
+                               json_extract(p.profile_json, '$.performance')
+                           ) AS perf_json,
+                           COALESCE(
+                               json_extract(p.profile_json, '$.final_score'),
+                               json_extract(p.profile_json, '$.score_metrics.final_score'),
+                               json_extract(p.profile_json, '$.analysis.score')
+                           ) AS score_raw
+                    FROM screener_universe s
+                    JOIN cached_profiles p ON s.symbol = p.symbol
+                    WHERE s.symbol NOT LIKE '%DUMMY%'
+                      AND json_extract(p.profile_json, '$.shareholding.FIIs') IS NOT NULL
+                      AND json_extract(p.profile_json, '$.shareholding.FIIs_prev') IS NOT NULL
+                      AND (CAST(json_extract(p.profile_json, '$.shareholding.FIIs') AS REAL) - CAST(json_extract(p.profile_json, '$.shareholding.FIIs_prev') AS REAL)) >= ?
+                """, (float(min_delta) - 0.005,))
+            else:
+                cursor.execute("""
+                    SELECT s.symbol, s.company_name, s.sector, s.cap_type, p.updated_at,
+                           json_extract(p.profile_json, '$.sector') AS p_sector,
+                           json_extract(p.profile_json, '$.shareholding') AS sh_json,
+                           json_extract(p.profile_json, '$.technicals') AS tech_json,
+                           json_extract(p.profile_json, '$.fundamentals') AS fund_json,
+                           COALESCE(
+                               json_extract(p.profile_json, '$.swot_performance.performance'),
+                               json_extract(p.profile_json, '$.performance')
+                           ) AS perf_json,
+                           COALESCE(
+                               json_extract(p.profile_json, '$.final_score'),
+                               json_extract(p.profile_json, '$.score_metrics.final_score'),
+                               json_extract(p.profile_json, '$.analysis.score')
+                           ) AS score_raw
+                    FROM screener_universe s
+                    JOIN cached_profiles p ON s.symbol = p.symbol
+                    WHERE s.symbol NOT LIKE '%DUMMY%'
+                      AND json_extract(p.profile_json, '$.shareholding') IS NOT NULL
+                """)
             rows = cursor.fetchall()
 
             try:
@@ -4194,19 +4297,56 @@ def compute_fii_buying_opportunities(min_delta: float = 0.5, force_refresh: bool
             sh = _parse_json_obj(r["sh_json"])
             raw_fii = sh.get("FIIs")
             raw_fii_prev = sh.get("FIIs_prev")
-            if raw_fii is None or raw_fii_prev is None:
+            raw_dii = sh.get("DIIs")
+            raw_dii_prev = sh.get("DIIs_prev")
+
+            if raw_fii is None and raw_dii is None:
                 continue
 
-            fii_curr = round(clean_float(raw_fii, 0.0), 2)
-            fii_prev = round(clean_float(raw_fii_prev, 0.0), 2)
-            fii_delta = round(fii_curr - fii_prev, 2)
-            if fii_delta < min_delta:
-                continue
+            fii_curr = round(clean_float(raw_fii, 0.0), 2) if raw_fii is not None else 0.0
+            fii_prev = round(clean_float(raw_fii_prev, fii_curr), 2) if raw_fii_prev is not None else fii_curr
+            fii_delta = round(fii_curr - fii_prev, 2) if (raw_fii is not None and raw_fii_prev is not None) else 0.0
 
-            dii_curr = round(clean_float(sh.get("DIIs"), 0.0), 2)
-            dii_prev_raw = sh.get("DIIs_prev")
-            dii_prev = round(clean_float(dii_prev_raw, dii_curr), 2) if dii_prev_raw is not None else None
+            dii_curr = round(clean_float(raw_dii, 0.0), 2) if raw_dii is not None else 0.0
+            dii_prev = round(clean_float(raw_dii_prev, dii_curr), 2) if raw_dii_prev is not None else None
             dii_delta = round(dii_curr - dii_prev, 2) if dii_prev is not None else None
+
+            combined_curr = round(fii_curr + dii_curr, 2)
+            combined_prev = round(fii_prev + (dii_prev if dii_prev is not None else dii_curr), 2)
+            combined_delta = round(fii_delta + (dii_delta if dii_delta is not None else 0.0), 2)
+
+            if norm_mode == "fii":
+                if raw_fii is None or raw_fii_prev is None or fii_delta < min_delta:
+                    continue
+                active_delta = fii_delta
+            elif norm_mode == "dii":
+                if dii_delta is None or dii_delta < min_delta:
+                    continue
+                active_delta = dii_delta
+            elif norm_mode == "combined":
+                if (raw_fii_prev is None and dii_delta is None) or combined_delta < min_delta:
+                    continue
+                active_delta = combined_delta
+            else:  # "both"
+                if raw_fii is None or raw_fii_prev is None or dii_delta is None:
+                    continue
+                if fii_delta < min_delta or dii_delta < min_delta:
+                    continue
+                active_delta = combined_delta
+
+            raw_prom = sh.get("Promoter")
+            raw_prom_prev = sh.get("Promoter_prev")
+            prom_curr = round(clean_float(raw_prom, 0.0), 2) if raw_prom is not None else None
+            prom_delta = round(prom_curr - clean_float(raw_prom_prev, prom_curr), 2) if (prom_curr is not None and raw_prom_prev is not None) else None
+
+            if fii_delta >= 0.25 and (dii_delta or 0.0) >= 0.25:
+                flow_tag = "BOTH"
+            elif fii_delta >= min_delta and (dii_delta or 0.0) < 0.25:
+                flow_tag = "FII_LED"
+            elif (dii_delta or 0.0) >= min_delta and fii_delta < 0.25:
+                flow_tag = "DII_LED"
+            else:
+                flow_tag = "MIXED"
 
             candidates.append({
                 "raw_symbol": r["symbol"],
@@ -4223,7 +4363,15 @@ def compute_fii_buying_opportunities(min_delta: float = 0.5, force_refresh: bool
                 "fii_delta": fii_delta,
                 "fii_quarter": (str(sh.get("FIIs_quarter") or "").strip() or None),
                 "dii_curr": dii_curr,
+                "dii_prev": dii_prev,
                 "dii_delta": dii_delta,
+                "combined_curr": combined_curr,
+                "combined_prev": combined_prev,
+                "combined_delta": combined_delta,
+                "active_delta": active_delta,
+                "prom_curr": prom_curr,
+                "prom_delta": prom_delta,
+                "flow_tag": flow_tag,
             })
 
         fii_syms = [c["raw_symbol"] for c in candidates]
@@ -4320,6 +4468,19 @@ def compute_fii_buying_opportunities(min_delta: float = 0.5, force_refresh: bool
                 early_count += 1
 
             score_val = clean_float(c["score_raw"], 0.0)
+            opp_score = _compute_institutional_opportunity_score(
+                active_delta=c["active_delta"],
+                fii_delta=c["fii_delta"],
+                dii_delta=c["dii_delta"],
+                prom_delta=c["prom_delta"],
+                move_1m=move_1m,
+                rsi_val=rsi_val,
+                price=cp_val,
+                sma50=s50_val,
+                sma200=s200_val,
+                vol_mult=vol_val,
+                fund_score=score_val,
+            )
 
             items.append({
                 "symbol": clean_sym,
@@ -4332,11 +4493,20 @@ def compute_fii_buying_opportunities(min_delta: float = 0.5, force_refresh: bool
                 "fii_prev": c["fii_prev"],
                 "fii_curr": c["fii_curr"],
                 "fii_delta": c["fii_delta"],
+                "dii_prev": c["dii_prev"],
                 "dii_curr": c["dii_curr"],
                 "dii_delta": c["dii_delta"],
+                "combined_prev": c["combined_prev"],
+                "combined_curr": c["combined_curr"],
+                "combined_delta": c["combined_delta"],
+                "active_delta": c["active_delta"],
+                "prom_curr": c["prom_curr"],
+                "prom_delta": c["prom_delta"],
+                "flow_tag": c["flow_tag"],
+                "opp_score": opp_score,
                 "stage": stage,
                 "stage_label": stage_label,
-                "value": f"+{c['fii_delta']:.2f}%",
+                "value": f"+{c['active_delta']:.2f}%",
                 "rsi": rsi_val,
                 "vol_mult": vol_val,
                 "sma50": s50_val,
@@ -4348,9 +4518,10 @@ def compute_fii_buying_opportunities(min_delta: float = 0.5, force_refresh: bool
                 "updated_at": c["updated_at"],
             })
 
-        items.sort(key=lambda x: (stage_rank_map.get(x["stage"], 9), -x["fii_delta"], -x["score"]))
+        items.sort(key=lambda x: (stage_rank_map.get(x["stage"], 9), -x["opp_score"], -x["active_delta"]))
         payload = {
             "status": "success",
+            "mode": norm_mode,
             "min_delta": min_delta,
             "total": len(items),
             "early_count": early_count,
@@ -4360,14 +4531,21 @@ def compute_fii_buying_opportunities(min_delta: float = 0.5, force_refresh: bool
             "refreshing": skip_live_download,
             "items": items,
         }
-        _FII_BUYING_CACHE["min_delta"] = min_delta
-        _FII_BUYING_CACHE["payload"] = payload
         if skip_live_download:
-            _FII_BUYING_CACHE["ts"] = 0.0
-            _trigger_fii_background_refresh(min_delta)
+            _FII_BUYING_MODE_CACHE[cache_key] = {"ts": 0.0, "payload": payload}
+            if norm_mode == "fii":
+                _FII_BUYING_CACHE["min_delta"] = min_delta
+                _FII_BUYING_CACHE["payload"] = payload
+                _FII_BUYING_CACHE["ts"] = 0.0
+            _trigger_fii_background_refresh(min_delta, norm_mode)
         else:
-            _FII_BUYING_CACHE["ts"] = time.time()
-            _save_fii_db_cache(min_delta, payload)
+            now_ts = time.time()
+            _FII_BUYING_MODE_CACHE[cache_key] = {"ts": now_ts, "payload": payload}
+            if norm_mode == "fii":
+                _FII_BUYING_CACHE["min_delta"] = min_delta
+                _FII_BUYING_CACHE["payload"] = payload
+                _FII_BUYING_CACHE["ts"] = now_ts
+            _save_fii_db_cache(min_delta, payload, norm_mode)
         return payload
 
 
@@ -23258,10 +23436,11 @@ async def get_fii_buying_opportunities(
     min_delta: float = Query(0.5, ge=0.1, le=20.0),
     refresh: bool = False,
     since: Optional[str] = None,
+    mode: str = Query("fii", pattern="^(fii|dii|combined|both)$"),
 ):
-    """Returns all stocks where quarterly FII shareholding increased >= min_delta, enriched with live 1M price impact and Early/Breakout stage."""
+    """Returns stocks where quarterly institutional shareholding (FII, DII, Combined, or Both) increased >= min_delta."""
     try:
-        payload = await asyncio.to_thread(compute_fii_buying_opportunities, min_delta, refresh, not refresh)
+        payload = await asyncio.to_thread(compute_fii_buying_opportunities, min_delta, refresh, not refresh, mode)
         if since and not refresh and isinstance(payload, dict) and payload.get("synced_at") == since:
             return {
                 "status": "unchanged",
