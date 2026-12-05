@@ -782,8 +782,8 @@ def handle_guide_module(module_key: str, recipient: Optional[str] = None) -> Dic
             "  └ Combined FII + DII Holding ≥ 30%\n\n"
             "• `DIVIDEND`\n"
             "  └ High dividend yield aristocrats (Yield > 3%)\n\n"
-            "• `FII` or `FII BUYING`\n"
-            "  └ FII QoQ Stake Δ ≥ +0.5% + Live 1M Move & Early/Breakout tag\n"
+            "• `SMART MONEY` / `FII` / `DII` / `BOTH BUYING`\n"
+            "  └ Quarterly FII, DII, Combined, or Consensus Δ ≥ +0.5% + 0–100 Opportunity Score\n"
             "• `FUZZY BREAKOUT` / `FUZZY AVOID`\n"
             "  └ Mamdani Fuzzy Conviction ≥ +60% (+ADX≥22) or ≤ -40% Trap\n"
             "  └ _Optional Cap Filter:_ add `LARGE`, `MID`, or `SMALL` (e.g. `BUFFETT MID`)\n"
@@ -2758,8 +2758,8 @@ def handle_fundamental_menu(recipient: Optional[str] = None) -> Dict[str, Any]:
                 },
                 {
                     "id": "run:fii:buying",
-                    "title": "🏦 FII Buying (Early Edge)",
-                    "description": "FII Stake Δ ≥ +0.5% QoQ + 1M Price Impact"
+                    "title": "🏦 Smart Money (FII/DII)",
+                    "description": "FII/DII/Combined Δ ≥ +0.5% + 0–100 Score"
                 }
             ]
         }
@@ -2768,8 +2768,8 @@ def handle_fundamental_menu(recipient: Optional[str] = None) -> Dict[str, Any]:
         "🏛️ *FUNDAMENTAL & VALUE VAULT*\n"
         "Multi-factor fundamental & balance sheet models across 500+ NSE equities (Top 15 Picks).\n\n"
         "⚡ *Direct Shortcuts (optional `LARGE`/`MID`/`SMALL` suffix):*\n"
-        "• `BUFFETT`, `ZERO DEBT`, `DEEP VALUE`, `GARP`, `HIGH ROE`, `VALUE REVERSAL`, `CLEAN GOVERNANCE`, `HIGH FII/DII`, `DIVIDEND`, `FII BUYING`, `FUZZY BREAKOUT`, `FUZZY AVOID`\n"
-        "• Example: `BUFFETT MID` or `ZERO DEBT SMALL`\n\n"
+        "• `BUFFETT`, `ZERO DEBT`, `DEEP VALUE`, `GARP`, `HIGH ROE`, `VALUE REVERSAL`, `CLEAN GOVERNANCE`, `HIGH FII/DII`, `DIVIDEND`, `SMART MONEY`, `FII BUYING`, `DII BUYING`, `BOTH BUYING`, `FUZZY BREAKOUT`, `FUZZY AVOID`\n"
+        "• Example: `BUFFETT MID` or `SMART MONEY SMALL`\n\n"
         "Select an institutional strategy below, or text any custom scan:"
     )
     send_whatsapp_interactive_list(
@@ -2950,19 +2950,31 @@ def handle_run_fundamental(fund_key: str, recipient: Optional[str] = None, unive
     return send_whatsapp_interactive_buttons(body, buttons=buttons, recipient=recipient)
 
 
-def handle_fii_buying(recipient: Optional[str] = None, universe: str = "all") -> Dict[str, Any]:
-    """Displays Top 15 NSE stocks with FII QoQ stake accumulation >= +0.5% paired with live 1M price impact & Early/Breakout tag."""
+def handle_fii_buying(recipient: Optional[str] = None, universe: str = "all", mode: str = "fii") -> Dict[str, Any]:
+    """Displays Top 15 NSE stocks with Institutional QoQ stake accumulation >= +0.5% + 0-100 Opportunity Score."""
     uni = (universe or "all").lower().strip()
     if uni not in ("all", "large", "mid", "small"):
         uni = "all"
+    norm_mode = (mode or "fii").lower().strip()
+    if norm_mode not in ("fii", "dii", "combined", "both"):
+        norm_mode = "fii"
+
+    mode_titles = {
+        "fii": ("🏦 SMART MONEY (FII)", "FII Δ ≥ +0.5% QoQ"),
+        "dii": ("🏛️ SMART MONEY (DII)", "DII Δ ≥ +0.5% QoQ"),
+        "combined": ("⚡ SMART MONEY (COMBINED)", "FII + DII Δ ≥ +0.5% QoQ"),
+        "both": ("🤝 SMART MONEY (BOTH BUYING)", "FII Δ & DII Δ both ≥ +0.5% QoQ"),
+    }
+    mode_header, mode_rule = mode_titles[norm_mode]
+
     try:
         from backend.main import compute_fii_buying_opportunities
-        payload = compute_fii_buying_opportunities(min_delta=0.5, force_refresh=False)
+        payload = compute_fii_buying_opportunities(min_delta=0.5, force_refresh=False, mode=norm_mode)
         items = payload.get("items") or []
     except Exception as e:
-        logger.error(f"Error computing WhatsApp FII buying list: {e}", exc_info=True)
+        logger.error(f"Error computing WhatsApp Smart Money list ({norm_mode}): {e}", exc_info=True)
         return send_whatsapp_interactive_buttons(
-            f"⚠️ Unable to compute FII Buying scanner right now: {e}",
+            f"⚠️ Unable to compute Smart Money scanner right now: {e}",
             buttons=[("nav:sub:fundamental", "🏛️ Fundamental"), ("nav:menu:main", "🏠 Main Menu")],
             recipient=recipient
         )
@@ -2974,7 +2986,7 @@ def handle_fii_buying(recipient: Optional[str] = None, universe: str = "all") ->
     if not items:
         cap_txt = f" ({uni.upper()} CAP)" if uni != "all" else ""
         return send_whatsapp_interactive_buttons(
-            f"🏦 *FII BUYING{cap_txt} • EARLY OPPORTUNITY*\n━━━━━━━━━━━━━━━━━━━━\nNo NSE 500 stocks currently meet FII Δ ≥ +0.5% in this segment.",
+            f"{mode_header}{cap_txt}\n━━━━━━━━━━━━━━━━━━━━\nNo NSE 500 stocks currently meet {mode_rule} in this segment.",
             buttons=[("nav:sub:fundamental", "🏛️ Fundamental"), ("nav:menu:main", "🏠 Main Menu")],
             recipient=recipient
         )
@@ -2995,13 +3007,32 @@ def handle_fii_buying(recipient: Optional[str] = None, universe: str = "all") ->
         chg_s = f"{'+' if chg_val >= 0 else ''}{chg_val:.1f}%"
         m1_val = float(it.get("move_1m_pct") or 0.0)
         m1_s = f"{'+' if m1_val >= 0 else ''}{m1_val:.1f}%"
-        f_prev = float(it.get("fii_prev") or 0.0)
-        f_curr = float(it.get("fii_curr") or 0.0)
-        f_delta = float(it.get("fii_delta") or 0.0)
+
+        if norm_mode == "dii":
+            d_prev = float(it.get("dii_prev") if it.get("dii_prev") is not None else (it.get("dii_curr") or 0.0))
+            d_curr = float(it.get("dii_curr") or 0.0)
+            d_delta = float(it.get("dii_delta") or 0.0)
+            flow_lbl = "DII"
+        elif norm_mode in ("combined", "both"):
+            d_prev = float(it.get("combined_prev") or 0.0)
+            d_curr = float(it.get("combined_curr") or 0.0)
+            d_delta = float(it.get("combined_delta") or 0.0)
+            flow_lbl = "FII+DII"
+        else:
+            d_prev = float(it.get("fii_prev") or 0.0)
+            d_curr = float(it.get("fii_curr") or 0.0)
+            d_delta = float(it.get("fii_delta") or 0.0)
+            flow_lbl = "FII"
+
+        qtr = it.get("quarter")
+        q_str = f", {qtr}" if qtr and qtr != "Latest Qtr" else ""
+        opp_sc = it.get("opp_score")
+        sc_str = f" | Score: *{opp_sc:.0f}*" if opp_sc is not None else ""
+        both_tag = " 🤝" if it.get("flow_tag") == "BOTH" else ""
         st_badge = stage_badge_map.get(it.get("stage", "EARLY"), "🟢 EARLY")
         lines.append(
-            f"{idx}. *{sym}* — ₹{price_val:,.1f} ({chg_s}) | {st_badge}\n"
-            f"   └ FII *+{f_delta:.2f}%* ({f_prev:.1f}→{f_curr:.1f}%) | 1M: {m1_s}"
+            f"{idx}. *{sym}* — ₹{price_val:,.1f} ({chg_s}) | {st_badge}{sc_str}{both_tag}\n"
+            f"   └ {flow_lbl} *+{d_delta:.2f}%* ({d_prev:.1f}→{d_curr:.1f}%{q_str}) | 1M: {m1_s}"
         )
 
     total = len(items)
@@ -3010,18 +3041,19 @@ def handle_fii_buying(recipient: Optional[str] = None, universe: str = "all") ->
     cap_tag = f" ({uni.upper()} CAP)" if uni != "all" else ""
 
     body = (
-        f"🏦 *FII BUYING{cap_tag} • TOP {len(top_items)} EARLY PICKS*\n"
-        f"_Filter: FII Δ ≥ +0.5% QoQ + Live 1M Price Impact_\n"
+        f"{mode_header}{cap_tag} • TOP {len(top_items)}\n"
+        f"_Filter: {mode_rule} + 0–100 Opportunity Score_\n"
         f"📊 *{total}* stocks qualifying ({early_n} Early • {break_n} Breakout)\n"
         "━━━━━━━━━━━━━━━━━━━━\n"
         + "\n".join(lines) + "\n"
         "━━━━━━━━━━━━━━━━━━━━\n"
-        f"Text `SHP {first_sym}` or tap below:"
+        f"Try `DII`, `SMART MONEY`, `BOTH BUYING`, or `SHP {first_sym}`:"
     )
 
+    alt_btn = ("run:fii:buying:both", "🤝 Both Buying") if norm_mode != "both" else ("run:fii:buying:combined", "⚡ Combined")
     buttons = [
         (f"act:chart:{first_sym}", f"📈 {first_sym} Chart"),
-        ("nav:sub:fundamental", "🏛️ Fundamental"),
+        alt_btn,
         ("nav:menu:main", "🏠 Main Menu")
     ]
     return send_whatsapp_interactive_buttons(body, buttons=buttons, recipient=recipient)
@@ -11264,7 +11296,13 @@ def dispatch_incoming_whatsapp_message(text_body: str, sender: Optional[str] = N
         fund_key = cleaned.replace("run:fund:", "")
         return handle_run_fundamental(fund_key, recipient=sender)
     elif cleaned == "run:fii:buying":
-        return handle_fii_buying(recipient=sender)
+        return handle_fii_buying(recipient=sender, mode="fii")
+    elif cleaned == "run:fii:buying:dii":
+        return handle_fii_buying(recipient=sender, mode="dii")
+    elif cleaned == "run:fii:buying:combined":
+        return handle_fii_buying(recipient=sender, mode="combined")
+    elif cleaned == "run:fii:buying:both":
+        return handle_fii_buying(recipient=sender, mode="both")
     else:
         # Check Fundamental Vault + Fuzzy command aliases with optional trailing cap (LARGE/MID/SMALL)
         _fund_cap = "all"
@@ -11298,7 +11336,19 @@ def dispatch_incoming_whatsapp_message(text_body: str, sender: Optional[str] = N
         elif upper in ["FII", "FII BUYING", "FII BUY", "FII RADAR", "FII EARLY", "FII ACCUMULATION"] or (
             _fund_cap != "all" and _fund_base in ["FII", "FII BUYING", "FII BUY", "FII RADAR", "FII EARLY", "FII ACCUMULATION"]
         ):
-            return handle_fii_buying(recipient=sender, universe=_fund_cap)
+            return handle_fii_buying(recipient=sender, universe=_fund_cap, mode="fii")
+        elif upper in ["DII", "DII BUYING", "DII BUY", "DII RADAR", "DII ACCUMULATION"] or (
+            _fund_cap != "all" and _fund_base in ["DII", "DII BUYING", "DII BUY", "DII RADAR", "DII ACCUMULATION"]
+        ):
+            return handle_fii_buying(recipient=sender, universe=_fund_cap, mode="dii")
+        elif upper in ["SMART MONEY", "COMBINED", "FII DII", "COMBINED FII DII", "INSTITUTIONAL FLOW"] or (
+            _fund_cap != "all" and _fund_base in ["SMART MONEY", "COMBINED", "FII DII", "COMBINED FII DII", "INSTITUTIONAL FLOW"]
+        ):
+            return handle_fii_buying(recipient=sender, universe=_fund_cap, mode="combined")
+        elif upper in ["BOTH BUYING", "FII+DII", "CONSENSUS", "FII AND DII"] or (
+            _fund_cap != "all" and _fund_base in ["BOTH BUYING", "FII+DII", "CONSENSUS", "FII AND DII"]
+        ):
+            return handle_fii_buying(recipient=sender, universe=_fund_cap, mode="both")
 
     # AI Scan Radar Navigation & 1-Tap Samples
     if cleaned.startswith("nav:sub:ai_scan") or upper in ["AI SCAN", "AI SCANNER", "SCAN RADAR", "RADAR SCAN"]:

@@ -962,7 +962,7 @@ def generate_terminal_shortcuts_guide_pdf(output_path: str = "data/reports/ApexQ
         ("<b>CLEAN GOVERNANCE</b>", "Promoter Pledge &lt; 1% &amp; 3Y Profit Growth &ge; 12%", "<code>CLEAN GOVERNANCE</code>"),
         ("<b>HIGH FII/DII</b> / <b>HEAVY INSTITUTIONAL</b>", "Strong institutional backing (FII + DII Holding &ge; 30%)", "<code>HIGH FII/DII</code>"),
         ("<b>DIVIDEND</b>", "High dividend yield income aristocrats (Yield &gt; 3%)", "<code>DIVIDEND</code>"),
-        ("<b>FII</b> / <b>FII BUYING</b>", "Quarterly FII stake increase &ge; +0.5% QoQ + live 1M move &amp; Early/Breakout tag (Top 15 picks)", "<code>FII BUYING</code>"),
+        ("<b>SMART MONEY</b> / <b>FII</b> / <b>DII</b> / <b>BOTH BUYING</b>", "Quarterly FII, DII, Combined, or Consensus stake &ge; +0.5% QoQ + 0–100 Opportunity Score (Top 15 picks)", "<code>SMART MONEY</code> or <code>BOTH BUYING</code>"),
         ("<b>FUZZY BREAKOUT</b> / <b>FUZZY AVOID</b>", "Mamdani Fuzzy Conviction &ge; +60% (+ADX &ge; 22) or &le; -40% Trap; optional <code>LARGE|MID|SMALL</code> suffix", "<code>FUZZY BREAKOUT</code> or <code>BUFFETT MID</code>")
     ]
     story.append(make_table(rows_fund))
