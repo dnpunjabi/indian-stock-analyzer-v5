@@ -7,6 +7,7 @@ RSI Extremes, and Fuzzy Conviction shifts under the single `WhatsApp Alerts: ON/
 per-watchlist toggle. Groups all simultaneous triggers for a stock into ONE WhatsApp message.
 """
 
+import asyncio
 import json
 import logging
 import os
@@ -17,6 +18,24 @@ import pandas as pd
 import yfinance as yf
 
 logger = logging.getLogger("watchlist_sentinel")
+
+_SENTINEL_SWEEP_LOCK: Optional[asyncio.Lock] = None
+_PER_STOCK_COOLDOWN_MINUTES = 45
+_HIGH_PRIORITY_TRIGGER_CODES = frozenset({
+    "INTRADAY_DIP",
+    "INTRADAY_SURGE",
+    "52W_HIGH_BREAKOUT",
+    "52W_LOW_BREAKDOWN",
+    "CUSTOM_PRICE_LOW",
+    "CUSTOM_PRICE_HIGH",
+})
+
+
+def _get_sweep_lock() -> asyncio.Lock:
+    global _SENTINEL_SWEEP_LOCK
+    if _SENTINEL_SWEEP_LOCK is None:
+        _SENTINEL_SWEEP_LOCK = asyncio.Lock()
+    return _SENTINEL_SWEEP_LOCK
 
 
 def _safe_float(val: Any) -> Optional[float]:
@@ -292,14 +311,20 @@ async def sweep_unified_watchlist_sentinel(
 ) -> Dict[str, Any]:
     """
     Unified live-market sentinel for all watchlists with `WhatsApp Alerts: ON` (`dip_alerts_enabled = 1`).
-    Evaluates:
-      1. Price/Gap/52W (Flash Dip, Intraday Surge >=+4% & 1.5x Vol, Opening Gap >=±3%, 52W High/Low 2.5%)
-      2. Moving Averages (20/50/100/200 DMA & EMA crossovers with 0.3% buffer + Golden/Death Cross)
-      3. Momentum/Volume (Volume Shocker >=2.5x + ±2% move, RSI <=30 / >=75)
-      4. Fuzzy Conviction (>=+70% Strong Buy / <=-40% Avoid)
-      5. Per-Stock Custom Rules (🔔 alert_config)
+    Serialized via an asyncio.Lock, consolidated globally across watchlists per stock,
+    with 1/day per-rule deduplication and a 45-min per-stock cooldown for non-urgent triggers.
     """
-    import asyncio
+    async with _get_sweep_lock():
+        return await _sweep_unified_watchlist_sentinel_impl(
+            watchlist_id=watchlist_id,
+            force_dispatch=force_dispatch,
+        )
+
+
+async def _sweep_unified_watchlist_sentinel_impl(
+    watchlist_id: Optional[int] = None,
+    force_dispatch: bool = False,
+) -> Dict[str, Any]:
     from backend.daily_wrapup import compute_active_holdings, normalize_symbol, send_whatsapp_wrapup
     from backend.main import (
         _fetch_live_watchlist_quotes,
@@ -422,17 +447,9 @@ async def sweep_unified_watchlist_sentinel(
             }
         return {"status": "skipped", "reason": "No items in selected watchlist"}
 
-    # Batch compute 1Y technicals once for symbols belonging to enabled watchlists or having 🔔 custom rules
+    # Group items globally by base_sym across all watchlists to avoid multi-watchlist duplicates
+    consolidated: Dict[str, Dict[str, Any]] = {}
     eval_yf_syms: List[str] = []
-    for wl in all_watchlists:
-        wl_on = bool(wl["dip_alerts_enabled"])
-        for item in wl_items_map.get(wl["id"], []):
-            has_cfg = bool(item.get("alert_config") and item["alert_config"] not in ("", "{}"))
-            if wl_on or has_cfg:
-                eval_yf_syms.append(_to_yf_symbol(item["symbol"]))
-
-    tech_snaps = await asyncio.to_thread(_compute_technical_snapshot, eval_yf_syms) if eval_yf_syms else {}
-    dispatched_alerts: List[Dict[str, Any]] = []
 
     for wl in all_watchlists:
         wl_id = wl["id"]
@@ -445,151 +462,230 @@ async def sweep_unified_watchlist_sentinel(
             base_sym = symbol.replace(".NS", "").replace(".BO", "")
             yf_sym = _to_yf_symbol(symbol)
 
-            try:
-                cfg: Dict[str, Any] = {}
-                if item.get("alert_config") and item["alert_config"] not in ("", "{}"):
-                    try:
-                        cfg = json.loads(item["alert_config"])
-                    except Exception:
-                        cfg = {}
-                custom_enabled = bool(cfg and cfg.get("enabled", True))
+            cfg: Dict[str, Any] = {}
+            if item.get("alert_config") and item["alert_config"] not in ("", "{}"):
+                try:
+                    cfg = json.loads(item["alert_config"])
+                except Exception:
+                    cfg = {}
+            custom_enabled = bool(cfg and cfg.get("enabled", True))
 
-                if not wl_enabled and not custom_enabled:
-                    continue
+            if not wl_enabled and not custom_enabled:
+                continue
 
-                live = live_quotes.get(symbol) or live_quotes.get(base_sym)
-                if not live or not live.get("is_today") or float(live.get("price") or 0.0) <= 0.0:
-                    continue
+            entry = consolidated.get(base_sym)
+            if entry is None:
+                entry = {
+                    "symbol": symbol,
+                    "base_sym": base_sym,
+                    "yf_sym": yf_sym,
+                    "primary_wl_id": wl_id,
+                    "wl_names": [],
+                    "wl_enabled": False,
+                    "dip_thresh": dip_thresh,
+                    "added_price": item.get("added_price"),
+                    "added_date": item.get("added_date") or "",
+                    "custom_entries": [],
+                }
+                consolidated[base_sym] = entry
+                eval_yf_syms.append(yf_sym)
+            elif symbol.endswith(".NS") and not entry["symbol"].endswith(".NS"):
+                entry["symbol"] = symbol
 
-                cp = float(live["price"])
-                day_chg = float(live["change_pct"])
+            if wl_enabled:
+                entry["wl_enabled"] = True
+                if wl_name not in entry["wl_names"]:
+                    entry["wl_names"].append(wl_name)
+                entry["dip_thresh"] = min(entry["dip_thresh"], dip_thresh)
+            if custom_enabled:
+                entry["custom_entries"].append((wl_id, item, cfg))
 
-                with get_db() as conn:
-                    fz = get_fuzzy_summary_for_symbol(conn, symbol)
-                    profile_row = conn.execute(
-                        "SELECT profile_json FROM cached_profiles WHERE symbol = ? OR symbol = ?",
-                        (symbol, base_sym),
-                    ).fetchone()
+    if not consolidated:
+        return {"status": "success", "dispatched_count": 0, "alerts": []}
 
-                p_json = json.loads(profile_row["profile_json"]) if profile_row and profile_row["profile_json"] else {}
-                tech_cache = p_json.get("technicals", {})
-                fund_cache = p_json.get("fundamentals", {})
-                added_price = float(item.get("added_price") or cp)
-                added_date = item.get("added_date") or ""
-                trend_metrics = compute_stock_trendlyne_metrics(p_json, cp, added_price, added_date)
+    tech_snaps = await asyncio.to_thread(_compute_technical_snapshot, eval_yf_syms)
 
-                fair_val = float(trend_metrics.get("fair_value") or 0.0)
-                mos_val = round(((fair_val - cp) / fair_val) * 100.0, 1) if fair_val > 0 else float(trend_metrics.get("mos_pct") or 0.0)
+    # Pre-load today's alert history & per-stock last alert timestamps in 1 DB pass
+    sent_today_keys = set()
+    last_alert_ts_by_sym: Dict[str, datetime] = {}
+    profiles_cache: Dict[str, Dict[str, Any]] = {}
+    fuzzy_cache: Dict[str, Dict[str, Any]] = {}
 
-                snap = tech_snaps.get(yf_sym, {})
-                sma = snap.get("sma") or {}
-                rsi_val = snap.get("rsi") if snap.get("rsi") is not None else _safe_float(tech_cache.get("rsi") or tech_cache.get("rsi_14"))
-                vol_ratio = float(snap.get("vol_ratio") or 1.0)
-                gap_pct = float(snap.get("gap_pct") or 0.0)
+    with get_db() as conn:
+        cur = conn.cursor()
+        for r in cur.execute(
+            "SELECT symbol, alert_type, triggered_at FROM watchlist_dip_alerts_history WHERE alert_date = ?",
+            (today_str,),
+        ).fetchall():
+            b_sym = (r["symbol"] or "").strip().upper().replace(".NS", "").replace(".BO", "")
+            if not b_sym:
+                continue
+            sent_today_keys.add((b_sym, r["alert_type"]))
+            t_raw = r["triggered_at"]
+            if t_raw:
+                try:
+                    t_dt = datetime.fromisoformat(str(t_raw))
+                    prev_dt = last_alert_ts_by_sym.get(b_sym)
+                    if prev_dt is None or t_dt > prev_dt:
+                        last_alert_ts_by_sym[b_sym] = t_dt
+                except Exception:
+                    pass
 
-                # Prefer live 52W range from snapshot if available, else cached
-                if snap.get("pos_52w") is not None:
-                    pos_52w = float(snap["pos_52w"])
-                else:
-                    range52 = trend_metrics.get("range_52w", {})
-                    h52 = float(range52.get("high52") or 0.0)
-                    l52 = float(range52.get("low52") or 0.0)
-                    pos_52w = round(((cp - min(l52, cp)) / (max(h52, cp) - min(l52, cp))) * 100.0, 1) if h52 > l52 > 0 else 50.0
+        for base_sym, entry in consolidated.items():
+            sym = entry["symbol"]
+            fuzzy_cache[base_sym] = get_fuzzy_summary_for_symbol(conn, sym)
+            p_row = cur.execute(
+                "SELECT profile_json FROM cached_profiles WHERE symbol = ? OR symbol = ?",
+                (sym, base_sym),
+            ).fetchone()
+            if p_row and p_row["profile_json"]:
+                try:
+                    profiles_cache[base_sym] = json.loads(p_row["profile_json"])
+                except Exception:
+                    profiles_cache[base_sym] = {}
 
-                triggers: List[Tuple[str, str]] = []
-                seen_codes = set()
+    dispatched_alerts: List[Dict[str, Any]] = []
 
-                def _add_trig(code: str, text: str) -> None:
-                    if code not in seen_codes:
-                        seen_codes.add(code)
-                        triggers.append((code, text))
+    for base_sym, entry in consolidated.items():
+        symbol = entry["symbol"]
+        yf_sym = entry["yf_sym"]
+        wl_id = entry["primary_wl_id"]
+        wl_names = entry["wl_names"]
+        wl_label = ", ".join(wl_names[:2]) + (f" +{len(wl_names) - 2}" if len(wl_names) > 2 else "")
+        wl_enabled = entry["wl_enabled"]
+        dip_thresh = entry["dip_thresh"]
 
-                # --- A. Automatic Sentinel Rules (when Watchlist WhatsApp Alerts is ON) ---
-                if wl_enabled:
-                    eff_dip = float(cfg["flash_dip_pct"]) if (custom_enabled and cfg.get("flash_dip_pct")) else dip_thresh
-                    if day_chg <= -eff_dip:
-                        _add_trig("INTRADAY_DIP", f"📉 Flash Dip: {day_chg:.2f}% today (≤ -{eff_dip:.1f}%)")
+        try:
+            live = live_quotes.get(symbol) or live_quotes.get(base_sym)
+            if not live or not live.get("is_today") or float(live.get("price") or 0.0) <= 0.0:
+                continue
 
-                    if day_chg >= 4.0:
-                        _add_trig("INTRADAY_SURGE", f"🚀 Intraday Surge: +{day_chg:.2f}% ({vol_ratio:.1f}x Vol)")
+            cp = float(live["price"])
+            day_chg = float(live["change_pct"])
 
-                    if is_opening_window:
-                        if gap_pct >= 3.0:
-                            _add_trig("GAP_UP", f"⚡ Gap-Up Open: +{gap_pct:.2f}% vs prev close")
-                        elif gap_pct <= -3.0:
-                            _add_trig("GAP_DOWN", f"⚡ Gap-Down Open: {gap_pct:.2f}% vs prev close")
+            fz = fuzzy_cache.get(base_sym, {})
+            p_json = profiles_cache.get(base_sym, {})
+            tech_cache = p_json.get("technicals", {})
+            added_price = float(entry.get("added_price") or cp)
+            added_date = entry.get("added_date") or ""
+            trend_metrics = compute_stock_trendlyne_metrics(p_json, cp, added_price, added_date)
 
-                    for ex_code, ex_desc in snap.get("extra_triggers", []):
-                        _add_trig(ex_code, ex_desc)
+            fair_val = float(trend_metrics.get("fair_value") or 0.0)
+            mos_val = round(((fair_val - cp) / fair_val) * 100.0, 1) if fair_val > 0 else float(trend_metrics.get("mos_pct") or 0.0)
 
-                    if pos_52w >= 97.5 and "52W_HIGH_BREAKOUT" not in seen_codes:
-                        _add_trig("52W_HIGH_TEST", f"🔥 Near 52W High ({pos_52w:.0f}% of 52W range)")
-                    elif 0.0 <= pos_52w <= 2.5 and "52W_LOW_BREAKDOWN" not in seen_codes:
-                        _add_trig("52W_LOW_TEST", f"⚠️ Near 52W Low ({pos_52w:.1f}% of 52W range)")
+            snap = tech_snaps.get(yf_sym, {})
+            sma = snap.get("sma") or {}
+            rsi_val = snap.get("rsi") if snap.get("rsi") is not None else _safe_float(tech_cache.get("rsi") or tech_cache.get("rsi_14"))
+            vol_ratio = float(snap.get("vol_ratio") or 1.0)
+            gap_pct = float(snap.get("gap_pct") or 0.0)
 
-                    for ma_code, ma_desc in snap.get("ma_triggers", []):
-                        _add_trig(ma_code, ma_desc)
+            if snap.get("pos_52w") is not None:
+                pos_52w = float(snap["pos_52w"])
+            else:
+                range52 = trend_metrics.get("range_52w", {})
+                h52 = float(range52.get("high52") or 0.0)
+                l52 = float(range52.get("low52") or 0.0)
+                pos_52w = round(((cp - min(l52, cp)) / (max(h52, cp) - min(l52, cp))) * 100.0, 1) if h52 > l52 > 0 else 50.0
 
-                    if vol_ratio >= 2.5 and abs(day_chg) >= 2.0:
-                        _add_trig("VOL_SHOCKER", f"📊 Volume Shocker: {vol_ratio:.1f}x 20D avg ({day_chg:+.1f}%)")
+            triggers: List[Tuple[str, str]] = []
+            seen_codes = set()
 
-                    if rsi_val is not None:
-                        if rsi_val <= 30.0:
-                            _add_trig("RSI_OVERSOLD", f"🧠 RSI Oversold: {rsi_val:.1f} (≤ 30)")
-                        elif rsi_val >= 75.0:
-                            _add_trig("RSI_OVERBOUGHT", f"🧠 RSI Overbought: {rsi_val:.1f} (≥ 75)")
+            def _add_trig(code: str, text: str) -> None:
+                if code not in seen_codes:
+                    seen_codes.add(code)
+                    triggers.append((code, text))
 
-                    fuzzy_score = float(fz.get("fuzzy_score", 0.0))
-                    fuzzy_rating = fz.get("fuzzy_rating", "")
-                    if fuzzy_score >= 70.0:
-                        _add_trig("FUZZY_STRONG_BUY", f"💎 Fuzzy Strong Buy: {fuzzy_score:+.1f}% ({fuzzy_rating})")
-                    elif fuzzy_score <= -40.0:
-                        _add_trig("FUZZY_AVOID", f"🛑 Fuzzy Avoid Warning: {fuzzy_score:+.1f}% ({fuzzy_rating})")
+            # --- A. Automatic Sentinel Rules (when Watchlist WhatsApp Alerts is ON) ---
+            if wl_enabled:
+                custom_dip_override = next(
+                    (float(c["flash_dip_pct"]) for _, _, c in entry["custom_entries"] if c.get("flash_dip_pct")),
+                    None,
+                )
+                eff_dip = custom_dip_override if custom_dip_override is not None else dip_thresh
+                if day_chg <= -eff_dip:
+                    _add_trig("INTRADAY_DIP", f"📉 Flash Dip: {day_chg:.2f}% today (≤ -{eff_dip:.1f}%)")
 
-                # --- B. Per-Stock Custom Rules (🔔) ---
+                if day_chg >= 4.0:
+                    _add_trig("INTRADAY_SURGE", f"🚀 Intraday Surge: +{day_chg:.2f}% ({vol_ratio:.1f}x Vol)")
+
+                if is_opening_window:
+                    if gap_pct >= 3.0:
+                        _add_trig("GAP_UP", f"⚡ Gap-Up Open: +{gap_pct:.2f}% vs prev close")
+                    elif gap_pct <= -3.0:
+                        _add_trig("GAP_DOWN", f"⚡ Gap-Down Open: {gap_pct:.2f}% vs prev close")
+
+                for ex_code, ex_desc in snap.get("extra_triggers", []):
+                    _add_trig(ex_code, ex_desc)
+
+                if pos_52w >= 97.5 and "52W_HIGH_BREAKOUT" not in seen_codes:
+                    _add_trig("52W_HIGH_TEST", f"🔥 Near 52W High ({pos_52w:.0f}% of 52W range)")
+                elif 0.0 <= pos_52w <= 2.5 and "52W_LOW_BREAKDOWN" not in seen_codes:
+                    _add_trig("52W_LOW_TEST", f"⚠️ Near 52W Low ({pos_52w:.1f}% of 52W range)")
+
+                for ma_code, ma_desc in snap.get("ma_triggers", []):
+                    _add_trig(ma_code, ma_desc)
+
+                if vol_ratio >= 2.5 and abs(day_chg) >= 2.0:
+                    _add_trig("VOL_SHOCKER", f"📊 Volume Shocker: {vol_ratio:.1f}x 20D avg ({day_chg:+.1f}%)")
+
+                if rsi_val is not None:
+                    if rsi_val <= 30.0:
+                        _add_trig("RSI_OVERSOLD", f"🧠 RSI Oversold: {rsi_val:.1f} (≤ 30)")
+                    elif rsi_val >= 75.0:
+                        _add_trig("RSI_OVERBOUGHT", f"🧠 RSI Overbought: {rsi_val:.1f} (≥ 75)")
+
+                fuzzy_score = float(fz.get("fuzzy_score", 0.0))
+                fuzzy_rating = fz.get("fuzzy_rating", "")
+                if fuzzy_score >= 70.0:
+                    _add_trig("FUZZY_STRONG_BUY", f"💎 Fuzzy Strong Buy: {fuzzy_score:+.1f}% ({fuzzy_rating})")
+                elif fuzzy_score <= -40.0:
+                    _add_trig("FUZZY_AVOID", f"🛑 Fuzzy Avoid Warning: {fuzzy_score:+.1f}% ({fuzzy_rating})")
+
+            # --- B. Per-Stock Custom Rules (🔔) ---
+            for c_wl_id, c_item, cfg in entry["custom_entries"]:
                 custom_hub_triggers: List[Tuple[str, str]] = []
-                if custom_enabled:
-                    if cfg.get("price_low") is not None and float(cfg["price_low"]) > 0 and cp <= float(cfg["price_low"]):
-                        t = ("CUSTOM_PRICE_LOW", f"💰 Buy Floor Hit: ₹{cp:.2f} ≤ ₹{float(cfg['price_low']):.2f}")
+                if cfg.get("price_low") is not None and float(cfg["price_low"]) > 0 and cp <= float(cfg["price_low"]):
+                    t = ("CUSTOM_PRICE_LOW", f"💰 Buy Floor Hit: ₹{cp:.2f} ≤ ₹{float(cfg['price_low']):.2f}")
+                    custom_hub_triggers.append(t)
+                    _add_trig(*t)
+                if cfg.get("price_high") is not None and float(cfg["price_high"]) > 0 and cp >= float(cfg["price_high"]):
+                    t = ("CUSTOM_PRICE_HIGH", f"🎯 Profit Ceiling Hit: ₹{cp:.2f} ≥ ₹{float(cfg['price_high']):.2f}")
+                    custom_hub_triggers.append(t)
+                    _add_trig(*t)
+                if cfg.get("entry_dip_pct") is not None and float(cfg["entry_dip_pct"]) > 0:
+                    ref_px = float(cfg.get("base_price") or c_item.get("added_price") or cp)
+                    since_chg = round(((cp - ref_px) / ref_px) * 100.0, 2) if ref_px > 0 else 0.0
+                    eff_chg = since_chg if since_chg < 0 else day_chg
+                    if eff_chg <= -float(cfg["entry_dip_pct"]):
+                        t = ("CUSTOM_ENTRY_DIP", f"📉 Entry Dip: {eff_chg:.2f}% (≤ -{float(cfg['entry_dip_pct']):.1f}%)")
                         custom_hub_triggers.append(t)
                         _add_trig(*t)
-                    if cfg.get("price_high") is not None and float(cfg["price_high"]) > 0 and cp >= float(cfg["price_high"]):
-                        t = ("CUSTOM_PRICE_HIGH", f"🎯 Profit Ceiling Hit: ₹{cp:.2f} ≥ ₹{float(cfg['price_high']):.2f}")
+                if cfg.get("mos_undervalued") and mos_val >= 15.0:
+                    t = ("CUSTOM_MOS", f"💎 Deep MOS: +{mos_val:.1f}% undervalued")
+                    custom_hub_triggers.append(t)
+                    _add_trig(*t)
+                if cfg.get("pe_compression") is not None and float(cfg["pe_compression"]) > 0:
+                    pe_val = float(trend_metrics.get("pe_ratio") or 0.0)
+                    if 0 < pe_val <= float(cfg["pe_compression"]):
+                        t = ("CUSTOM_PE", f"💎 P/E Compression: {pe_val:.1f}x ≤ {float(cfg['pe_compression']):.1f}x")
                         custom_hub_triggers.append(t)
                         _add_trig(*t)
-                    if cfg.get("entry_dip_pct") is not None and float(cfg["entry_dip_pct"]) > 0:
-                        ref_px = float(cfg.get("base_price") or item.get("added_price") or cp)
-                        since_chg = round(((cp - ref_px) / ref_px) * 100.0, 2) if ref_px > 0 else 0.0
-                        eff_chg = since_chg if since_chg < 0 else day_chg
-                        if eff_chg <= -float(cfg["entry_dip_pct"]):
-                            t = ("CUSTOM_ENTRY_DIP", f"📉 Entry Dip: {eff_chg:.2f}% (≤ -{float(cfg['entry_dip_pct']):.1f}%)")
-                            custom_hub_triggers.append(t)
-                            _add_trig(*t)
-                    if cfg.get("mos_undervalued") and mos_val >= 15.0:
-                        t = ("CUSTOM_MOS", f"💎 Deep MOS: +{mos_val:.1f}% undervalued")
+                if cfg.get("ma_proximity_enabled"):
+                    ma_period = cfg.get("ma_period", "EMA_50")
+                    ma_thresh = float(cfg.get("ma_threshold_pct") or 3.0)
+                    ma_key = ma_period.lower().replace("-", "_")
+                    ma_val = float(tech_cache.get(ma_key) or 0.0)
+                    if ma_val > 0 and abs((cp - ma_val) / ma_val * 100.0) <= ma_thresh:
+                        t = ("CUSTOM_MA_PROX", f"📐 Near {ma_period} (₹{ma_val:.2f})")
                         custom_hub_triggers.append(t)
                         _add_trig(*t)
-                    if cfg.get("pe_compression") is not None and float(cfg["pe_compression"]) > 0:
-                        pe_val = float(trend_metrics.get("pe_ratio") or 0.0)
-                        if 0 < pe_val <= float(cfg["pe_compression"]):
-                            t = ("CUSTOM_PE", f"💎 P/E Compression: {pe_val:.1f}x ≤ {float(cfg['pe_compression']):.1f}x")
-                            custom_hub_triggers.append(t)
-                            _add_trig(*t)
-                    if cfg.get("ma_proximity_enabled"):
-                        ma_period = cfg.get("ma_period", "EMA_50")
-                        ma_thresh = float(cfg.get("ma_threshold_pct") or 3.0)
-                        ma_key = ma_period.lower().replace("-", "_")
-                        ma_val = float(tech_cache.get(ma_key) or 0.0)
-                        if ma_val > 0 and abs((cp - ma_val) / ma_val * 100.0) <= ma_thresh:
-                            t = ("CUSTOM_MA_PROX", f"📐 Near {ma_period} (₹{ma_val:.2f})")
-                            custom_hub_triggers.append(t)
-                            _add_trig(*t)
 
-                    # Always record custom 🔔 triggers in in-app Alerts Hub even if WhatsApp toggle is OFF
-                    for c_code, c_msg in custom_hub_triggers:
-                        rule_alert_id = f"wl_{wl_id}_{base_sym}_{c_code.lower()}"
-                        with get_db() as conn:
-                            cur = conn.cursor()
+                # Always record custom 🔔 triggers in in-app Alerts Hub even if WhatsApp toggle is OFF
+                if custom_hub_triggers:
+                    with get_db() as conn:
+                        cur = conn.cursor()
+                        for c_code, c_msg in custom_hub_triggers:
+                            rule_alert_id = f"wl_{c_wl_id}_{base_sym}_{c_code.lower()}"
                             existing = cur.execute("SELECT triggered FROM alerts WHERE id = ?", (rule_alert_id,)).fetchone()
                             if not (existing and existing["triggered"] == 1):
                                 t_dt = now_ist.strftime("%Y-%m-%d %H:%M")
@@ -597,68 +693,70 @@ async def sweep_unified_watchlist_sentinel(
                                     "INSERT OR REPLACE INTO alerts (id, ticker, condition_type, operator, value, status, triggered, trigger_date, ai_context) VALUES (?, ?, ?, 'ALERT', ?, 'Triggered', 1, ?, ?)",
                                     (rule_alert_id, base_sym, c_code, str(cp), t_dt, c_msg),
                                 )
-                                conn.commit()
+                        conn.commit()
 
-                # Respect master WhatsApp Alerts toggle for ALL WhatsApp pushes
-                if not wl_enabled or not triggers:
-                    continue
-
-                # Filter out triggers already sent today for this (wl_id, symbol)
-                new_triggers: List[Tuple[str, str]] = []
-                with get_db() as conn:
-                    cur = conn.cursor()
-                    for code, desc in triggers:
-                        cur.execute(
-                            "SELECT id FROM watchlist_dip_alerts_history "
-                            "WHERE watchlist_id = ? AND symbol = ? AND alert_type = ? AND alert_date = ?",
-                            (wl_id, symbol, code, today_str),
-                        )
-                        if not cur.fetchone():
-                            new_triggers.append((code, desc))
-
-                if not new_triggers:
-                    continue
-
-                wa_msg = format_unified_sentinel_message(
-                    symbol=symbol,
-                    wl_name=wl_name,
-                    cp=cp,
-                    day_chg=day_chg,
-                    vol_ratio=vol_ratio,
-                    triggers=new_triggers,
-                    sma=sma,
-                    rsi_val=rsi_val,
-                    mos_val=mos_val,
-                    pos_52w=pos_52w,
-                    pf_pos=pf_map.get(base_sym),
-                    time_str=now_ist.strftime("%d %b %Y, %I:%M %p"),
-                )
-
-                wa_res = await send_whatsapp_wrapup(wa_msg)
-                if not isinstance(wa_res, dict) or wa_res.get("status") != "success":
-                    logger.warning(f"Unified sentinel WhatsApp dispatch failed for {symbol}: {wa_res}")
-                    continue
-
-                with get_db() as conn:
-                    cur = conn.cursor()
-                    for code, _ in new_triggers:
-                        cur.execute(
-                            "INSERT OR IGNORE INTO watchlist_dip_alerts_history "
-                            "(watchlist_id, symbol, alert_type, trigger_price, change_pct, alert_date, triggered_at) "
-                            "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                            (wl_id, symbol, code, cp, day_chg, today_str, now_ist.isoformat()),
-                        )
-                    conn.commit()
-
-                dispatched_alerts.append({
-                    "watchlist": wl_name,
-                    "symbol": symbol,
-                    "triggers": [c for c, _ in new_triggers],
-                    "price": cp,
-                    "change_pct": day_chg,
-                })
-            except Exception as item_err:
-                logger.error(f"Error in unified sentinel for {symbol}: {item_err}")
+            # Respect master WhatsApp Alerts toggle for ALL WhatsApp pushes
+            if not wl_enabled or not triggers:
                 continue
+
+            # Global 1/day per-(base_sym, alert_type) dedup across all watchlists
+            new_triggers = [
+                (code, desc) for code, desc in triggers
+                if (base_sym, code) not in sent_today_keys
+            ]
+            if not new_triggers:
+                continue
+
+            # 45-min per-stock cooldown for non-urgent triggers (prevents 5-min back-to-back MA messages)
+            last_ts = last_alert_ts_by_sym.get(base_sym)
+            if last_ts is not None:
+                elapsed_mins = (now_ist - last_ts).total_seconds() / 60.0
+                has_urgent = any(code in _HIGH_PRIORITY_TRIGGER_CODES for code, _ in new_triggers)
+                if elapsed_mins < _PER_STOCK_COOLDOWN_MINUTES and not has_urgent:
+                    continue
+
+            wa_msg = format_unified_sentinel_message(
+                symbol=symbol,
+                wl_name=wl_label,
+                cp=cp,
+                day_chg=day_chg,
+                vol_ratio=vol_ratio,
+                triggers=new_triggers,
+                sma=sma,
+                rsi_val=rsi_val,
+                mos_val=mos_val,
+                pos_52w=pos_52w,
+                pf_pos=pf_map.get(base_sym),
+                time_str=now_ist.strftime("%d %b %Y, %I:%M %p"),
+            )
+
+            wa_res = await send_whatsapp_wrapup(wa_msg)
+            if not isinstance(wa_res, dict) or wa_res.get("status") != "success":
+                logger.warning(f"Unified sentinel WhatsApp dispatch failed for {symbol}: {wa_res}")
+                continue
+
+            with get_db() as conn:
+                cur = conn.cursor()
+                for code, _ in new_triggers:
+                    cur.execute(
+                        "INSERT OR IGNORE INTO watchlist_dip_alerts_history "
+                        "(watchlist_id, symbol, alert_type, trigger_price, change_pct, alert_date, triggered_at) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                        (wl_id, symbol, code, cp, day_chg, today_str, now_ist.isoformat()),
+                    )
+                    sent_today_keys.add((base_sym, code))
+                conn.commit()
+            last_alert_ts_by_sym[base_sym] = now_ist
+
+            dispatched_alerts.append({
+                "watchlist": wl_label,
+                "symbol": symbol,
+                "triggers": [c for c, _ in new_triggers],
+                "price": cp,
+                "change_pct": day_chg,
+            })
+        except Exception as item_err:
+            logger.error(f"Error in unified sentinel for {symbol}: {item_err}")
+            continue
 
     return {"status": "success", "dispatched_count": len(dispatched_alerts), "alerts": dispatched_alerts}
