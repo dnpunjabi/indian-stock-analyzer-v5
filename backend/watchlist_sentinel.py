@@ -113,6 +113,12 @@ def _compute_technical_snapshot(yf_symbols: List[str]) -> Dict[str, Dict[str, An
             else:
                 pos_52w = 50.0
 
+            chg_5d: Optional[float] = None
+            if len(close) >= 6:
+                c5 = float(close.iloc[-6])
+                if c5 > 0:
+                    chg_5d = round(((cmp - c5) / c5) * 100.0, 2)
+
             rsi_val = _calc_rsi(close, 14)
             vol_today = float(vol_s.iloc[-1]) if len(vol_s) else 0.0
             vol_avg20 = float(vol_s.iloc[:-1].tail(20).mean()) if len(vol_s) >= 6 else float(vol_s.tail(20).mean())
@@ -121,6 +127,46 @@ def _compute_technical_snapshot(yf_symbols: List[str]) -> Dict[str, Dict[str, An
             sma_info: Dict[int, Dict[str, Any]] = {}
             ema_info: Dict[int, Dict[str, Any]] = {}
             ma_triggers: List[Tuple[str, str]] = []
+            extra_triggers: List[Tuple[str, str]] = []
+
+            # True 52W High Breakout / Low Breakdown (vs prior bars)
+            if len(df) >= 20:
+                prev_52w_high = float(high_s.iloc[:-1].max())
+                prev_52w_low = float(low_s.iloc[:-1].min())
+                if prev_52w_high > 0 and prev_close < prev_52w_high and cmp > prev_52w_high:
+                    extra_triggers.append(("52W_HIGH_BREAKOUT", f"🏆 New 52W High Breakout (₹{cmp:,.2f} > ₹{prev_52w_high:,.2f})"))
+                elif prev_52w_low > 0 and prev_close > prev_52w_low and cmp < prev_52w_low:
+                    extra_triggers.append(("52W_LOW_BREAKDOWN", f"🔻 New 52W Low Breakdown (₹{cmp:,.2f} < ₹{prev_52w_low:,.2f})"))
+
+            # 20-Day Range Breakout / Breakdown
+            if len(df) >= 21:
+                prev_20d_high = float(high_s.iloc[-21:-1].max())
+                prev_20d_low = float(low_s.iloc[-21:-1].min())
+                if prev_20d_high > 0 and prev_close <= prev_20d_high and cmp > prev_20d_high * (1.0 + buffer_pct) and day_chg >= 1.5:
+                    extra_triggers.append(("BREAKOUT_20D", f"📈 20D Range Breakout (+{day_chg:.1f}% above ₹{prev_20d_high:,.1f})"))
+                elif prev_20d_low > 0 and prev_close >= prev_20d_low and cmp < prev_20d_low * (1.0 - buffer_pct) and day_chg <= -1.5:
+                    extra_triggers.append(("BREAKDOWN_20D", f"📉 20D Range Breakdown ({day_chg:.1f}% below ₹{prev_20d_low:,.1f})"))
+
+            # MACD (12, 26, 9) Signal Crossover
+            if len(close) >= 35:
+                ema12 = close.ewm(span=12, adjust=False).mean()
+                ema26 = close.ewm(span=26, adjust=False).mean()
+                macd_s = ema12 - ema26
+                sig_s = macd_s.ewm(span=9, adjust=False).mean()
+                m_c, m_p = _safe_float(macd_s.iloc[-1]), _safe_float(macd_s.iloc[-2])
+                s_c, s_p = _safe_float(sig_s.iloc[-1]), _safe_float(sig_s.iloc[-2])
+                if all(v is not None for v in (m_c, m_p, s_c, s_p)):
+                    if m_p <= s_p and m_c > s_c:
+                        extra_triggers.append(("MACD_BULL_CROSS", "⚡ MACD Bullish Crossover"))
+                    elif m_p >= s_p and m_c < s_c:
+                        extra_triggers.append(("MACD_BEAR_CROSS", "⚡ MACD Bearish Crossover"))
+
+            # 5-Day Momentum Surge / Drawdown
+            if chg_5d is not None:
+                if chg_5d >= 10.0:
+                    extra_triggers.append(("WEEKLY_SURGE", f"🔥 5-Day Momentum Surge: +{chg_5d:.1f}%"))
+                elif chg_5d <= -10.0:
+                    extra_triggers.append(("WEEKLY_DRAWDOWN", f"🩸 5-Day Drawdown: {chg_5d:.1f}%"))
 
             for n in periods:
                 if len(close) >= n:
@@ -171,6 +217,7 @@ def _compute_technical_snapshot(yf_symbols: List[str]) -> Dict[str, Dict[str, An
                 "sma": sma_info,
                 "ema": ema_info,
                 "ma_triggers": ma_triggers,
+                "extra_triggers": extra_triggers,
             }
         except Exception:
             continue
@@ -253,14 +300,14 @@ async def sweep_unified_watchlist_sentinel(
       5. Per-Stock Custom Rules (🔔 alert_config)
     """
     import asyncio
-    from backend.daily_wrapup import send_whatsapp_wrapup
+    from backend.daily_wrapup import compute_active_holdings, normalize_symbol, send_whatsapp_wrapup
     from backend.main import (
         _fetch_live_watchlist_quotes,
         compute_stock_trendlyne_metrics,
         get_db,
         get_fuzzy_summary_for_symbol,
-        get_stock_ground_truth,
     )
+    from backend.whatsapp_bot import get_stock_ground_truth
 
     now_ist = datetime.utcnow() + timedelta(hours=5, minutes=30)
     is_weekday = now_ist.weekday() < 5
@@ -298,14 +345,23 @@ async def sweep_unified_watchlist_sentinel(
             )
         all_watchlists = [dict(r) for r in cursor.fetchall()]
 
-        # Portfolio positions map for [💼 PF] enrichment
+        # Portfolio positions map for [💼 PF] enrichment (FIFO-netted, aggregated across tranches)
         pf_map: Dict[str, Dict[str, float]] = {}
         try:
-            cursor.execute("SELECT symbol, quantity, avg_price FROM portfolio_items WHERE quantity > 0")
-            for r in cursor.fetchall():
-                sym_b = (r["symbol"] or "").strip().upper().replace(".NS", "").replace(".BO", "")
-                if sym_b:
-                    pf_map[sym_b] = {"qty": float(r["quantity"]), "avg_price": float(r["avg_price"] or 0.0)}
+            cursor.execute("SELECT id, symbol, name, quantity, purchase_price, purchase_date, transaction_type FROM portfolio_items")
+            txs = [dict(r) for r in cursor.fetchall()]
+            pf_agg: Dict[str, Dict[str, float]] = {}
+            for h in compute_active_holdings(txs):
+                sym_b = normalize_symbol(h["symbol"]).replace(".NS", "").replace(".BO", "")
+                qty_h = float(h.get("quantity") or 0.0)
+                px_h = float(h.get("purchase_price") or 0.0)
+                if sym_b and qty_h > 0:
+                    entry = pf_agg.setdefault(sym_b, {"qty": 0.0, "cost": 0.0})
+                    entry["qty"] += qty_h
+                    entry["cost"] += qty_h * px_h
+            for sym_b, entry in pf_agg.items():
+                if entry["qty"] > 0:
+                    pf_map[sym_b] = {"qty": entry["qty"], "avg_price": entry["cost"] / entry["qty"]}
         except Exception:
             pass
 
@@ -454,7 +510,7 @@ async def sweep_unified_watchlist_sentinel(
                     if day_chg <= -eff_dip:
                         _add_trig("INTRADAY_DIP", f"📉 Flash Dip: {day_chg:.2f}% today (≤ -{eff_dip:.1f}%)")
 
-                    if day_chg >= 4.0 and vol_ratio >= 1.5:
+                    if day_chg >= 4.0:
                         _add_trig("INTRADAY_SURGE", f"🚀 Intraday Surge: +{day_chg:.2f}% ({vol_ratio:.1f}x Vol)")
 
                     if is_opening_window:
@@ -463,9 +519,12 @@ async def sweep_unified_watchlist_sentinel(
                         elif gap_pct <= -3.0:
                             _add_trig("GAP_DOWN", f"⚡ Gap-Down Open: {gap_pct:.2f}% vs prev close")
 
-                    if pos_52w >= 97.5:
+                    for ex_code, ex_desc in snap.get("extra_triggers", []):
+                        _add_trig(ex_code, ex_desc)
+
+                    if pos_52w >= 97.5 and "52W_HIGH_BREAKOUT" not in seen_codes:
                         _add_trig("52W_HIGH_TEST", f"🔥 Near 52W High ({pos_52w:.0f}% of 52W range)")
-                    elif 0.0 <= pos_52w <= 2.5:
+                    elif 0.0 <= pos_52w <= 2.5 and "52W_LOW_BREAKDOWN" not in seen_codes:
                         _add_trig("52W_LOW_TEST", f"⚠️ Near 52W Low ({pos_52w:.1f}% of 52W range)")
 
                     for ma_code, ma_desc in snap.get("ma_triggers", []):
@@ -575,16 +634,19 @@ async def sweep_unified_watchlist_sentinel(
                     time_str=now_ist.strftime("%d %b %Y, %I:%M %p"),
                 )
 
-                await send_whatsapp_wrapup(wa_msg)
+                wa_res = await send_whatsapp_wrapup(wa_msg)
+                if not isinstance(wa_res, dict) or wa_res.get("status") != "success":
+                    logger.warning(f"Unified sentinel WhatsApp dispatch failed for {symbol}: {wa_res}")
+                    continue
 
                 with get_db() as conn:
                     cur = conn.cursor()
                     for code, _ in new_triggers:
                         cur.execute(
                             "INSERT OR IGNORE INTO watchlist_dip_alerts_history "
-                            "(watchlist_id, symbol, alert_type, alert_date, price_at_alert, change_pct_at_alert) "
-                            "VALUES (?, ?, ?, ?, ?, ?)",
-                            (wl_id, symbol, code, today_str, cp, day_chg),
+                            "(watchlist_id, symbol, alert_type, trigger_price, change_pct, alert_date, triggered_at) "
+                            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                            (wl_id, symbol, code, cp, day_chg, today_str, now_ist.isoformat()),
                         )
                     conn.commit()
 
