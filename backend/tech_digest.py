@@ -429,6 +429,93 @@ def format_tech_digest_messages(
     return _chunk_digest_blocks(header, sections, max_chars=max_chars)
 
 
+def build_portfolio_movers_catalyst_message(
+    entries: List[Dict[str, Any]],
+    threshold_pct: float = 2.0,
+    max_movers: int = 8,
+) -> Optional[str]:
+    """
+    For active Portfolio holdings moving >= threshold_pct today, batches 3 stocks per
+    SerpApi Google AI Overview call (no RSS) and uses 1 TASK_FAST LLM call to summarize
+    why each mover was up or down today. Returns None if no portfolio stock hit the threshold.
+    """
+    movers = [
+        e for e in entries
+        if e.get("in_portfolio") and abs(float(e.get("chg_1d") or 0.0)) >= threshold_pct
+    ]
+    if not movers:
+        return None
+
+    movers.sort(key=lambda x: abs(float(x.get("chg_1d") or 0.0)), reverse=True)
+    movers = movers[:max_movers]
+
+    from backend.catalyst_scraper import fetch_latest_news_for_query, fetch_serpapi_google_ai_overview
+    from backend.llm_config import TASK_FAST, call_llm
+
+    # Batch 3 movers per SerpApi Google AI Overview call (sweet spot for per-stock detail)
+    sge_sections: List[str] = []
+    batch_size = 3
+    for i in range(0, len(movers), batch_size):
+        batch = movers[i:i + batch_size]
+        names_str = ", ".join(m["symbol"] for m in batch)
+        query = f"why {names_str} share price is rising or falling today India"
+        sge_res = fetch_serpapi_google_ai_overview(query)
+        if sge_res and sge_res.get("formatted_text"):
+            sge_sections.append(sge_res["formatted_text"])
+        else:
+            # Pure SerpApi organic fallback (no Google News RSS)
+            or_q = " OR ".join(f'"{m["symbol"]}' + '"' for m in batch)
+            snips, _ = fetch_latest_news_for_query(
+                f"({or_q}) share price news today India",
+                timeframe="1d",
+                use_serpapi=True,
+                use_tavily=False,
+            )
+            if snips:
+                sge_sections.append("\n".join(f"- {s}" for s in snips[:6]))
+
+    if not sge_sections:
+        return None
+
+    movers_lines = "\n".join(
+        f"- {m['symbol']}: ₹{m['cmp']:,.1f} ({float(m['chg_1d']):+.2f}%), Vol {float(m.get('vol_ratio') or 1.0):.1f}x, RSI {m.get('rsi') if m.get('rsi') is not None else 'N/A'}"
+        for m in movers
+    )
+    context_blob = "\n\n---\n\n".join(sge_sections)[:6000]
+
+    sys_prompt = (
+        "You are an Indian equity analyst writing a crisp WhatsApp End-of-Day Portfolio Movers brief. "
+        "For EACH listed portfolio mover, write 1-2 concise bullet lines explaining WHY it moved today "
+        "using ONLY the provided search context and price stats. "
+        "Format each stock as: '🟢 *SYMBOL* (+X.X% | ₹Price): <concise reason>' (use 🔴 for negative). "
+        "If no company-specific news is in the context, state 'No fresh company announcement; likely sector/technical move.' "
+        "Keep total output under 2500 characters. No intro or outro filler."
+    )
+    user_prompt = (
+        f"PORTFOLIO MOVERS TODAY:\n{movers_lines}\n\n"
+        f"SERPAPI SEARCH CONTEXT:\n{context_blob}"
+    )
+
+    try:
+        llm_summary = call_llm(TASK_FAST, sys_prompt, user_prompt, max_tokens=900)
+        llm_summary = (llm_summary or "").strip()
+    except Exception:
+        llm_summary = ""
+
+    if not llm_summary:
+        return None
+
+    now_ist = datetime.utcnow() + timedelta(hours=5, minutes=30)
+    date_label = now_ist.strftime("%d %b %Y, %I:%M %p IST")
+    return (
+        f"🧠 *PORTFOLIO MOVERS — WHY THEY MOVED TODAY* ({date_label})\n"
+        f"📌 *{len(movers)}* Portfolio Mover(s) ≥ ±{threshold_pct:.1f}%\n"
+        "━━━━━━━━━━━━━━━━━━━━\n"
+        f"{llm_summary}\n\n"
+        "_Powered by SerpApi AI Overview + Gemini_"
+    )
+
+
 def build_tech_digest_messages(format_mode: str = "triggers_matrix", db_path: Optional[str] = None) -> Dict[str, Any]:
     meta = collect_unique_portfolio_watchlist_symbols(db_path=db_path)
     entries = compute_tech_digest_snapshot(meta)
@@ -436,6 +523,7 @@ def build_tech_digest_messages(format_mode: str = "triggers_matrix", db_path: Op
     return {
         "total_unique": len(meta),
         "computed_count": len(entries),
+        "entries": entries,
         "messages": messages,
     }
 
@@ -452,10 +540,24 @@ async def send_tech_digest(format_mode: str = "triggers_matrix") -> Dict[str, An
         if last_res.get("status") != "success":
             return {**last_res, "total_unique": digest["total_unique"], "messages": messages}
         await asyncio.sleep(0.6)
+
+    # Follow up with Portfolio Movers Catalyst Summary (SerpApi SGE + 1 LLM call)
+    movers_sent = False
+    try:
+        movers_msg = await asyncio.to_thread(build_portfolio_movers_catalyst_message, digest.get("entries", []))
+        if movers_msg:
+            m_res = await send_whatsapp_wrapup(movers_msg)
+            if isinstance(m_res, dict) and m_res.get("status") == "success":
+                movers_sent = True
+                last_res = m_res
+    except Exception:
+        pass
+
     return {
         "status": "success",
         "message_id": last_res.get("message_id"),
-        "chunks_sent": len(messages),
+        "chunks_sent": len(messages) + (1 if movers_sent else 0),
+        "movers_summary_sent": movers_sent,
         "total_unique": digest["total_unique"],
         "messages": messages,
     }
