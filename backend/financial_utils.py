@@ -280,7 +280,9 @@ POPULAR_INDIAN_STOCKS = {
     "siemens energy": "ENRIN",
     "siemens energy india": "ENRIN",
     "siemens": "SIEMENS",
-    "siemens limited": "SIEMENS"
+    "siemens limited": "SIEMENS",
+    "national stock exchange of india": "NSE.BO",
+    "national stock exchange": "NSE.BO"
 }
 
 def resolve_company_ticker(query: str) -> dict:
@@ -315,6 +317,32 @@ def resolve_company_ticker(query: str) -> dict:
     # Clean suffixes again just in case they were after abbreviations or inside after suffix stripping
     cleaned = re.sub(r'\s+(ltd|limited|corp|co|corporation|stock|stocks|share|shares)\.?\s*$', '', cleaned, flags=re.IGNORECASE).strip()
 
+    # Direct short-circuit check if query is already a standard NSE/BSE ticker symbol
+    orig_upper = query.strip().upper()
+    if orig_upper.endswith('.NS') or orig_upper.endswith('.BO') or orig_upper.startswith('^'):
+        base = orig_upper[:-3] if (orig_upper.endswith('.NS') or orig_upper.endswith('.BO')) else orig_upper
+        base_clean = re.sub(r'[^A-Z0-9\-\&\^]', '', base)
+        yf_tick = f"{base_clean}.NS" if orig_upper.endswith('.NS') else (f"{base_clean}.BO" if orig_upper.endswith('.BO') else base_clean)
+        display_name = base_clean
+        if orig_upper.endswith('.NS'):
+            import sqlite3, os
+            db_dir = os.environ.get("DATABASE_DIR", os.path.join(os.path.dirname(__file__), "data"))
+            db_path = os.path.join(db_dir, "watchlist_database.db")
+            if os.path.exists(db_path):
+                try:
+                    conn = sqlite3.connect(db_path)
+                    r = conn.execute("SELECT company_name FROM screener_universe WHERE UPPER(symbol) = ?", (yf_tick,)).fetchone()
+                    conn.close()
+                    if r and r[0]:
+                        display_name = r[0]
+                except Exception:
+                    pass
+        return {
+            "base_symbol": base_clean,
+            "yf_ticker": yf_tick,
+            "name": display_name
+        }
+
     # 0. Check local SQLite database screener_universe first for high-speed offline resolution
     import sqlite3
     import os
@@ -338,11 +366,14 @@ def resolve_company_ticker(query: str) -> dict:
                 cursor.execute("SELECT symbol, base_symbol, company_name FROM screener_universe WHERE LOWER(company_name) = ?", (cleaned.lower(),))
                 row = cursor.fetchone()
             if not row:
-                # Try fuzzy prefix/suffix/contains match on company name
-                cursor.execute("SELECT symbol, base_symbol, company_name FROM screener_universe WHERE LOWER(company_name) LIKE ? OR LOWER(company_name) LIKE ?", (f"%{cleaned.lower()}%", f"{cleaned.lower()}%"))
+                # Try prefix match on company name first
+                cursor.execute("SELECT symbol, base_symbol, company_name FROM screener_universe WHERE LOWER(company_name) LIKE ?", (f"{cleaned.lower()}%",))
                 row = cursor.fetchone()
-            if not row:
-                # Try fuzzy prefix/suffix/contains match on base symbol
+            if not row and len(cleaned) >= 4:
+                # Try substring match on company name / base symbol only for 4+ char queries (prevents 'nse' matching 'Bajaj Finserv')
+                cursor.execute("SELECT symbol, base_symbol, company_name FROM screener_universe WHERE LOWER(company_name) LIKE ?", (f"%{cleaned.lower()}%",))
+                row = cursor.fetchone()
+            if not row and len(cleaned) >= 4:
                 cursor.execute("SELECT symbol, base_symbol, company_name FROM screener_universe WHERE LOWER(base_symbol) LIKE ?", (f"%{cleaned.lower()}%",))
                 row = cursor.fetchone()
                 
@@ -356,37 +387,26 @@ def resolve_company_ticker(query: str) -> dict:
                 }
         except Exception as db_err:
             print(f"Error resolving offline ticker in database: {db_err}")
-    
-    # Direct short-circuit check if query is already a standard NSE/BSE ticker symbol
-    orig_upper = query.strip().upper()
-    if orig_upper.endswith('.NS') or orig_upper.endswith('.BO') or orig_upper.startswith('^'):
-        base = orig_upper
-        if orig_upper.endswith('.NS') or orig_upper.endswith('.BO'):
-            base = orig_upper[:-3]
-        base_clean = re.sub(r'[^A-Z0-9\-\&\^]', '', base)
-        return {
-            "base_symbol": base_clean,
-            "yf_ticker": f"{base_clean}.NS" if orig_upper.endswith('.NS') else (f"{base_clean}.BO" if orig_upper.endswith('.BO') else base_clean),
-            "name": base_clean
-        }
         
     cleaned_query = cleaned.lower()
     
     # 1. Check local high-accuracy mapping dictionary
     for name, base_symbol in POPULAR_INDIAN_STOCKS.items():
         if cleaned_query == name or cleaned_query == name + " limited" or cleaned_query == name + " ltd":
+            has_suffix = base_symbol.endswith(".NS") or base_symbol.endswith(".BO")
             return {
-                "base_symbol": base_symbol,
-                "yf_ticker": f"{base_symbol}.NS",
+                "base_symbol": base_symbol.rsplit(".", 1)[0] if has_suffix else base_symbol,
+                "yf_ticker": base_symbol if has_suffix else f"{base_symbol}.NS",
                 "name": cleaned.title()
             }
             
     # 2. Try partial matching in local mapping
     for name, base_symbol in POPULAR_INDIAN_STOCKS.items():
         if name in cleaned_query or cleaned_query in name:
+            has_suffix = base_symbol.endswith(".NS") or base_symbol.endswith(".BO")
             return {
-                "base_symbol": base_symbol,
-                "yf_ticker": f"{base_symbol}.NS",
+                "base_symbol": base_symbol.rsplit(".", 1)[0] if has_suffix else base_symbol,
+                "yf_ticker": base_symbol if has_suffix else f"{base_symbol}.NS",
                 "name": cleaned.title()
             }
             
@@ -1142,17 +1162,21 @@ def calculate_technical_indicators(ticker_symbol: str, stock_obj=None) -> dict:
         df['VPT_Flow'] = df['Volume'] * df['Price_Chg_Pct']
         df['VPT'] = df['VPT_Flow'].cumsum()
         
-        # Simple ADX calculation
+        # Wilder's smoothed ADX (14-period RMA: alpha = 1/14)
         df['UpMove'] = df['High'] - df['High'].shift(1)
         df['DownMove'] = df['Low'].shift(1) - df['Low']
-        df['+DM'] = np.where((df['UpMove'] > df['DownMove']) & (df['UpMove'] > 0), df['UpMove'], 0)
-        df['-DM'] = np.where((df['DownMove'] > df['UpMove']) & (df['DownMove'] > 0), df['DownMove'], 0)
+        df['+DM'] = np.where((df['UpMove'] > df['DownMove']) & (df['UpMove'] > 0), df['UpMove'], 0.0)
+        df['-DM'] = np.where((df['DownMove'] > df['UpMove']) & (df['DownMove'] > 0), df['DownMove'], 0.0)
         
-        df['+DI'] = 100 * (df['+DM'].rolling(window=14).mean() / df['TR'].rolling(window=14).mean().replace(0, 1))
-        df['-DI'] = 100 * (df['-DM'].rolling(window=14).mean() / df['TR'].rolling(window=14).mean().replace(0, 1))
-        df['DX'] = 100 * (df['+DI'] - df['-DI']).abs() / (df['+DI'] + df['-DI']).replace(0, 1)
-        df['ADX'] = df['DX'].rolling(window=14).mean()
+        atr_wilder = df['TR'].ewm(alpha=1/14, min_periods=14, adjust=False).mean().replace(0, np.nan)
+        df['+DI'] = 100.0 * (df['+DM'].ewm(alpha=1/14, min_periods=14, adjust=False).mean() / atr_wilder)
+        df['-DI'] = 100.0 * (df['-DM'].ewm(alpha=1/14, min_periods=14, adjust=False).mean() / atr_wilder)
+        di_sum = (df['+DI'] + df['-DI']).replace(0, np.nan)
+        df['DX'] = 100.0 * (df['+DI'] - df['-DI']).abs() / di_sum
+        df['ADX'] = df['DX'].ewm(alpha=1/14, min_periods=14, adjust=False).mean()
         df['ADX'] = df['ADX'].bfill().ffill()
+        plus_di_val = float(df['+DI'].iloc[-1]) if not pd.isna(df['+DI'].iloc[-1]) else 0.0
+        minus_di_val = float(df['-DI'].iloc[-1]) if not pd.isna(df['-DI'].iloc[-1]) else 0.0
         
         # Volume vs 20-day Average
         df['Vol_Avg20'] = df['Volume'].rolling(window=20).mean()
@@ -1312,6 +1336,12 @@ def calculate_technical_indicators(ticker_symbol: str, stock_obj=None) -> dict:
         elif current_price < result["sma_200"] and current_rsi < 35:
             breakout_status = "BEARISH BREAKDOWN"
             breakout_desc = "Bearish price breakdown below critical 200-day simple moving average support."
+        elif result["adx"] > 25 and current_price > result["sma_50"] and plus_di_val >= minus_di_val:
+            breakout_status = "BULLISH TREND"
+            breakout_desc = f"Strong directional uptrend (ADX {result['adx']:.1f}) above 50-day SMA."
+        elif result["adx"] > 25 and current_price < result["sma_50"] and minus_di_val > plus_di_val:
+            breakout_status = "BEARISH TREND"
+            breakout_desc = f"Strong directional downtrend (ADX {result['adx']:.1f}) below 50-day SMA."
             
         result["breakout_status"] = breakout_status
         result["breakout_desc"] = breakout_desc
