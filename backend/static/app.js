@@ -1788,7 +1788,6 @@ const tabs = {
     swing: document.getElementById('tab-swing'),
     'sector-radar': document.getElementById('tab-sector-radar'),
     'ipo-radar': document.getElementById('tab-ipo-radar'),
-    'shark-radar': document.getElementById('tab-shark-radar'),
     movers: document.getElementById('tab-movers'),
     'market-news': document.getElementById('tab-market-news'),
     events: document.getElementById('tab-events'),
@@ -1816,7 +1815,6 @@ const tabBtns = {
     'interactive-chart': document.getElementById('tab-interactive-chart-btn') || document.getElementById('tab-interactive-chart-btn-desktop'),
     'sector-radar': document.getElementById('tab-sector-radar-btn') || document.getElementById('tab-sector-radar-btn-desktop'),
     'ipo-radar': document.getElementById('tab-ipo-radar-btn') || document.getElementById('tab-ipo-radar-btn-desktop'),
-    'shark-radar': document.getElementById('tab-shark-radar-btn') || document.getElementById('tab-shark-radar-btn-desktop'),
     movers: document.getElementById('tab-movers-btn'),
     'market-news': document.getElementById('tab-market-news-btn'),
     events: document.getElementById('tab-events-btn'),
@@ -2815,11 +2813,6 @@ function switchTab(tabKey, options = {}) {
     if (tabKey === 'ipo-radar' || tabKey === 'ipo') {
         if (typeof window.refreshIpoTrackerData === 'function') window.refreshIpoTrackerData(false);
         if (!options?.preserveAccordion && typeof window.openIpoAccordion === 'function') window.openIpoAccordion();
-    }
-
-    if (tabKey === 'shark-radar' || tabKey === 'shark') {
-        if (typeof window.loadSharkRadarData === 'function') window.loadSharkRadarData(false);
-        if (!options?.preserveAccordion && typeof window.openSharkAccordion === 'function') window.openSharkAccordion();
     }
 
     if (tabKey === 'fii-buying' || tabKey === 'fii') {
@@ -17615,7 +17608,7 @@ async function setupWatchlistControls() {
                             div.innerHTML = `<div><span style="font-weight:700; color:var(--color-primary);">${item.base_symbol}</span><span style="color:var(--text-secondary); margin-left: 6px; font-size:11.5px;">- ${item.name}</span></div>`;
 
                             div.addEventListener('click', () => {
-                                modalAddInput.value = item.base_symbol;
+                                modalAddInput.value = item.symbol || item.base_symbol;
                                 modalSuggestionsDiv.style.display = 'none';
                             });
                             modalSuggestionsDiv.appendChild(div);
@@ -17833,7 +17826,7 @@ async function setupWatchlistControls() {
                                 div.innerHTML = `<div><span class="ticker-pill">${item.base_symbol}</span><span style="color:var(--text-secondary); margin-left: 6px; font-size:11px;">- ${item.name}</span></div><span class="sector-pill">${item.sector}</span>`;
 
                                 div.addEventListener('click', () => {
-                                    inlineAddInput.value = item.base_symbol;
+                                    inlineAddInput.value = item.symbol || item.base_symbol;
                                     watchlistInlineSuggestionsDiv.style.display = 'none';
                                 });
                                 watchlistInlineSuggestionsDiv.appendChild(div);
@@ -44425,11 +44418,6 @@ async function loadShareholdingData(symbol) {
     
     if (filterSelect) filterSelect.value = 'all';
     
-    // Check Shark Radar Smart Money Presence
-    if (typeof window.fetchSharkStockPresence === 'function') {
-        window.fetchSharkStockPresence(symbol);
-    }
-    
     if (!qSelect) return;
     
     try {
@@ -57886,45 +57874,6 @@ window.openQuantAccordion = function() {
     if (body) {
         body.style.display = 'block';
         if (arrow) arrow.style.transform = 'rotate(180deg)';
-    }
-};
-
-window.openSharkAccordion = function() {
-    const body = document.getElementById('shark-radar-accordion');
-    const arrow = document.getElementById('shark-radar-accordion-arrow');
-    if (body) {
-        body.style.display = 'block';
-        if (arrow) arrow.style.transform = 'rotate(180deg)';
-    }
-};
-
-window.closeSharkAccordion = function() {
-    const body = document.getElementById('shark-radar-accordion');
-    const arrow = document.getElementById('shark-radar-accordion-arrow');
-    if (body) {
-        body.style.display = 'none';
-        if (arrow) arrow.style.transform = 'rotate(0deg)';
-    }
-};
-
-window.toggleSharkAccordion = function(event) {
-    if (event) {
-        if (typeof event.stopPropagation === 'function') event.stopPropagation();
-        if (typeof event.stopImmediatePropagation === 'function') event.stopImmediatePropagation();
-    }
-    const body = document.getElementById('shark-radar-accordion');
-    const arrow = document.getElementById('shark-radar-accordion-arrow');
-    if (!body) return;
-    const isHidden = body.style.display === 'none' || getComputedStyle(body).display === 'none';
-    if (isHidden) {
-        body.style.display = 'block';
-        if (arrow) arrow.style.transform = 'rotate(180deg)';
-        if (typeof window.switchTab === 'function' && window.activeTab !== 'shark-radar') {
-            window.switchTab('shark-radar', { preserveAccordion: true });
-        }
-    } else {
-        body.style.display = 'none';
-        if (arrow) arrow.style.transform = 'rotate(0deg)';
     }
 };
 

@@ -370,18 +370,22 @@ def _chunk_digest_blocks(header: str, sections: List[Dict[str, Any]], max_chars:
 
 def format_tech_digest_messages(
     entries: List[Dict[str, Any]],
-    format_mode: str = "triggers_matrix",
+    format_mode: str = "pf_only",
     max_chars: int = 3500,
 ) -> List[str]:
     """Formats the deduplicated technical digest into compact <=3500-char WhatsApp message chunks."""
     now_ist = datetime.utcnow() + timedelta(hours=5, minutes=30)
     date_label = now_ist.strftime("%d %b %Y, %I:%M %p IST")
 
+    if format_mode == "pf_only":
+        entries = [e for e in entries if e.get("in_portfolio")]
+
     if not entries:
+        empty_label = "No stocks found in your Portfolio." if format_mode == "pf_only" else "No stocks found in your Portfolio or Watchlists."
         return [
             f"📊 *DAILY TECHNICAL DIGEST* ({date_label})\n"
             "━━━━━━━━━━━━━━━━━━━━\n"
-            "No stocks found in your Portfolio or Watchlists."
+            f"{empty_label}"
         ]
 
     total = len(entries)
@@ -390,10 +394,11 @@ def format_tech_digest_messages(
     os_count = sum(1 for e in entries if e["rsi"] is not None and e["rsi"] <= 30.0)
     triggered = [e for e in entries if e["triggers"]]
     pf_entries = [e for e in entries if e.get("in_portfolio")]
+    scope_label = "Portfolio Only" if format_mode == "pf_only" else "PF + Watchlists"
 
     header = (
         f"📊 *DAILY TECHNICAL DIGEST* ({date_label})\n"
-        f"📌 *{total}* Unique Stocks (PF + Watchlists)\n"
+        f"📌 *{total}* Unique Stocks ({scope_label})\n"
         f"📈 Above 200 DMA: *{above_200}/{total}* • 🔴 OB: *{ob_count}* • 🟢 OS: *{os_count}*\n"
         "_20·50·100·200 DMA % | R=RSI | H=52W High_\n"
         "━━━━━━━━━━━━━━━━━━━━\n"
@@ -516,8 +521,10 @@ def build_portfolio_movers_catalyst_message(
     )
 
 
-def build_tech_digest_messages(format_mode: str = "triggers_matrix", db_path: Optional[str] = None) -> Dict[str, Any]:
+def build_tech_digest_messages(format_mode: str = "pf_only", db_path: Optional[str] = None) -> Dict[str, Any]:
     meta = collect_unique_portfolio_watchlist_symbols(db_path=db_path)
+    if format_mode == "pf_only":
+        meta = [m for m in meta if m.get("in_portfolio")]
     entries = compute_tech_digest_snapshot(meta)
     messages = format_tech_digest_messages(entries, format_mode=format_mode)
     return {
@@ -528,7 +535,7 @@ def build_tech_digest_messages(format_mode: str = "triggers_matrix", db_path: Op
     }
 
 
-async def send_tech_digest(format_mode: str = "triggers_matrix") -> Dict[str, Any]:
+async def send_tech_digest(format_mode: str = "pf_only") -> Dict[str, Any]:
     import asyncio
     from backend.daily_wrapup import send_whatsapp_wrapup
 

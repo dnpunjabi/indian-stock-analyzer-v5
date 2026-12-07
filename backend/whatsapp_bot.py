@@ -2951,7 +2951,7 @@ def handle_run_fundamental(fund_key: str, recipient: Optional[str] = None, unive
     return send_whatsapp_interactive_buttons(body, buttons=buttons, recipient=recipient)
 
 
-def handle_tech_digest(recipient: Optional[str] = None, format_mode: str = "triggers_matrix") -> Dict[str, Any]:
+def handle_tech_digest(recipient: Optional[str] = None, format_mode: str = "pf_only") -> Dict[str, Any]:
     """Compiles and sends the deduplicated Portfolio + Watchlist 20/50/100/200 DMA/EMA + RSI + 52W + PE digest."""
     try:
         from backend.tech_digest import build_tech_digest_messages
@@ -2966,9 +2966,15 @@ def handle_tech_digest(recipient: Optional[str] = None, format_mode: str = "trig
         last_res = {}
         for idx, msg in enumerate(messages):
             if idx == len(messages) - 1:
+                if format_mode == "pf_only":
+                    btns = [("run:tech:digest:matrix", "📊 PF + Watchlists"), ("run:tech:digest:triggers", "🚨 Triggers Only"), ("nav:menu:main", "🏠 Main Menu")]
+                elif format_mode == "triggers_only":
+                    btns = [("run:tech:digest:pf", "💼 PF Only"), ("run:tech:digest:matrix", "📊 PF + Watchlists"), ("nav:menu:main", "🏠 Main Menu")]
+                else:
+                    btns = [("run:tech:digest:pf", "💼 PF Only"), ("run:tech:digest:triggers", "🚨 Triggers Only"), ("nav:menu:main", "🏠 Main Menu")]
                 last_res = send_whatsapp_interactive_buttons(
                     msg,
-                    buttons=[("run:tech:digest:triggers", "🚨 Triggers Only"), ("nav:menu:main", "🏠 Main Menu")],
+                    buttons=btns,
                     recipient=recipient,
                 )
             else:
@@ -11328,10 +11334,14 @@ def dispatch_incoming_whatsapp_message(text_body: str, sender: Optional[str] = N
     elif cleaned.startswith("run:fund:"):
         fund_key = cleaned.replace("run:fund:", "")
         return handle_run_fundamental(fund_key, recipient=sender)
-    elif cleaned == "run:tech:digest:triggers":
+    elif cleaned == "run:tech:digest:triggers" or upper in ["TECH DIGEST TRIGGERS", "TRIGGERS DIGEST"]:
         return handle_tech_digest(recipient=sender, format_mode="triggers_only")
-    elif upper in ["TECH DIGEST", "TECHNICAL DIGEST", "MY RADAR", "PF WATCH", "DMA DIGEST"]:
+    elif cleaned == "run:tech:digest:pf" or upper in ["TECH DIGEST PF", "TECH DIGEST PORTFOLIO", "PF DIGEST", "PORTFOLIO TECH DIGEST"]:
+        return handle_tech_digest(recipient=sender, format_mode="pf_only")
+    elif cleaned == "run:tech:digest:matrix" or upper in ["TECH DIGEST ALL", "TECH DIGEST WATCHLISTS"]:
         return handle_tech_digest(recipient=sender, format_mode="triggers_matrix")
+    elif upper in ["TECH DIGEST", "TECHNICAL DIGEST", "MY RADAR", "PF WATCH", "DMA DIGEST"]:
+        return handle_tech_digest(recipient=sender, format_mode="pf_only")
     elif cleaned == "run:fii:buying":
         return handle_fii_buying(recipient=sender, mode="fii")
     elif cleaned == "run:fii:buying:dii":
