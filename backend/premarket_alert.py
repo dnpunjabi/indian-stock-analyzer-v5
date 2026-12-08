@@ -527,34 +527,25 @@ def fetch_overnight_market_news(limit: int = 5) -> dict:
         refined_q = (
             f'("Nifty" OR "Sensex" OR "Indian stock market") '
             f'("global cues" OR "RBI" OR "FII" OR "crude" OR "GIFT Nifty" OR "macro") '
-            f'{date_str} -site:youtube.com'
+            f'{date_str}'
         )
         encoded_q = urllib.parse.quote_plus(refined_q)
         for sk in serp_keys:
             try:
                 url = (
-                    f"https://serpapi.com/search.json?engine=google&q={encoded_q}"
+                    f"https://serpapi.com/search.json?engine=google&tbm=nws&q={encoded_q}"
                     f"&api_key={sk}&gl=in&hl=en&tbs=qdr:d&num=10"
                 )
                 r = requests.get(url, timeout=10)
                 if r.status_code != 200:
                     continue
                 data = r.json()
-                # Extract top stories / news results first, then organic results
-                for ts in data.get("top_stories", [])[:8]:
+                for nr in data.get("news_results", [])[:10]:
                     _append_item(
-                        ts.get("title", ""),
-                        ts.get("source", "SerpApi News"),
-                        ts.get("link", ""),
-                        ts.get("date", ""),
-                    )
-                for org in data.get("organic_results", [])[:8]:
-                    src = org.get("source") or org.get("displayed_link", "Web").split(" › ")[0]
-                    _append_item(
-                        org.get("title", ""),
-                        src,
-                        org.get("link", ""),
-                        org.get("date", ""),
+                        nr.get("title", ""),
+                        nr.get("source", "SerpApi News"),
+                        nr.get("link", ""),
+                        nr.get("date", ""),
                     )
                 if raw_items:
                     break
