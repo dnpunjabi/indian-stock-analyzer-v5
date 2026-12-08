@@ -614,7 +614,7 @@ def handle_guide_menu(recipient: Optional[str] = None) -> Dict[str, Any]:
         "• `CHART <SYM>`, `SMC <SYM>`, `BREAKS <SYM>`, `FIB <SYM>` ➔ Charts\n"
         "• `SCREEN HYBRID` / `CONFLUENCE` / `VCP` ➔ Quant & AI Screeners\n"
         "• `52W HIGH` / `GAP UP` / `BUFFETT` ➔ Technical & Value Scans\n"
-        "• `PULSE`, `CLOSE`, `NEWS`, `IPO` ➔ Indices, 3:35 PM EOD & GMP\n"
+        "• `PULSE`, `CLOSE`, `NEWS`, `IPO` ➔ Indices, 4:30 PM EOD & GMP\n"
         "• `PF`, `HOLDINGS`, `REPORT` ➔ Live Portfolio & 6-Page PDF\n"
         "• `BUY <SYM> <QTY> <PX>` / `ALERT <SYM> ABOVE <PX>` ➔ Log & Alerts\n"
         "• `WHY <SYM>` ➔ Instant Move Catalyst & Volume Diagnostic\n"
@@ -825,7 +825,7 @@ def handle_guide_module(module_key: str, recipient: Optional[str] = None) -> Dic
             "• `PF` or `PORTFOLIO` / `HOLDINGS`\n"
             "  └ Net worth, live valuation, unrealized P&L & holdings drilldown\n\n"
             "• `CLOSE` or `EOD` or `CLOSING BELL`\n"
-            "  └ Market Close (3:35 PM) Summary: Nifty, Sensex, VIX, ADR & Overall/Day P&L\n\n"
+            "  └ Market Close (4:30 PM) Summary: Nifty, Sensex, VIX, ADR & Overall/Day P&L\n\n"
             "• `STRESS` or `RISK AUDIT`\n"
             "  └ Portfolio Tail-Risk, -10% Crash Simulation & Hidden Correlation Clusters\n\n"
             "• `SWITCH <OLD> TO <NEW>`\n"
@@ -9650,70 +9650,77 @@ def handle_portfolio(recipient: Optional[str] = None) -> Dict[str, Any]:
 
 def handle_closing_bell(recipient: Optional[str] = None) -> Dict[str, Any]:
     """
-    Renders 3:35 PM Daily Market Close & Portfolio Performance summary.
+    Renders 4:30 PM Daily Market Close & Portfolio Performance summary.
     Dispatches benchmark close levels, net portfolio valuation, today's P&L,
     daily alpha vs Nifty 50, and top performer/laggard holdings.
     """
-    # 1. Fetch live benchmark quotes
-    nifty_price = 24480.0
-    nifty_pts = 0.0
-    nifty_chg = 0.0
-    sensex_price = 80320.0
-    sensex_pts = 0.0
-    sensex_chg = 0.0
-    vix_val = 0.0
-    vix_chg = 0.0
-    adv = 0
-    dec = 0
+    # 1. Pre-load active portfolio holdings (aggregated by symbol) & fetch date-verified today quotes in 1 batch
+    now_ist = datetime.utcnow() + timedelta(hours=5, minutes=30)
+    total_cost = 0.0
+    total_val = 0.0
+    total_day_pnl = 0.0
+    holdings_summary = []
+    agg_holdings: Dict[str, Dict[str, Any]] = {}
 
     try:
-        t_n = yf.Ticker("^NSEI")
-        fi_n = t_n.fast_info
-        np = float(fi_n.last_price or 0.0)
-        pcn = float(fi_n.previous_close or np)
-        if np > 0 and pcn > 0:
-            nifty_price = np
-            nifty_pts = np - pcn
-            nifty_chg = (np - pcn) / pcn * 100.0
+        with get_db() as conn:
+            cursor = conn.cursor()
+            cursor.execute("SELECT id, symbol, name, sector, quantity, purchase_price, purchase_date, transaction_type FROM portfolio_items")
+            all_txs = [dict(row) for row in cursor.fetchall()]
 
-        t_s = yf.Ticker("^BSESN")
-        fi_s = t_s.fast_info
-        sp = float(fi_s.last_price or 0.0)
-        pcs = float(fi_s.previous_close or sp)
-        if sp > 0 and pcs > 0:
-            sensex_price = sp
-            sensex_pts = sp - pcs
-            sensex_chg = (sp - pcs) / pcs * 100.0
-        # Cross-check ^BSESN against daily history if fast_info diverges >1.0% from Nifty 50 (e.g., 3:35 PM BSE glitch)
-        if abs(sensex_chg - nifty_chg) > 1.0 or sp <= 0:
-            try:
-                hs = t_s.history(period="5d", interval="1d")["Close"].dropna()
-                if len(hs) >= 2:
-                    sp_h, pcs_h = float(hs.iloc[-1]), float(hs.iloc[-2])
-                    if sp_h > 0 and pcs_h > 0:
-                        chg_h = (sp_h - pcs_h) / pcs_h * 100.0
-                        if sp <= 0 or abs(chg_h - nifty_chg) < abs(sensex_chg - nifty_chg):
-                            sensex_price = sp_h
-                            sensex_pts = sp_h - pcs_h
-                            sensex_chg = chg_h
-            except Exception:
-                pass
-
-        t_v = yf.Ticker("^INDIAVIX")
-        fi_v = t_v.fast_info
-        vp = float(fi_v.last_price or 0.0)
-        vpc = float(fi_v.previous_close or 0.0)
-        if vp > 0:
-            vix_val = vp
-            if vpc > 0:
-                vix_chg = ((vp - vpc) / vpc) * 100.0
-        else:
-            hv = t_v.history(period="5d", interval="1d")["Close"].dropna()
-            if len(hv) >= 2:
-                vix_val = float(hv.iloc[-1])
-                vix_chg = ((vix_val - float(hv.iloc[-2])) / float(hv.iloc[-2])) * 100.0 if float(hv.iloc[-2]) > 0 else 0.0
+        active_tranches = compute_active_holdings(all_txs)
+        active_tranches = [h for h in active_tranches if not h.get("symbol", "").startswith("TEST")]
+        for h in active_tranches:
+            sym = (h["symbol"] or "").strip().upper()
+            base_s = sym.replace(".NS", "").replace(".BO", "")
+            qty = float(h["quantity"] or 0.0)
+            px = float(h["purchase_price"] or 0.0)
+            if not base_s or qty <= 0:
+                continue
+            item = agg_holdings.setdefault(base_s, {"symbol": sym, "qty": 0.0, "cost": 0.0})
+            item["qty"] += qty
+            item["cost"] += qty * px
     except Exception as e:
-        logger.warning(f"Closing bell benchmark quote warning: {e}")
+        logger.warning(f"Closing bell portfolio load warning: {e}")
+
+    batch_syms = ["^NSEI", "^BSESN", "^INDIAVIX"] + [v["symbol"] for v in agg_holdings.values()]
+    verified_quotes: Dict[str, Dict[str, Any]] = {}
+    try:
+        import concurrent.futures
+        import backend.main as bmain
+        if hasattr(bmain, "_fetch_live_watchlist_quotes"):
+            try:
+                verified_quotes = asyncio.run(bmain._fetch_live_watchlist_quotes(batch_syms, now_ist))
+            except RuntimeError:
+                with concurrent.futures.ThreadPoolExecutor(max_workers=1) as ex:
+                    verified_quotes = ex.submit(asyncio.run, bmain._fetch_live_watchlist_quotes(batch_syms, now_ist)).result(timeout=30)
+    except Exception as q_err:
+        logger.warning(f"Closing bell batch quote lookup warning: {q_err}")
+
+    def _resolve_verified_quote(sym: str, fallback_px: float = 0.0):
+        base_s = sym.replace(".NS", "").replace(".BO", "")
+        q = verified_quotes.get(sym) or verified_quotes.get(base_s)
+        if q and float(q.get("price") or 0.0) > 0:
+            cp = float(q["price"])
+            chg_pct = float(q.get("change_pct") or 0.0)
+            prev_p = cp / (1.0 + chg_pct / 100.0) if (1.0 + chg_pct / 100.0) > 0 else cp
+            return cp, prev_p, cp - prev_p, chg_pct
+        # Fallback to fast_info only if batch verified lookup missed this symbol
+        try:
+            fi = yf.Ticker(sym).fast_info
+            cp = float(fi.last_price or fallback_px)
+            prev_p = float(fi.previous_close or cp)
+            if cp > 0 and prev_p > 0:
+                return cp, prev_p, cp - prev_p, ((cp - prev_p) / prev_p * 100.0)
+        except Exception:
+            pass
+        return fallback_px, fallback_px, 0.0, 0.0
+
+    nifty_price, _, nifty_pts, nifty_chg = _resolve_verified_quote("^NSEI", 24480.0)
+    sensex_price, _, sensex_pts, sensex_chg = _resolve_verified_quote("^BSESN", 80320.0)
+    vix_val, _, _, vix_chg = _resolve_verified_quote("^INDIAVIX", 0.0)
+    adv = 0
+    dec = 0
 
     try:
         import concurrent.futures
@@ -9733,54 +9740,26 @@ def handle_closing_bell(recipient: Optional[str] = None) -> Dict[str, Any]:
     except Exception:
         pass
 
-    # 2. Compute portfolio today's performance
-    total_cost = 0.0
-    total_val = 0.0
-    total_day_pnl = 0.0
-    holdings_summary = []
-    active_holdings = []
+    # 2. Compute portfolio today's performance using verified quotes
+    for base_s, h in agg_holdings.items():
+        qty = h["qty"]
+        total_cost += h["cost"]
+        avg_buy = h["cost"] / qty if qty > 0 else 0.0
+        curr_p, prev_p, _, day_chg_pct = _resolve_verified_quote(h["symbol"], avg_buy)
 
-    try:
-        with get_db() as conn:
-            cursor = conn.cursor()
-            cursor.execute("SELECT id, symbol, name, sector, quantity, purchase_price, purchase_date, transaction_type FROM portfolio_items")
-            all_txs = [dict(row) for row in cursor.fetchall()]
-
-        active_holdings = compute_active_holdings(all_txs)
-        active_holdings = [h for h in active_holdings if not h.get("symbol", "").startswith("TEST")]
-
-        for h in active_holdings:
-            sym = h["symbol"]
-            qty = h["quantity"]
-            buy_price = h["purchase_price"]
-            total_cost += qty * buy_price
-
-            try:
-                t = yf.Ticker(sym)
-                fi = t.fast_info
-                curr_p = float(fi.last_price or buy_price)
-                prev_p = float(fi.previous_close or curr_p)
-            except Exception:
-                curr_p = buy_price
-                prev_p = buy_price
-
-            val = qty * curr_p
-            total_val += val
-            day_chg_val = qty * (curr_p - prev_p)
-            total_day_pnl += day_chg_val
-            day_chg_pct = ((curr_p - prev_p) / prev_p * 100.0) if prev_p > 0 else 0.0
-
-            holdings_summary.append({
-                "symbol": sym.replace(".NS", ""),
-                "val": val,
-                "pct": day_chg_pct
-            })
-    except Exception as e:
-        logger.warning(f"Closing bell portfolio calculation warning: {e}")
+        val = qty * curr_p
+        total_val += val
+        total_day_pnl += qty * (curr_p - prev_p)
+        holdings_summary.append({
+            "symbol": base_s,
+            "val": val,
+            "pct": day_chg_pct,
+        })
 
     holdings_summary.sort(key=lambda x: x["pct"], reverse=True)
     top_gainer = holdings_summary[0] if holdings_summary else {"symbol": "N/A", "pct": 0.0}
     top_loser = holdings_summary[-1] if holdings_summary else {"symbol": "N/A", "pct": 0.0}
+    active_count = len(agg_holdings)
 
     day_pnl_pct = (total_day_pnl / (total_val - total_day_pnl) * 100.0) if (total_val - total_day_pnl) > 0 else 0.0
     day_alpha = day_pnl_pct - nifty_chg
@@ -9804,7 +9783,7 @@ def handle_closing_bell(recipient: Optional[str] = None) -> Dict[str, Any]:
     ov_sign = "+" if overall_pnl >= 0 else "-"
     ov_emoji = "🟢" if overall_pnl >= 0 else "🔴"
     body = (
-        "🔔 *MARKET CLOSE & PORTFOLIO EOD (3:35 PM IST)*\n"
+        "🔔 *MARKET CLOSE & PORTFOLIO EOD (4:30 PM IST)*\n"
         "━━━━━━━━━━━━━━━━━━━━\n"
         "🏛️ *Benchmark Indices:*\n"
         f"• Nifty 50: {nifty_price:,.2f} ({n_pts_sign}{nifty_pts:,.1f} pts | {n_sign}{nifty_chg:.2f}%)\n"
@@ -9817,7 +9796,7 @@ def handle_closing_bell(recipient: Optional[str] = None) -> Dict[str, Any]:
         f"• Day's Alpha: {alpha_emoji} {alpha_sign}{day_alpha:.2f}% vs Nifty 50\n"
         f"• Top Gainer: 🚀 {top_gainer['symbol']} ({top_gainer['pct']:+.2f}%)\n"
         f"• Top Laggard: 🔻 {top_loser['symbol']} ({top_loser['pct']:+.2f}%)\n"
-        f"• Active Positions: {len(active_holdings)} stocks\n"
+        f"• Active Positions: {active_count} stocks\n"
         "━━━━━━━━━━━━━━━━━━━━\n"
         "Tap below to inspect positions, read catalysts, or return home:"
     )
@@ -11040,7 +11019,7 @@ def dispatch_incoming_whatsapp_message(text_body: str, sender: Optional[str] = N
     ):
         return handle_stock_comparison(cleaned, recipient=sender)
 
-    # 1c. 3:35 PM Daily Market Close & Portfolio Performance Interceptor (EOD / Close summary)
+    # 1c. 4:30 PM Daily Market Close & Portfolio Performance Interceptor (EOD / Close summary)
     if (
         cleaned in ["view:closing_bell", "run:closing_bell"]
         or upper in ["CLOSE", "CLOSING BELL", "MARKET CLOSE", "TODAY PNL", "DAILY SUMMARY", "EOD", "CLOSING"]

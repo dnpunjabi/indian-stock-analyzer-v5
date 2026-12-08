@@ -73,7 +73,7 @@ def get_db():
     conn.execute("PRAGMA foreign_keys = ON")
     conn.execute("PRAGMA journal_mode = WAL")  # Enable Write-Ahead Logging to reduce locks
     conn.execute("PRAGMA synchronous = NORMAL")
-    conn.execute("PRAGMA cache_size = -64000")  # 64MB SQLite page index RAM cache
+    conn.execute("PRAGMA cache_size = -8000")  # 8MB SQLite page index RAM cache (safe for 1GB VMs)
     try:
         yield conn
     finally:
@@ -1017,12 +1017,32 @@ def _expected_latest_shareholding_quarter(ref_dt: Optional[datetime] = None) -> 
     return f"Sep {y}"
 
 
+_WARMER_DEAD_SYMBOLS: Dict[str, float] = {}  # symbol -> epoch when marked invalid/delisted (24h TTL)
+
+
+def _prune_yfinance_fallback_cache() -> None:
+    """Evicts expired entries from _YFINANCE_FALLBACK_CACHE to keep memory flat."""
+    now_ts = time.time()
+    expired = [k for k, (_, ts) in list(_YFINANCE_FALLBACK_CACHE.items()) if (now_ts - ts) > _YFINANCE_CACHE_TTL_SEC]
+    for k in expired:
+        _YFINANCE_FALLBACK_CACHE.pop(k, None)
+
+
 async def run_background_cache_warmer():
     import random
     print("Background cache warmer: initial 120s delay before start...")
     await asyncio.sleep(120)
     while True:
         try:
+            if os.environ.get("ENABLE_CACHE_WARMER", "true").lower() == "false":
+                await asyncio.sleep(3600)
+                continue
+
+            max_per_sweep = max(1, int(os.environ.get("CACHE_WARMER_MAX_PER_SWEEP", "40")))
+            fetched_this_sweep = 0
+            hit_batch_cap = False
+            now_epoch = time.time()
+
             with get_db() as conn:
                 cursor = conn.cursor()
                 cursor.execute("""
@@ -1040,10 +1060,14 @@ async def run_background_cache_warmer():
                         symbols.append(norm_s)
             
             expected_q = _expected_latest_shareholding_quarter()
-            print(f"Background cache warmer: starting sweep for {len(symbols)} symbols (expected SHP quarter: {expected_q})...")
+            print(f"Background cache warmer: starting sweep for {len(symbols)} symbols (cap={max_per_sweep}, expected SHP quarter: {expected_q})...")
             
             for idx, sym in enumerate(symbols):
                 try:
+                    dead_ts = _WARMER_DEAD_SYMBOLS.get(sym)
+                    if dead_ts and (now_epoch - dead_ts) < 24 * 3600:
+                        continue
+
                     from backend.financial_utils import is_screener_circuit_open
                     if is_screener_circuit_open():
                         print("Background cache warmer: Screener.in circuit breaker open; pausing 120s...")
@@ -1084,9 +1108,20 @@ async def run_background_cache_warmer():
                     if not needs_update:
                         await asyncio.sleep(0.2)  # Fast skip for warm cache
                         continue
+
+                    if fetched_this_sweep >= max_per_sweep:
+                        hit_batch_cap = True
+                        break
                              
-                    print(f"Background cache warmer: fetching profile for {sym}...")
+                    print(f"Background cache warmer: fetching profile for {sym} ({fetched_this_sweep + 1}/{max_per_sweep})...")
                     profile = await asyncio.to_thread(get_complete_financial_profile, sym, force_bypass)
+                    fetched_this_sweep += 1
+
+                    if not profile or not isinstance(profile, dict) or not profile.get("fundamentals"):
+                        _WARMER_DEAD_SYMBOLS[sym] = time.time()
+                        gc.collect()
+                        await asyncio.sleep(5)
+                        continue
                     
                     # Cache the profile
                     with get_db() as conn:
@@ -1099,7 +1134,6 @@ async def run_background_cache_warmer():
                         _FII_BUYING_CACHE["ts"] = 0.0
                         _FII_BUYING_MODE_CACHE.clear()
                     print(f"Background cache warmer: successfully cached {sym}")
-                    await asyncio.sleep(4 + random.uniform(0.5, 2.0))  # Paced sleep with jitter to prevent Screener blocks
 
                     # Warm events cache in background
                     try:
@@ -1115,11 +1149,10 @@ async def run_background_cache_warmer():
                             print("Background cache warmer: Yahoo rate-limit (401 Invalid Crumb) detected. Pausing warmer for 10 mins...")
                             await asyncio.sleep(600)  # Cool off period for Yahoo Finance cookie/crumb
 
-                    # Periodic Garbage Collection every 10 stocks to clear unused DataFrames from RAM
-                    if idx % 10 == 0:
-                        gc.collect()
-
-                    await asyncio.sleep(3)  # Gentle delay between stocks
+                    # Immediate Garbage Collection & cache pruning after each fetched stock to protect 1GB VM RAM
+                    _prune_yfinance_fallback_cache()
+                    gc.collect()
+                    await asyncio.sleep(8 + random.uniform(1.0, 3.0))  # Paced sleep to preserve CPU burst credits
                 except Exception as e:
                     err_str = str(e)
                     print(f"Background warming error for {sym}: {err_str}")
@@ -1127,11 +1160,18 @@ async def run_background_cache_warmer():
                         print("Background cache warmer: Yahoo rate-limit (401 Invalid Crumb) detected. Pausing warmer for 10 mins...")
                         await asyncio.sleep(600)
                     else:
+                        if "404" in err_str or "Not Found" in err_str or "delisted" in err_str.lower():
+                            _WARMER_DEAD_SYMBOLS[sym] = time.time()
                         await asyncio.sleep(10)
             
+            _prune_yfinance_fallback_cache()
             gc.collect()
-            print("Background cache warmer: sweep complete. Sleeping for 4 hours.")
-            await asyncio.sleep(14400)  # 4 hour sleep between full sweeps to keep VM RAM light
+            if hit_batch_cap:
+                print(f"Background cache warmer: batch cap ({max_per_sweep}) reached. Cooling down for 15 mins...")
+                await asyncio.sleep(900)
+            else:
+                print("Background cache warmer: sweep complete. Sleeping for 4 hours.")
+                await asyncio.sleep(14400)  # 4 hour sleep between full sweeps to keep VM RAM light
         except Exception as e:
             print(f"Universe cache warmer loop error: {e}")
             await asyncio.sleep(1800)
@@ -1271,11 +1311,11 @@ async def run_background_daily_wrapup_scheduler():
 async def run_background_closing_bell_scheduler():
     """
     Asynchronous loop running every 60 seconds.
-    Triggers Mon-Fri at 15:35 IST (market close + 5 mins), checking if today's
+    Triggers Mon-Fri at 16:30 IST (4:30 PM, post-EOD settlement), checking if today's
     closing bell and portfolio performance digest has been dispatched to WhatsApp.
     """
     await asyncio.sleep(25)  # Let server startup finish
-    logger.info("Background WhatsApp 3:35 PM Closing Bell scheduler started.")
+    logger.info("Background WhatsApp 4:30 PM Closing Bell scheduler started.")
 
     while True:
         try:
@@ -1296,10 +1336,10 @@ async def run_background_closing_bell_scheduler():
                         last_sent = row["value"]
 
                 current_minutes = now_ist.hour * 60 + now_ist.minute
-                target_minutes = 15 * 60 + 35  # 15:35 IST
+                target_minutes = 16 * 60 + 30  # 16:30 IST (4:30 PM)
 
                 if target_minutes <= current_minutes <= (target_minutes + 120) and last_sent != today_str:
-                    logger.info(f"[CLOSING BELL CRON] 15:35 IST reached ({now_ist.strftime('%H:%M')} IST). Dispatching closing summary...")
+                    logger.info(f"[CLOSING BELL CRON] 16:30 IST reached ({now_ist.strftime('%H:%M')} IST). Dispatching closing summary...")
                     from backend.whatsapp_bot import handle_closing_bell
                     recipient = os.environ.get("WHATSAPP_RECIPIENT", "")
                     res = await asyncio.to_thread(handle_closing_bell, recipient)
