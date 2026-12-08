@@ -617,6 +617,11 @@ def is_ticker_mentioned_in_headline(clean_sym: str, title: str) -> bool:
             return any(cp in t_upper for cp in company_phrases)
         return bool(re.search(r"\bBSE\b", t_upper))
 
+    # 1b. Specialized handling for NSE (National Stock Exchange vs NSE unlisted/IPO mentions)
+    if clean_sym == "NSE":
+        company_phrases = ["NSE SHARE", "NSE STOCK", "NSE LTD", "NSE IPO", "NSE Q1", "NSE Q2", "NSE Q3", "NSE Q4"]
+        return any(cp in t_upper for cp in company_phrases)
+
     # 2. Skip generic short words without explicit stock context
     if clean_sym in ["IT", "ALL", "NEW", "AT", "ON", "OR", "BE"]:
         return False
@@ -1148,7 +1153,8 @@ async def compile_premarket_alert_payload(config: dict = None) -> tuple[str, dic
 
         # Layman Institutional Mood
         if fii_positioning and fii_positioning.get("available") and fii_positioning["long_pct"] < 25:
-            inst_mood_line = "• Big Money Mood: 🟡 Foreign funds are heavily short (90%+). Any positive trigger can trap these shorts and spark a sharp short-covering bounce!"
+            s_pct_val = fii_positioning["short_pct"]
+            inst_mood_line = f"• Big Money Mood: 🟡 Foreign funds are heavily short ({s_pct_val:.1f}% short). Any positive trigger can trap these shorts and spark a sharp short-covering bounce!"
         elif f_net < 0 and d_net > 0:
             inst_mood_line = "• Big Money Mood: 🟡 Foreign funds cautious, but domestic funds absorbing selling. Trapped shorts could spark a sudden squeeze on positive triggers."
         elif f_net > 0 and d_net > 0:
