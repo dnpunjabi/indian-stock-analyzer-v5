@@ -301,37 +301,48 @@ async def fetch_global_news_summary() -> list:
             now_ist = datetime.utcnow() + timedelta(hours=5, minutes=30)
             date_str = now_ist.strftime("%B %d %Y")
             q = (
-                '("Nifty" OR "Sensex" OR "Indian stock market") '
-                '("closing" OR "rally" OR "falls" OR "gains" OR "FII" OR "RBI" OR "sectors") '
+                '("Sensex" OR "Nifty") '
+                '("closes" OR "ends" OR "highlights" OR "gainers" OR "RBI" OR "FII" OR "Fed") '
                 + date_str
+                + ' -"early trading" -"pre-market" -"opening bell" -"gift nifty"'
             )
             encoded_q = urllib.parse.quote_plus(q)
+            skip_phrases = ("early trading", "pre-market", "opening bell", "opening for", "gift nifty", "volume gainers")
+            trusted_sources = (
+                "ndtv", "businessline", "economic times", "livemint", "moneycontrol",
+                "reuters", "cnbc", "financial express", "business standard", "rediff", "the hindu",
+            )
             for sk in serp_keys:
                 url = (
                     f"https://serpapi.com/search.json?engine=google&tbm=nws&q={encoded_q}"
-                    f"&api_key={sk}&gl=in&hl=en&tbs=qdr:d&num=8"
+                    f"&api_key={sk}&gl=in&hl=en&tbs=qdr:d&num=10"
                 )
                 resp = await asyncio.to_thread(requests.get, url, timeout=10)
                 if resp.status_code != 200:
                     continue
                 items = resp.json().get("news_results", [])
-                formatted = []
+                candidates = []
                 seen = set()
                 for nr in items:
                     title = clean_headline_text(nr.get("title", ""))
-                    slug = "".join(c for c in title.lower() if c.isalnum())[:35]
+                    t_low = title.lower()
+                    if any(sp in t_low for sp in skip_phrases):
+                        continue
+                    slug = "".join(c for c in t_low if c.isalnum())[:35]
                     if not title or len(slug) < 8 or slug in seen:
                         continue
                     seen.add(slug)
+                    src = nr.get("source", "Market News")
                     sent = classify_news_sentiment(title)
                     emoji = "🟢" if sent == "Bullish" else ("🔴" if sent == "Bearish" else "⚪")
-                    formatted.append({
-                        "source": nr.get("source", "Market News"),
+                    is_trusted = any(ts in src.lower() for ts in trusted_sources)
+                    candidates.append((0 if is_trusted else 1, {
+                        "source": src,
                         "emoji": emoji,
                         "title": title,
-                    })
-                    if len(formatted) >= 3:
-                        return formatted
+                    }))
+                candidates.sort(key=lambda x: x[0])
+                formatted = [c[1] for c in candidates[:3]]
                 if formatted:
                     return formatted
         except Exception as se:
