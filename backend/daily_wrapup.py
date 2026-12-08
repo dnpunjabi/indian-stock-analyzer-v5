@@ -284,9 +284,59 @@ def fetch_sector_momentum() -> dict:
 
 async def fetch_global_news_summary() -> list:
     """
-    Queries the latest global news items from the local feed cache.
-    Extracts the top 3 headlines featuring high-impact Bullish or Bearish sentiments.
+    Fetches top 3 EOD Indian market catalyst headlines via 1 SerpAPI tbm=nws call
+    (today's closing drivers, sectors, FII/macro), falling back to get_market_news().
     """
+    import urllib.parse
+    import requests
+    from datetime import datetime, timedelta
+
+    serp_keys = [
+        v.strip() for k, v in os.environ.items()
+        if k.startswith("SERPAPI_API_KEY") and v and v.strip()
+    ]
+    if serp_keys:
+        try:
+            from backend.premarket_alert import classify_news_sentiment, clean_headline_text
+            now_ist = datetime.utcnow() + timedelta(hours=5, minutes=30)
+            date_str = now_ist.strftime("%B %d %Y")
+            q = (
+                '("Nifty" OR "Sensex" OR "Indian stock market") '
+                '("closing" OR "rally" OR "falls" OR "gains" OR "FII" OR "RBI" OR "sectors") '
+                + date_str
+            )
+            encoded_q = urllib.parse.quote_plus(q)
+            for sk in serp_keys:
+                url = (
+                    f"https://serpapi.com/search.json?engine=google&tbm=nws&q={encoded_q}"
+                    f"&api_key={sk}&gl=in&hl=en&tbs=qdr:d&num=8"
+                )
+                resp = await asyncio.to_thread(requests.get, url, timeout=10)
+                if resp.status_code != 200:
+                    continue
+                items = resp.json().get("news_results", [])
+                formatted = []
+                seen = set()
+                for nr in items:
+                    title = clean_headline_text(nr.get("title", ""))
+                    slug = "".join(c for c in title.lower() if c.isalnum())[:35]
+                    if not title or len(slug) < 8 or slug in seen:
+                        continue
+                    seen.add(slug)
+                    sent = classify_news_sentiment(title)
+                    emoji = "🟢" if sent == "Bullish" else ("🔴" if sent == "Bearish" else "⚪")
+                    formatted.append({
+                        "source": nr.get("source", "Market News"),
+                        "emoji": emoji,
+                        "title": title,
+                    })
+                    if len(formatted) >= 3:
+                        return formatted
+                if formatted:
+                    return formatted
+        except Exception as se:
+            print(f"Daily Wrap-up: SerpAPI EOD news warning: {se}")
+
     try:
         data = await get_market_news(refresh=False, run_llm=False)
         news_items = data.get("news_items", [])
@@ -808,18 +858,46 @@ async def generate_daily_wrapup_text(persona_override: str = None, is_weekly_ove
     cache = bmain._MARKET_MOVERS_CACHE
     if cache and cache.get("status") == "success":
         indices = cache.get("indices", [])
+        nifty_pct_ref = None
+        for idx in indices:
+            if idx.get("symbol") == "^NSEI":
+                nifty_pct_ref = float(idx.get("change_pct") or 0.0)
+                break
+
         for idx in indices[:4]:
+            price_val = float(idx['price'])
+            pct_val = float(idx['change_pct'])
             pts_val = idx.get("change_val")
+
+            # Cross-check ^BSESN if it diverges >0.3% from ^NSEI (provisional 1d bar protection)
+            if idx.get("symbol") == "^BSESN" and nifty_pct_ref is not None and abs(pct_val - nifty_pct_ref) > 0.3:
+                try:
+                    s_1d = yf.download("^BSESN", period="5d", interval="1d", progress=False)["Close"].dropna()
+                    s_5m = yf.download("^BSESN", period="5d", interval="5m", progress=False)["Close"].dropna()
+                    if isinstance(s_1d, pd.DataFrame):
+                        s_1d = s_1d.iloc[:, 0].dropna()
+                    if isinstance(s_5m, pd.DataFrame):
+                        s_5m = s_5m.iloc[:, 0].dropna()
+                    if len(s_1d) >= 2 and not s_5m.empty:
+                        live_s = float(s_5m.iloc[-1])
+                        prev_s = float(s_1d.iloc[-2]) if len(s_1d) >= 2 else live_s
+                        if live_s > 0 and prev_s > 0:
+                            cand_pct = (live_s - prev_s) / prev_s * 100.0
+                            if abs(cand_pct - nifty_pct_ref) < abs(pct_val - nifty_pct_ref):
+                                price_val = live_s
+                                pct_val = cand_pct
+                                pts_val = live_s - prev_s
+                except Exception:
+                    pass
+
             if pts_val is None:
                 try:
-                    price_val = float(idx['price'])
-                    pct_val = float(idx['change_pct'])
                     prev_val = price_val / (1.0 + (pct_val / 100.0)) if pct_val != -100 else price_val
                     pts_val = price_val - prev_val
                 except Exception:
                     pts_val = 0.0
             pts_sign = "+" if pts_val >= 0 else ""
-            indices_str += f"• {idx['name']}:   `{idx['price']:.2f} ({pts_sign}{pts_val:,.2f} pts, {idx['change_pct']:+.2f}%)`\n"
+            indices_str += f"• {idx['name']}:   `{price_val:.2f} ({pts_sign}{pts_val:,.2f} pts, {pct_val:+.2f}%)`\n"
         
         # Extract Gold and Silver prices if present
         comm_items = []
@@ -835,9 +913,10 @@ async def generate_daily_wrapup_text(persona_override: str = None, is_weekly_ove
         if comm_items:
             indices_str += "✨ *Commodities Spot Rates:*\n" + "\n".join(comm_items) + "\n"
 
-        adv = cache.get("advances", 0)
-        dec = cache.get("declines", 0)
-        breadth_str = f"📈 _Breadth: {adv} Advances | {dec} Declines_"
+        if not sentiment_header:
+            adv = cache.get("advances", 0)
+            dec = cache.get("declines", 0)
+            breadth_str = f"📈 _Breadth: {adv} Advances | {dec} Declines_"
     else:
         # Robust fallback fetching multiple indices & spot commodities
         try:
