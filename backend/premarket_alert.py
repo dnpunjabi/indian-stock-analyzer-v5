@@ -491,7 +491,7 @@ def fetch_overnight_market_news(limit: int = 5) -> dict:
     raw_items = []
     seen_slugs = set()
 
-    def _append_item(title: str, source: str, link: str = "", pub_date: str = "") -> None:
+    def _append_item(title: str, source: str, link: str = "", pub_date: str = "", from_serpapi: bool = False) -> None:
         if not title:
             return
         clean_title = clean_headline_text(title)
@@ -514,6 +514,7 @@ def fetch_overnight_market_news(limit: int = 5) -> dict:
             "sentiment": sentiment,
             "icon": icon,
             "is_clickbait": clickbait,
+            "from_serpapi": from_serpapi,
         })
 
     # 1. Primary: 1 refined SerpAPI call (last 24h, India-focused macro & market catalysts)
@@ -546,6 +547,7 @@ def fetch_overnight_market_news(limit: int = 5) -> dict:
                         nr.get("source", "SerpApi News"),
                         nr.get("link", ""),
                         nr.get("date", ""),
+                        from_serpapi=True,
                     )
                 if raw_items:
                     break
@@ -588,11 +590,11 @@ def fetch_overnight_market_news(limit: int = 5) -> dict:
         except Exception as e:
             print(f"[Pre-Market News] Error fetching {name}: {e}")
 
-    # Prioritize: non-clickbait, corporate earnings/macro, non-neutral sentiment
+    # Prioritize: SerpAPI first (no cut), then non-clickbait corporate/macro RSS
     def priority_score(item):
         if item.get("is_clickbait"):
             return -10
-        score = 0
+        score = 4 if item.get("from_serpapi") else 0
         if item["sentiment"] != "Neutral":
             score += 2
         if item["category"] in ["Corporate & Earnings", "Institutional Flows", "Macro & Indices"]:
@@ -602,8 +604,17 @@ def fetch_overnight_market_news(limit: int = 5) -> dict:
         return score
 
     sorted_items = sorted(raw_items, key=priority_score, reverse=True)
-    curated_top = [it for it in sorted_items if not it.get("is_clickbait")][:limit]
+    non_cb = [it for it in sorted_items if not it.get("is_clickbait")]
+    serp_top = [it for it in non_cb if it.get("from_serpapi")][:4]
+    rss_top = [it for it in non_cb if not it.get("from_serpapi")][:3]
+    curated_top = serp_top + rss_top
     if len(curated_top) < limit:
+        for it in non_cb:
+            if it not in curated_top:
+                curated_top.append(it)
+            if len(curated_top) >= limit:
+                break
+    if not curated_top:
         curated_top = sorted_items[:limit]
 
     return {

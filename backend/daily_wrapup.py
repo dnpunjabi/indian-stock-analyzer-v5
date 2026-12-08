@@ -295,6 +295,7 @@ async def fetch_global_news_summary() -> list:
         v.strip() for k, v in os.environ.items()
         if k.startswith("SERPAPI_API_KEY") and v and v.strip()
     ]
+    serp_formatted = []
     if serp_keys:
         try:
             from backend.premarket_alert import classify_news_sentiment, clean_headline_text
@@ -342,45 +343,47 @@ async def fetch_global_news_summary() -> list:
                         "title": title,
                     }))
                 candidates.sort(key=lambda x: x[0])
-                formatted = [c[1] for c in candidates[:3]]
-                if formatted:
-                    return formatted
+                serp_formatted = [c[1] for c in candidates[:3]]
+                break
         except Exception as se:
             print(f"Daily Wrap-up: SerpAPI EOD news warning: {se}")
 
+    rss_formatted = []
     try:
         data = await get_market_news(refresh=False, run_llm=False)
-        news_items = data.get("news_items", [])
-        if not news_items:
-            return []
-            
-        # Filter for items with clear sentiment if possible
-        impactful = [n for n in news_items if n.get("sentiment") in ["Bullish", "Bearish"]]
-        if len(impactful) < 3:
-            impactful += [n for n in news_items if n not in impactful]
-            
-        selected_news = impactful[:3]
-        formatted = []
-        for n in selected_news:
-            source = n.get("source", "Market News")
-            sentiment = n.get("sentiment", "Neutral")
-            title = n.get("title", "")
-            
-            emoji = "⚪"
-            if sentiment == "Bullish":
-                emoji = "🟢"
-            elif sentiment == "Bearish":
-                emoji = "🔴"
-                
-            formatted.append({
-                "source": source,
-                "emoji": emoji,
-                "title": title
-            })
-        return formatted
+        news_items = data.get("news_results", []) if "news_results" in data else data.get("news_items", [])
+        if news_items:
+            impactful = [n for n in news_items if n.get("sentiment") in ["Bullish", "Bearish"]]
+            if len(impactful) < 3:
+                impactful += [n for n in news_items if n not in impactful]
+
+            for n in impactful:
+                source = n.get("source", "Market News")
+                sentiment = n.get("sentiment", "Neutral")
+                title = n.get("title", "")
+                emoji = "🟢" if sentiment == "Bullish" else ("🔴" if sentiment == "Bearish" else "⚪")
+                rss_formatted.append({
+                    "source": source,
+                    "emoji": emoji,
+                    "title": title,
+                })
     except Exception as e:
         print(f"Daily Wrap-up: Global news fetch error: {e}")
-        return []
+
+    # Keep all SerpAPI headlines first (priority, no cut), then append 2 distinct RSS headlines
+    combined = list(serp_formatted)
+    seen_slugs = {"".join(c for c in item["title"].lower() if c.isalnum())[:35] for item in combined}
+    rss_added = 0
+    rss_cap = 2 if combined else 3
+    for item in rss_formatted:
+        slug = "".join(c for c in item["title"].lower() if c.isalnum())[:35]
+        if slug and slug not in seen_slugs:
+            seen_slugs.add(slug)
+            combined.append(item)
+            rss_added += 1
+            if rss_added >= rss_cap:
+                break
+    return combined
 
 def fetch_upcoming_events_summary(portfolio_symbols: list, watchlist_symbols: list, days: int = 7) -> dict:
     """
