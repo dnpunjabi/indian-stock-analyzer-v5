@@ -83,30 +83,45 @@ def fetch_weekly_portfolio_summary() -> dict:
         total_cost = 0.0
         total_value = 0.0
         total_weekly_change_val = 0.0
-        
-        enriched_holdings = []
+
+        # Aggregate FIFO tranches by symbol so multi-lot holdings aren't duplicated in Top Gainers/Drag
+        agg_map: Dict[str, Dict[str, Any]] = {}
         for h in active_holdings:
             sym = h["symbol"]
-            qty = h["quantity"]
-            purchase_price = h["purchase_price"]
-            
-            quote = quotes.get(sym, {"current_price": purchase_price, "weekly_chg_pct": 0.0, "weekly_chg_val": 0.0})
+            qty = float(h["quantity"] or 0.0)
+            purchase_price = float(h["purchase_price"] or 0.0)
+            if qty <= 0:
+                continue
+            entry = agg_map.setdefault(sym, {
+                "symbol": sym,
+                "name": h.get("name") or sym,
+                "qty": 0.0,
+                "cost": 0.0,
+            })
+            entry["qty"] += qty
+            entry["cost"] += qty * purchase_price
+
+        enriched_holdings = []
+        for sym, entry in agg_map.items():
+            qty = entry["qty"]
+            avg_buy = entry["cost"] / qty if qty > 0 else 0.0
+            quote = quotes.get(sym, {"current_price": avg_buy, "weekly_chg_pct": 0.0, "weekly_chg_val": 0.0})
             curr_p = quote["current_price"]
             wk_chg_pct = quote["weekly_chg_pct"]
             wk_chg_val = quote["weekly_chg_val"]
-            
-            total_cost += qty * purchase_price
+
+            total_cost += entry["cost"]
             total_value += qty * curr_p
             total_weekly_change_val += qty * wk_chg_val
-            
+
             enriched_holdings.append({
                 "symbol": sym,
-                "name": h.get("name") or sym,
+                "name": entry["name"],
                 "qty": qty,
-                "cost": qty * purchase_price,
+                "cost": entry["cost"],
                 "value": qty * curr_p,
                 "weekly_change_pct": wk_chg_pct,
-                "weekly_change_val": qty * wk_chg_val
+                "weekly_change_val": qty * wk_chg_val,
             })
 
         total_weekly_change_pct = (total_weekly_change_val / (total_value - total_weekly_change_val) * 100.0) if (total_value - total_weekly_change_val) > 0 else 0.0
@@ -226,8 +241,14 @@ def fetch_weekly_sector_rotation() -> dict:
         if not sectors:
             return {"active": False}
         
-        sectors_sorted = [s for s in sectors if s.get("return_1d") is not None]
-        sectors_sorted.sort(key=lambda x: x.get("return_1d", 0), reverse=True)
+        def _wk_ret(s):
+            for k in ("return_1w", "return_1m", "return_1d"):
+                if s.get(k) is not None:
+                    return float(s[k])
+            return None
+
+        sectors_sorted = [s for s in sectors if _wk_ret(s) is not None]
+        sectors_sorted.sort(key=lambda x: _wk_ret(x) or 0.0, reverse=True)
         
         top_sectors = sectors_sorted[:2]
         bottom_sectors = sectors_sorted[-2:] if len(sectors_sorted) >= 4 else sectors_sorted[2:]
@@ -278,19 +299,19 @@ def fetch_weekly_catalysts_and_breakouts() -> dict:
                 events = [dict(row) for row in cursor.fetchall()]
 
         if target_syms:
-            yf_syms = [s if s.endswith('.NS') or s.startswith('^') else f"{s}.NS" for s in target_syms[:15]]
+            yf_syms = [s if s.endswith('.NS') or s.endswith('.BO') or s.startswith('^') else f"{s}.NS" for s in target_syms]
             try:
-                df = yf.download(yf_syms, period="1mo", progress=False)
+                df = yf.download(yf_syms, period="1y", progress=False)
                 if not df.empty and isinstance(df.columns, pd.MultiIndex):
                     for sym in yf_syms:
                         try:
                             c = df['Close'][sym].dropna()
                             h = df['High'][sym].dropna()
-                            if len(c) >= 5 and len(h) >= 20:
+                            if len(c) >= 5 and len(h) >= 50:
                                 curr = float(c.iloc[-1])
                                 max_h = float(h.max())
                                 if curr >= max_h * 0.98:
-                                    clean_name = sym.replace('.NS', '')
+                                    clean_name = sym.replace('.NS', '').replace('.BO', '')
                                     watchlist_breakouts.append({"symbol": clean_name, "price": curr, "high": max_h})
                         except Exception:
                             pass
@@ -357,6 +378,69 @@ def save_weekly_wrapup_settings(settings: dict) -> bool:
         print(f"Weekly Wrap-up: Error saving settings: {e}")
         return False
 
+def fetch_weekly_serpapi_triggers(limit: int = 3) -> List[str]:
+    """
+    Fetches top weekly macro/market triggers via 1 SerpAPI tbm=nws call (tbs=qdr:w, gl=in)
+    to enrich the Saturday Weekly Wrap-Up and Tactical Playbook for Next Week.
+    """
+    import urllib.parse
+    from datetime import timedelta
+
+    serp_keys = [
+        v.strip() for k, v in os.environ.items()
+        if k.startswith("SERPAPI_API_KEY") and v and v.strip()
+    ]
+    if not serp_keys:
+        return []
+
+    now_ist = datetime.utcnow() + timedelta(hours=5, minutes=30)
+    date_str = now_ist.strftime("%B %d %Y")
+    q = (
+        '("Nifty" OR "Sensex" OR "Indian stock market") '
+        '("weekly" OR "next week" OR "FII" OR "RBI" OR "Fed" OR "triggers" OR "outlook") '
+        + date_str
+        + ' -"intraday" -"opening bell"'
+    )
+    encoded_q = urllib.parse.quote_plus(q)
+    skip_phrases = ("midday", "stock of the day", "cnbctv:", "intraday", "opening bell", "multibagg", "facebook", "tradingview")
+    trusted_sources = (
+        "et", "etcfo", "economic times", "business standard", "businessline",
+        "moneycontrol", "livemint", "ndtv", "reuters", "cnbc", "the hindu", "financial express",
+    )
+
+    for sk in serp_keys:
+        try:
+            url = (
+                f"https://serpapi.com/search.json?engine=google&tbm=nws&q={encoded_q}"
+                f"&api_key={sk}&gl=in&hl=en&tbs=qdr:w&num=10"
+            )
+            r = requests.get(url, timeout=12)
+            if r.status_code != 200:
+                continue
+            items = r.json().get("news_results", [])
+            candidates = []
+            seen = set()
+            for nr in items:
+                title = (nr.get("title") or "").strip()
+                src = (nr.get("source") or "Market News").strip()
+                t_low = title.lower()
+                s_low = src.lower()
+                if not title or any(sp in t_low or sp in s_low for sp in skip_phrases):
+                    continue
+                slug = "".join(c for c in t_low if c.isalnum())[:35]
+                if len(slug) < 8 or slug in seen:
+                    continue
+                seen.add(slug)
+                is_trusted = any(ts in s_low for ts in trusted_sources)
+                candidates.append((0 if is_trusted else 1, f"• _{src}_: {title}"))
+            candidates.sort(key=lambda x: x[0])
+            if candidates:
+                return [c[1] for c in candidates[:limit]]
+        except Exception as e:
+            print(f"Weekly Wrap-up: SerpAPI triggers warning: {e}")
+    return []
+
+
 def generate_weekly_wrapup_content(settings: dict, mode: str = "preview") -> str:
     """
     Gathers weekly data and invokes LLM (or fallback template) to synthesize the Weekly Wrap-Up report.
@@ -365,6 +449,7 @@ def generate_weekly_wrapup_content(settings: dict, mode: str = "preview") -> str
     market_data = fetch_weekly_market_benchmarks()
     sector_data = fetch_weekly_sector_rotation()
     catalysts_data = fetch_weekly_catalysts_and_breakouts()
+    macro_triggers = fetch_weekly_serpapi_triggers(limit=3)
 
     persona = settings.get("persona", "Institutional Analyst")
     
@@ -438,6 +523,8 @@ def generate_weekly_wrapup_content(settings: dict, mode: str = "preview") -> str
 
     tech_levels_str = "\n".join(all_tech_lines) if all_tech_lines else "• No technical levels calculated."
 
+    macro_triggers_str = "\n".join(macro_triggers) if macro_triggers else "• No external weekly macro headlines fetched."
+
     prompt = f"""
 You are an expert Indian Stock Market {persona}. Construct a concise, publication-grade WEEKLY MARKET & PORTFOLIO RETROSPECTIVE report formatted for WhatsApp messages.
 
@@ -456,11 +543,13 @@ MANDATORY SECTIONS TO INCLUDE IN YOUR OUTPUT:
 {"4. *📅 CATALYSTS & RADAR (TRACKED HOLDINGS & WATCHLIST)*" if (inc_events or inc_breakouts) else ""}
 {"- Portfolio/Watchlist 52W Breakouts: " + breakouts_formatted if inc_breakouts else ""}
 {"- Upcoming Corporate Events & Earnings:\n" + events_formatted if inc_events else ""}
+- Weekly Macro & Market Triggers (SerpAPI):
+{macro_triggers_str}
 
 {"5. *🛡️ KEY TECHNICAL LEVELS (LEADER & DRAG HOLDINGS)*\n" + tech_levels_str if (inc_portfolio and (leader_tech_map or drag_tech_map)) else ""}
 
 6. *🎯 Tactical Playbook for Next Week*
-- Provide 2-3 sentences of actionable guidance (e.g. stop-loss discipline, sector rebalancing, risk management).
+- Provide 2-3 sentences of actionable guidance incorporating the weekly macro triggers above (e.g. RBI/Fed/CPI cues, stop-loss discipline, sector rebalancing, risk management).
 
 FORMAT INSTRUCTIONS:
 - Use exact bold headers with emojis as shown above (*📊 BENCHMARK SNAPSHOT (5-DAY)*, etc.).
