@@ -475,28 +475,101 @@ def classify_news_category(title: str) -> str:
 
 def fetch_overnight_market_news(limit: int = 5) -> dict:
     """
-    Extracts live market-moving headlines from top institutional RSS feeds:
-    1. Economic Times Markets
-    2. LiveMint Markets
-    3. Business Standard Markets
-    4. Google News Business / Markets
+    Extracts live market-moving headlines:
+      1. Primary (1 SerpAPI call/day): Refined Google query for Indian market overnight cues,
+         macro factors (RBI/Fed/FII/crude/GIFT Nifty), and catalysts (last 24h, gl=in).
+      2. Supplement/Fallback: Economic Times, LiveMint, and Google News Business RSS.
 
     Performs title-slug deduplication, clickbait filtering, and sentiment analysis.
     Returns:
         dict: {"curated_top": list[dict], "full_pool": list[dict]}
     """
+    import os
+    import urllib.parse
+    import requests
+
+    raw_items = []
+    seen_slugs = set()
+
+    def _append_item(title: str, source: str, link: str = "", pub_date: str = "") -> None:
+        if not title:
+            return
+        clean_title = clean_headline_text(title)
+        slug = "".join(c for c in clean_title.lower() if c.isalnum())[:35]
+        if slug in seen_slugs or len(slug) < 8:
+            return
+        seen_slugs.add(slug)
+
+        sentiment = classify_news_sentiment(clean_title)
+        icon = "🟢" if sentiment == "Bullish" else ("🔴" if sentiment == "Bearish" else "⚪")
+        category = classify_news_category(clean_title)
+        clickbait = is_clickbait_headline(clean_title)
+
+        raw_items.append({
+            "source": source or "Market News",
+            "title": clean_title,
+            "link": (link or "").strip(),
+            "date": (pub_date or "").strip(),
+            "category": category,
+            "sentiment": sentiment,
+            "icon": icon,
+            "is_clickbait": clickbait,
+        })
+
+    # 1. Primary: 1 refined SerpAPI call (last 24h, India-focused macro & market catalysts)
+    serp_keys = [
+        v.strip() for k, v in os.environ.items()
+        if k.startswith("SERPAPI_API_KEY") and v and v.strip()
+    ]
+    if serp_keys:
+        now_ist = datetime.utcnow() + timedelta(hours=5, minutes=30)
+        date_str = now_ist.strftime("%B %d %Y")
+        refined_q = (
+            f'("Nifty" OR "Sensex" OR "Indian stock market") '
+            f'("global cues" OR "RBI" OR "FII" OR "crude" OR "GIFT Nifty" OR "macro") '
+            f'{date_str} -site:youtube.com'
+        )
+        encoded_q = urllib.parse.quote_plus(refined_q)
+        for sk in serp_keys:
+            try:
+                url = (
+                    f"https://serpapi.com/search.json?engine=google&q={encoded_q}"
+                    f"&api_key={sk}&gl=in&hl=en&tbs=qdr:d&num=10"
+                )
+                r = requests.get(url, timeout=10)
+                if r.status_code != 200:
+                    continue
+                data = r.json()
+                # Extract top stories / news results first, then organic results
+                for ts in data.get("top_stories", [])[:8]:
+                    _append_item(
+                        ts.get("title", ""),
+                        ts.get("source", "SerpApi News"),
+                        ts.get("link", ""),
+                        ts.get("date", ""),
+                    )
+                for org in data.get("organic_results", [])[:8]:
+                    src = org.get("source") or org.get("displayed_link", "Web").split(" › ")[0]
+                    _append_item(
+                        org.get("title", ""),
+                        src,
+                        org.get("link", ""),
+                        org.get("date", ""),
+                    )
+                if raw_items:
+                    break
+            except Exception as se:
+                print(f"[Pre-Market News] SerpAPI fetch warning: {se}")
+
+    # 2. Supplement / Fallback RSS feeds (Business Standard removed as it returns 403 on cloud VMs)
     feeds = {
         "Economic Times": "https://economictimes.indiatimes.com/markets/rssfeeds/1977021501.cms",
         "LiveMint": "https://www.livemint.com/rss/markets",
-        "Business Standard": "https://www.business-standard.com/rss/markets-106.rss",
         "Google News Business": "https://news.google.com/rss/headlines/section/topic/BUSINESS?hl=en-IN&gl=IN&ceid=IN:en"
     }
     headers = {
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
     }
-
-    raw_items = []
-    seen_slugs = set()
 
     for name, url in feeds.items():
         try:
@@ -520,26 +593,7 @@ def fetch_overnight_market_news(limit: int = 5) -> dict:
                     else:
                         detected_src = name
 
-                    slug = "".join(c for c in clean_title.lower() if c.isalnum())[:35]
-                    if slug in seen_slugs or len(slug) < 8:
-                        continue
-                    seen_slugs.add(slug)
-
-                    sentiment = classify_news_sentiment(clean_title)
-                    icon = "🟢" if sentiment == "Bullish" else ("🔴" if sentiment == "Bearish" else "⚪")
-                    category = classify_news_category(clean_title)
-                    clickbait = is_clickbait_headline(clean_title)
-
-                    raw_items.append({
-                        "source": detected_src,
-                        "title": clean_title,
-                        "link": link.strip(),
-                        "date": pub_date.strip(),
-                        "category": category,
-                        "sentiment": sentiment,
-                        "icon": icon,
-                        "is_clickbait": clickbait
-                    })
+                    _append_item(clean_title, detected_src, link, pub_date)
         except Exception as e:
             print(f"[Pre-Market News] Error fetching {name}: {e}")
 
