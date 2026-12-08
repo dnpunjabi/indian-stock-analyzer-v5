@@ -405,7 +405,11 @@ def format_tech_digest_messages(
     )
 
     trigger_blocks = [
-        _format_compact_stock_block(e, include_source=True, include_triggers=True)
+        _format_compact_stock_block(
+            e,
+            include_source=(format_mode != "pf_only"),
+            include_triggers=True,
+        )
         for e in triggered
     ]
     sections: List[Dict[str, Any]] = [
@@ -418,18 +422,25 @@ def format_tech_digest_messages(
     ]
 
     if format_mode != "triggers_only":
-        pf_blocks = [
-            _format_compact_stock_block(e, include_source=False, include_triggers=False)
-            for e in pf_entries
-        ]
-        sections.append(
-            {
-                "header": "\n━━━━━━━━━━━━━━━━━━━━\n💼 *PORTFOLIO (20·50·100·200 DMA %)*\n",
-                "cont_label": "💼 *PORTFOLIO (Cont.)*",
-                "blocks": pf_blocks,
-                "empty_text": "• No Portfolio holdings found.\n",
-            }
-        )
+        matrix_entries = [e for e in pf_entries if not e["triggers"]] if format_mode == "pf_only" else pf_entries
+        if format_mode != "pf_only" or matrix_entries:
+            pf_blocks = [
+                _format_compact_stock_block(e, include_source=False, include_triggers=False)
+                for e in matrix_entries
+            ]
+            sec_header = (
+                "\n━━━━━━━━━━━━━━━━━━━━\n💼 *OTHER PORTFOLIO HOLDINGS (No Triggers)*\n"
+                if format_mode == "pf_only"
+                else "\n━━━━━━━━━━━━━━━━━━━━\n💼 *PORTFOLIO (20·50·100·200 DMA %)*\n"
+            )
+            sections.append(
+                {
+                    "header": sec_header,
+                    "cont_label": "💼 *PORTFOLIO (Cont.)*",
+                    "blocks": pf_blocks,
+                    "empty_text": "• No Portfolio holdings found.\n",
+                }
+            )
 
     return _chunk_digest_blocks(header, sections, max_chars=max_chars)
 
