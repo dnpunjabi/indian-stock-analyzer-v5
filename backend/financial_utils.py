@@ -1533,21 +1533,24 @@ def calculate_historical_pe_bands(ticker_symbol: str, stock_obj=None) -> dict:
             past_eps = eps_series[eps_series.index <= date_naive]
             if not past_eps.empty:
                 eps_val = past_eps.iloc[-1]
+                eps_date_used = past_eps.index[-1]
             else:
                 eps_val = eps_series.iloc[0]
+                eps_date_used = eps_series.index[0]
                 
             close_price = row['Close']
             if eps_val > 0:
                 pe_val = close_price / eps_val
-                # Find EPS from 1 year prior to calculate YoY growth rate
-                eps_prev_year = eps_series[eps_series.index <= (date_naive - timedelta(days=335))]
+                # Compare against the EPS point 1 year prior to eps_date_used (exact 4Q YoY comparison)
+                eps_prev_year = eps_series[eps_series.index <= (eps_date_used - timedelta(days=360))]
                 if not eps_prev_year.empty and eps_prev_year.iloc[-1] > 0:
                     eps_prev_val = eps_prev_year.iloc[-1]
                     growth_rate_pct = ((eps_val - eps_prev_val) / eps_prev_val) * 100.0
                 else:
                     growth_rate_pct = 15.0  # Reasonable growth rate baseline fallback
                 
-                peg_val = (pe_val / growth_rate_pct) if growth_rate_pct > 0.5 else None
+                denom_g = growth_rate_pct if abs(growth_rate_pct) >= 1.0 else (1.0 if growth_rate_pct >= 0 else -1.0)
+                peg_val = max(-25.0, min(25.0, pe_val / denom_g))
 
                 # Keep realistic bands (filter out extreme outliers like negative P/E or division by zero)
                 if 2.0 < pe_val < 350.0:
