@@ -25237,10 +25237,10 @@ function setupSolvencyGlossaryToggle() {
     });
 }
 
-function setupDcfSandboxGuideToggle() {
-    const header = document.getElementById('dcf-sandbox-guide-header');
-    const content = document.getElementById('dcf-sandbox-guide-content');
-    const icon = document.getElementById('dcf-sandbox-guide-toggle-icon');
+function bindCollapsibleGuide(headerId, contentId, iconId) {
+    const header = document.getElementById(headerId);
+    const content = document.getElementById(contentId);
+    const icon = document.getElementById(iconId);
     if (!header || !content || header.dataset.bound === 'true') return;
     header.dataset.bound = 'true';
 
@@ -25258,6 +25258,12 @@ function setupDcfSandboxGuideToggle() {
             toggleGuide();
         }
     });
+}
+
+function setupDcfSandboxGuideToggle() {
+    bindCollapsibleGuide('dcf-sandbox-guide-header', 'dcf-sandbox-guide-content', 'dcf-sandbox-guide-toggle-icon');
+    bindCollapsibleGuide('reverse-dcf-guide-header', 'reverse-dcf-guide-content', 'reverse-dcf-guide-toggle-icon');
+    bindCollapsibleGuide('val-modal-guide-header', 'val-modal-guide-content', 'val-modal-guide-toggle-icon');
 }
 
 

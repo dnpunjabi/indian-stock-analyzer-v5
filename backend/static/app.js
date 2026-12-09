@@ -7701,12 +7701,9 @@ function renderStockDashboard(p) {
         }, 2000);
     }
 
-    // Auto-load Google SGE AI Overview & VCP CANSLIM Cards
+    // Auto-load Google SGE AI Overview Card
     if (typeof loadGoogleAIOverviewCard === 'function' && p && p.ticker) {
         loadGoogleAIOverviewCard(p.ticker);
-    }
-    if (typeof window.loadStockVcpCanslimCard === 'function' && p && p.ticker) {
-        window.loadStockVcpCanslimCard(p.ticker);
     }
 
     // Populate Corporate Business Summary Collapsible Card (Two-Column Layout)
@@ -9044,9 +9041,6 @@ function renderStockDashboard(p) {
     loadPortfolioNewsImpact(p.ticker, false, false);
     if (window.loadGoogleAIOverviewCard) {
         window.loadGoogleAIOverviewCard(p.ticker, false);
-    }
-    if (window.loadStockVcpCanslimCard) {
-        window.loadStockVcpCanslimCard(p.ticker);
     }
     // Initial fetch of the default chart duration (1 year daily)
     fetchAndRenderChart();
@@ -23809,14 +23803,6 @@ function setupAnalyzerSubtabs() {
 
             const activeSubtab = btn.getAttribute('data-subtab');
 
-            if (activeSubtab === 'vcp-canslim') {
-                if (activeStockProfile && activeStockProfile.ticker) {
-                    window.loadStockVcpCanslimCard(activeStockProfile.ticker);
-                } else {
-                    showToast("Please load a stock analyzer profile first.", "warning");
-                }
-            }
-
             if (activeSubtab === 'ai-overview') {
                 if (activeStockProfile && activeStockProfile.ticker) {
                     loadGoogleAIOverviewCard(activeStockProfile.ticker);
@@ -32797,10 +32783,10 @@ function setupSolvencyGlossaryToggle() {
     });
 }
 
-function setupDcfSandboxGuideToggle() {
-    const header = document.getElementById('dcf-sandbox-guide-header');
-    const content = document.getElementById('dcf-sandbox-guide-content');
-    const icon = document.getElementById('dcf-sandbox-guide-toggle-icon');
+function bindCollapsibleGuide(headerId, contentId, iconId) {
+    const header = document.getElementById(headerId);
+    const content = document.getElementById(contentId);
+    const icon = document.getElementById(iconId);
     if (!header || !content || header.dataset.bound === 'true') return;
     header.dataset.bound = 'true';
 
@@ -32818,6 +32804,12 @@ function setupDcfSandboxGuideToggle() {
             toggleGuide();
         }
     });
+}
+
+function setupDcfSandboxGuideToggle() {
+    bindCollapsibleGuide('dcf-sandbox-guide-header', 'dcf-sandbox-guide-content', 'dcf-sandbox-guide-toggle-icon');
+    bindCollapsibleGuide('reverse-dcf-guide-header', 'reverse-dcf-guide-content', 'reverse-dcf-guide-toggle-icon');
+    bindCollapsibleGuide('val-modal-guide-header', 'val-modal-guide-content', 'val-modal-guide-toggle-icon');
 }
 
 function switchGlossaryTab(tabName) {

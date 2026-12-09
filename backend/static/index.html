@@ -10062,7 +10062,6 @@
                         <button class="subtabs-nav-btn prev-btn hidden" aria-label="Scroll left">◀</button>
                         <div class="analyzer-subtabs">
                             <button class="subtab-btn active" data-subtab="summary">📋 Executive Summary</button>
-                            <button class="subtab-btn" data-subtab="vcp-canslim" style="border-color: rgba(245,158,11,0.4); color: #fbbf24; background: rgba(245,158,11,0.1);">🔥 VCP & CANSLIM</button>
                             <button class="subtab-btn" data-subtab="ai-overview">✨ Google AI Overview</button>
                             <button class="subtab-btn" data-subtab="valuation">📊 Valuation & DCF</button>
                             <button class="subtab-btn" data-subtab="technical">📉 Technical Timing</button>
@@ -10083,25 +10082,6 @@
                     <!-- Enterprise Workspace Layout -->
                     <div class="dashboard-grid">
                         
-                        <!-- Minervini VCP & CANSLIM Research Card for Searched Stock -->
-                        <div class="card col-span-4 no-print card-hidden" id="vcp-canslim-research-card" data-subtab="vcp-canslim" style="margin-bottom: 0px;">
-                            <div class="card-header" style="display:flex; justify-content:space-between; align-items:center;">
-                                <div>
-                                    <h3 style="margin: 0; display: inline-flex; align-items: center; gap: 8px; color: #fbbf24;">
-                                        <span>🔥</span> MINERVINI VCP & CANSLIM INSTITUTIONAL RADAR
-                                    </h3>
-                                    <span style="font-size: 12.5px; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.05em; display: block; margin-top: 2px;">
-                                        Real-time Volatility Contraction Pattern (T<sub>1</sub> &rarr; T<sub>6</sub>) wave mechanics, 7-Factor CANSLIM institutional rating, and Gemini AI Blueprint.
-                                    </span>
-                                </div>
-                            </div>
-                            <div class="card-body" id="vcp-canslim-research-content" style="padding: 18px 22px;">
-                                <div style="text-align: center; padding: 30px; color: #94a3b8;">
-                                    Select or search a stock ticker to view Minervini VCP analysis.
-                                </div>
-                            </div>
-                        </div>
-
                         <!-- AI Corporate Profile & Business Summary Card -->
                         <div class="card col-span-4 no-print" id="business-summary-card" data-subtab="summary" style="margin-bottom: 0px;">
                             <div class="card-header" style="display:flex; justify-content:space-between; align-items:center; cursor:pointer;" id="business-summary-toggle">
@@ -11062,6 +11042,39 @@
                                     <span id="card-val-layman-badge" style="font-size: 10.5px; padding: 1px 7px; border-radius: 10px; font-weight: 700; background: rgba(16, 185, 129, 0.15); color: #34d399;">--</span>
                                 </div>
                                 <div id="card-val-layman-takeaway">Analyzing valuation margin of safety...</div>
+                            </div>
+
+                            <!-- Reverse DCF Beginner's Guide Accordion (Desktop & Mobile) -->
+                            <div id="reverse-dcf-guide-block" style="background: var(--bg-card-sub, rgba(255,255,255,0.02)); border: 1px solid var(--border-glass, rgba(255,255,255,0.08)); border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; width: 100%; box-sizing: border-box;">
+                                <div id="reverse-dcf-guide-header" role="button" tabindex="0" aria-expanded="false" style="display: flex; align-items: center; justify-content: space-between; cursor: pointer; user-select: none; width: 100%; gap: 8px;">
+                                    <span style="font-size: 12px; font-weight: 700; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.05em; display: flex; align-items: center; gap: 6px;">
+                                        📘 How to Read Reverse DCF &amp; Expectations (Beginner's Guide)
+                                    </span>
+                                    <span id="reverse-dcf-guide-toggle-icon" style="font-size: 12px; color: var(--text-muted); transition: transform 0.2s ease; transform: rotate(0deg); display: inline-block; flex-shrink: 0;">▼</span>
+                                </div>
+                                <div id="reverse-dcf-guide-content" style="display: none; flex-direction: column; gap: 8px; margin-top: 10px; border-top: 1px dashed var(--border-glass, rgba(255,255,255,0.08)); padding-top: 10px; width: 100%; font-size: 12.5px; line-height: 1.45; color: var(--text-secondary);">
+                                    <div style="padding: 7px 9px; border-radius: 5px; background: rgba(56, 189, 248, 0.06); border-left: 2.5px solid #38bdf8;">
+                                        <strong>What is Reverse DCF?</strong> Instead of guessing a price target, it flips the question: <em>"How fast must profits grow every year for the next 5 years to justify today's share price?"</em>
+                                    </div>
+                                    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 8px;">
+                                        <div style="padding: 7px 9px; border-radius: 5px; background: rgba(255,255,255,0.015); border: 1px solid var(--border-glass, rgba(255,255,255,0.06));">
+                                            <strong style="color: var(--text-primary);">1. Cash Realization (CFO / PAT)</strong><br>
+                                            Out of ₹100 of reported profit, how much actually became bank cash. <strong>80%+</strong> is strong; <strong>&lt;60%</strong> means cash is stuck in inventory/receivables (not applicable to Banks/NBFCs).
+                                        </div>
+                                        <div style="padding: 7px 9px; border-radius: 5px; background: rgba(255,255,255,0.015); border: 1px solid var(--border-glass, rgba(255,255,255,0.06));">
+                                            <strong style="color: var(--text-primary);">2. Implied vs. Historical Growth</strong><br>
+                                            Compare what the market <em>demands</em> (<strong>Implied 5Y EPS Growth</strong>) vs. what the company <em>delivered</em> (<strong>5Y Historical</strong>). If Implied &gt; Historical, expectations are demanding.
+                                        </div>
+                                        <div style="padding: 7px 9px; border-radius: 5px; background: rgba(255,255,255,0.015); border: 1px solid var(--border-glass, rgba(255,255,255,0.06));">
+                                            <strong style="color: var(--text-primary);">3. Base Case Exit P/E Cap</strong><br>
+                                            The Base Case assumes <strong>zero P/E expansion</strong> (capped at today's or median P/E), so projected returns come purely from profit growth.
+                                        </div>
+                                        <div style="padding: 7px 9px; border-radius: 5px; background: rgba(255,255,255,0.015); border: 1px solid var(--border-glass, rgba(255,255,255,0.06));">
+                                            <strong style="color: var(--text-primary);">4. Expected 5Y CAGR</strong><br>
+                                            Your estimated yearly return over 5 years. Compare against a ~12% Nifty/equity benchmark—and check the Bear Case to see downside risk.
+                                        </div>
+                                    </div>
+                                </div>
                             </div>
                         </div>
 
@@ -19378,6 +19391,35 @@
                             <span>💡</span> Long-Term Capital Allocation Thesis
                         </div>
                         <div id="val-modal-narrative" style="font-size: 13.5px; line-height: 1.65; color: var(--text-primary, #f8fafc); white-space: pre-line;">
+                        </div>
+                    </div>
+
+                    <!-- Reverse DCF Beginner's Guide Accordion (Modal / Mobile View) -->
+                    <div id="val-modal-guide-block" style="background: var(--bg-card-sub, rgba(255, 255, 255, 0.02)); border: 1px solid var(--border-glass, rgba(255, 255, 255, 0.08)); border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; width: 100%; box-sizing: border-box;">
+                        <div id="val-modal-guide-header" role="button" tabindex="0" aria-expanded="false" style="display: flex; align-items: center; justify-content: space-between; cursor: pointer; user-select: none; width: 100%; gap: 8px;">
+                            <span style="font-size: 12px; font-weight: 800; color: var(--text-secondary, #cbd5e1); text-transform: uppercase; letter-spacing: 0.05em; display: flex; align-items: center; gap: 6px;">
+                                📘 Beginner's Guide: How to Read This Memo
+                            </span>
+                            <span id="val-modal-guide-toggle-icon" style="font-size: 12px; color: var(--text-muted, #94a3b8); transition: transform 0.2s ease; transform: rotate(0deg); display: inline-block; flex-shrink: 0;">▼</span>
+                        </div>
+                        <div id="val-modal-guide-content" style="display: none; flex-direction: column; gap: 8px; margin-top: 10px; border-top: 1px dashed var(--border-glass, rgba(255,255,255,0.08)); padding-top: 10px; width: 100%; font-size: 12.5px; line-height: 1.45; color: var(--text-secondary, #cbd5e1);">
+                            <div style="padding: 8px 10px; border-radius: 6px; background: rgba(56, 189, 248, 0.06); border-left: 3px solid #38bdf8;">
+                                <strong>What is Reverse DCF?</strong> Instead of guessing a target price, it asks: <em>"What annual profit growth is today's share price already assuming?"</em>
+                            </div>
+                            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 8px;">
+                                <div style="padding: 8px 10px; border-radius: 6px; background: rgba(255,255,255,0.015); border: 1px solid var(--border-glass, rgba(255,255,255,0.06));">
+                                    <strong style="color: var(--text-primary, #f8fafc);">Cash Realization (CFO / PAT)</strong><br>
+                                    How much of ₹100 profit turns into real cash. <strong>80%+</strong> is healthy; <strong>&lt;60%</strong> signals cash tied in inventory/receivables (N/A for Banks/NBFCs).
+                                </div>
+                                <div style="padding: 8px 10px; border-radius: 6px; background: rgba(255,255,255,0.015); border: 1px solid var(--border-glass, rgba(255,255,255,0.06));">
+                                    <strong style="color: var(--text-primary, #f8fafc);">Implied vs. Historical Growth</strong><br>
+                                    If <strong>Implied Growth</strong> (what the market demands) is higher than <strong>Historical Growth</strong> (what the company delivered), the stock is priced for high expectations.
+                                </div>
+                                <div style="padding: 8px 10px; border-radius: 6px; background: rgba(255,255,255,0.015); border: 1px solid var(--border-glass, rgba(255,255,255,0.06));">
+                                    <strong style="color: var(--text-primary, #f8fafc);">Exit Multiple &amp; 5Y CAGR</strong><br>
+                                    Base Case assumes zero P/E expansion. Compare <strong>5Y Annualized CAGR</strong> against a ~12% equity hurdle and check Bear Case for downside risk.
+                                </div>
+                            </div>
                         </div>
                     </div>
 

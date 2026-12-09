@@ -80,11 +80,12 @@ def solve_implied_eps_growth(
     eps: float,
     discount_rate: float = 0.115,
     exit_pe: float = 30.0,
-    years: int = 5
+    years: int = 5,
+    payout_ratio: float = 0.25
 ) -> float:
     """
     Numerically solves for the annual growth rate (g) implied by the current market price (CMP).
-    Formula: CMP = sum_{t=1}^years (EPS * (1+g)^t / (1+r)^t) + (EPS * (1+g)^years * exit_pe) / (1+r)^years
+    Formula: CMP = sum_{t=1}^years (EPS * payout_ratio * (1+g)^t / (1+r)^t) + (EPS * (1+g)^years * exit_pe) / (1+r)^years
     """
     if eps <= 0 or cmp <= 0 or exit_pe <= 0:
         return 0.0
@@ -95,7 +96,7 @@ def solve_implied_eps_growth(
         mid = (low + high) / 2.0
         pv = 0.0
         for t in range(1, years + 1):
-            pv += (eps * ((1.0 + mid) ** t)) / ((1.0 + discount_rate) ** t)
+            pv += (eps * payout_ratio * ((1.0 + mid) ** t)) / ((1.0 + discount_rate) ** t)
         terminal_val = (eps * ((1.0 + mid) ** years)) * exit_pe
         pv += terminal_val / ((1.0 + discount_rate) ** years)
 
@@ -437,7 +438,7 @@ def generate_valuation_expectations(
                 data = json.loads(row["payload_json"])
                 # Sanity guard: discard stale cache missing dual hurdles, layman summary, or with outdated EPS
                 is_valid = (
-                    data.get("engine_version") == 2
+                    data.get("engine_version") == 3
                     and "dual_growth_hurdles" in data
                     and "layman_summary" in data
                     and data.get("current_pe", 0) > 0
@@ -513,8 +514,8 @@ def generate_valuation_expectations(
     # Base Exit P/E is clamped to never expand above current P/E or conservative structural cap (38.0x)
     base_exit_pe = round(min(pe_current, median_pe, 38.0), 1)
 
-    # Bear Exit P/E models cyclical de-rating to trough / 30% contraction
-    bear_exit_pe = round(min(min_pe, base_exit_pe * 0.70, 25.0), 1)
+    # Bear Exit P/E models cyclical de-rating to trough / 30% contraction, floored against 10Y outlier troughs
+    bear_exit_pe = round(max(min(min_pe, base_exit_pe * 0.70, 25.0), base_exit_pe * 0.55, 10.0), 1)
     if bear_exit_pe >= base_exit_pe:
         bear_exit_pe = round(base_exit_pe * 0.75, 1)
 
@@ -680,7 +681,9 @@ def generate_valuation_expectations(
             f"Any earnings slowdown risks multiple compression. Prefer waiting for a price correction."
         )
 
-    if cfo_ratio >= 80.0:
+    if is_lending_fin:
+        cfo_plain = f"Lending Franchise Capital Check ({audit_label}): For Banks & NBFCs, operating cash flow reflects loan book growth rather than earnings quality. Key quality check is ROE ({roe:.1f}%)."
+    elif cfo_ratio >= 80.0:
         cfo_plain = f"Pristine Cash Realization ({audit_label}): For every ₹100 of reported profit, ₹{cfo_ratio:.1f} landed as actual bank cash. Zero aggressive accounting."
     elif cfo_ratio >= 60.0:
         cfo_plain = f"Decent Cash Conversion ({audit_label}): ₹{cfo_ratio:.1f} of cash collected per ₹100 profit. A portion is tied up in working capital or capacity growth."
@@ -849,7 +852,7 @@ def generate_valuation_expectations(
         )
 
     result_payload = {
-        "engine_version": 2,
+        "engine_version": 3,
         "symbol": base_sym,
         "company_name": comp_name,
         "cmp": cmp_val,
