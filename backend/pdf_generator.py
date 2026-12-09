@@ -3662,10 +3662,19 @@ def _extract_dossier_intelligence(clean_sym: str) -> dict:
     elif chg_3y <= 0:
         chg_3y = _safe_float(f.get("sales_growth_3y_pct"), 50.0)
 
-    # 1Y, 3Y, 5Y Historical P/E Percentile Spectrum
-    pe_1y_vals = [p['pe'] for p in pe_hist[-52:] if p.get('pe') and p['pe'] > 0] if pe_hist else []
-    pe_3y_vals = [p['pe'] for p in pe_hist[-156:] if p.get('pe') and p['pe'] > 0] if pe_hist else []
-    pe_5y_vals = [p['pe'] for p in pe_hist if p.get('pe') and p['pe'] > 0] if pe_hist else []
+    # 1Y, 3Y, 5Y Historical P/E Percentile Spectrum (filter by actual calendar date to match Terminal)
+    def _pe_vals_for_years(hist_list: list, years: int) -> list:
+        if not hist_list:
+            return []
+        cutoff = (datetime.now() - timedelta(days=365 * years)).strftime("%Y-%m-%d")
+        dated = [float(p["pe"]) for p in hist_list if p.get("pe") and p["pe"] > 0 and p.get("date") and str(p["date"])[:10] >= cutoff]
+        if dated:
+            return dated
+        return [float(p["pe"]) for p in hist_list[-(12 * years):] if p.get("pe") and p["pe"] > 0]
+
+    pe_1y_vals = _pe_vals_for_years(pe_hist, 1)
+    pe_3y_vals = _pe_vals_for_years(pe_hist, 3)
+    pe_5y_vals = _pe_vals_for_years(pe_hist, 5)
 
     med_1y = float(np.median(pe_1y_vals)) if pe_1y_vals else pe_val
     med_3y = float(np.median(pe_3y_vals)) if pe_3y_vals else pe_val

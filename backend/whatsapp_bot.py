@@ -6118,20 +6118,23 @@ def handle_stock_query(symbol_input: str, recipient: Optional[str] = None) -> Di
     pe_curr = f.get("pe_ratio")
     pe_curr_str = f"{float(pe_curr):.1f}x" if pe_curr and pe_curr != "N/A" else "N/A"
 
-    pe_hist = [p["pe"] for p in pe_bands.get("pe_history", []) if p.get("pe") and p["pe"] > 0]
-    pe_3y_str = "N/A"
-    pe_5y_str = "N/A"
-    if len(pe_hist) >= 156:
-        pe_3y_str = f"{float(np.median(pe_hist[-156:])):.1f}x"
-    elif pe_hist:
-        pe_3y_str = f"{float(np.median(pe_hist)):.1f}x"
+    raw_pe_hist = pe_bands.get("pe_history", [])
+    cutoff_3y = (datetime.now() - timedelta(days=365 * 3)).strftime("%Y-%m-%d")
+    cutoff_5y = (datetime.now() - timedelta(days=365 * 5)).strftime("%Y-%m-%d")
+    pe_3y_vals = [float(p["pe"]) for p in raw_pe_hist if p.get("pe") and p["pe"] > 0 and p.get("date") and str(p["date"])[:10] >= cutoff_3y]
+    pe_5y_vals = [float(p["pe"]) for p in raw_pe_hist if p.get("pe") and p["pe"] > 0 and p.get("date") and str(p["date"])[:10] >= cutoff_5y]
+    if not pe_3y_vals:
+        pe_3y_vals = [float(p["pe"]) for p in raw_pe_hist[-36:] if p.get("pe") and p["pe"] > 0]
+    if not pe_5y_vals:
+        pe_5y_vals = [float(p["pe"]) for p in raw_pe_hist[-60:] if p.get("pe") and p["pe"] > 0]
 
-    if len(pe_hist) >= 260:
-        pe_5y_str = f"{float(np.median(pe_hist[-260:])):.1f}x"
+    pe_3y_str = f"{float(np.median(pe_3y_vals)):.1f}x" if pe_3y_vals else "N/A"
+    if pe_5y_vals:
+        pe_5y_str = f"{float(np.median(pe_5y_vals)):.1f}x"
     elif pe_bands.get("median_pe"):
         pe_5y_str = f"{float(pe_bands['median_pe']):.1f}x"
-    elif pe_hist:
-        pe_5y_str = f"{float(np.median(pe_hist)):.1f}x"
+    else:
+        pe_5y_str = "N/A"
 
     # 6. Quality & Financial Health (ROE, ROCE, Debt/Equity, Piotroski)
     roe = f.get("roe_pct")
