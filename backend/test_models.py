@@ -565,10 +565,10 @@ class TestDatabaseAndScreenerUpgrade(unittest.TestCase):
                     "dividend_yield_pct": 1.0
                 },
                 "technicals": {
-                    "sma_200": 480.0, # 500 is within 15% of 480 (500 <= 480 * 1.15) -> Passes Contra
+                    "sma_200": 520.0, # 500 is below 98% of 520 (500 <= 520 * 0.98) -> Passes Contra
                     "sma_50": 490.0,
                     "adx": 18.0,
-                    "rsi": 38.0 # Passes Contra RSI <= 45
+                    "rsi": 34.0 # Passes Contra RSI <= 35 (Long-term default)
                 },
                 "dcf_model": {
                     "margin_of_safety": 5.0
@@ -625,8 +625,8 @@ class TestDatabaseAndScreenerUpgrade(unittest.TestCase):
         # Standard Bottom-Up quality gates require ROE >= 15 (Moderate), net margin >= 8.
         # So SBI (ROE 10) would fail Bottom-Up core gates.
         # But under Top-Down + Contra:
-        # SBI passes Top-Down quality floor (net margin 12 >= 3, debt_eq 0.2 <= 2, current_ratio 1.4 >= 0.8)
-        # And passes Contra style gates (RSI 38 <= 45, price 500 <= 480 * 1.15, D/E 0.2 <= 0.5, Altman 2.2 >= 1.81, Piotroski 5 >= 4, Inst holding 16 >= 10).
+        # SBI passes Top-Down quality floor (net margin 12 >= 5, ROE 10 >= 10, pledge 5 <= 20)
+        # And passes Contra style gates (RSI 34 <= 35, price 500 <= 520 * 0.98, D/E 0.2 <= 0.5, Altman 2.2 >= 1.81, Piotroski 5 >= 4, Inst holding 16 >= 10).
         results_contra = run_ai_stock_screener("top_down", "large", style="contra")
         self.assertTrue(any(x["symbol"] == "SBI.NS" for x in results_contra))
 

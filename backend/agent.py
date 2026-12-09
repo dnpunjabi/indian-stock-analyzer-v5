@@ -753,16 +753,26 @@ def run_ai_stock_screener(strategy: str, universe: str = "all", horizon: str = "
             risk_screen = risk_profile.lower()
             horizon_screen = horizon.lower()
             
+            sector_raw = p.get("sector")
+            sector_name = sector_raw if (sector_raw and str(sector_raw).strip().upper() != "N/A") else (stock_item.get("sector") or "N/A")
+            sec_ind_low = f"{sector_name} {p.get('industry', '')} {p.get('company_name', '')}".lower()
+            is_lending_fin = any(
+                k in sec_ind_low for k in ("bank", "nbfc", "housing finance", "microfinance", "lending")
+            ) or (debt_eq >= 0.8 and "financial" in sec_ind_low)
+
             # Enhancement 1: Top-Down minimum quality floor + Sector tailwinds
             if strategy == "top_down":
-                sector_name = p.get("sector") or stock_item.get("sector")
                 if top_sectors and sector_name not in top_sectors:
                     gates_passed = False
-                if not (net_margin >= 3.0 and
-                        debt_eq <= 2.0 and
-                        promoter_holding >= 25.0 and
-                        promoter_pledge <= 50.0 and
-                        current_ratio >= 0.8):
+                top_down_ok = (
+                    net_margin >= 5.0 and
+                    roe >= 10.0 and
+                    promoter_holding >= 25.0 and
+                    promoter_pledge <= 20.0
+                )
+                if not is_lending_fin:
+                    top_down_ok = top_down_ok and (debt_eq <= 2.0 and current_ratio >= 0.8 and altman_z >= 1.81)
+                if not top_down_ok:
                     gates_passed = False
             
             if (strategy == "bottom_up" or strategy == "hybrid") and style != "contra":
@@ -773,24 +783,37 @@ def run_ai_stock_screener(strategy: str, universe: str = "all", horizon: str = "
                 else:
                     max_debt_eq, min_roe, min_eps_growth = 1.0, 15.0, 12.0
                 
-                # Must-Pass Quality Floors
-                if not (roe >= min_roe and
-                        roce >= 12.0 and
-                        net_margin >= 8.0 and
-                        debt_eq <= max_debt_eq and
-                        interest_cov >= 3.0 and
-                        current_ratio >= 1.2 and
-                        cfo_to_pat >= 0.8 and
-                        eps_growth_3y >= min_eps_growth and
-                        rev_growth_3y >= 5.0 and
-                        promoter_holding >= 40.0 and
-                        promoter_pledge <= 15.0 and
-                        piotroski >= 5 and
-                        altman_z >= 1.81):
-                    gates_passed = False
+                # Must-Pass Quality Floors (with dedicated BFSI/lending branch)
+                if is_lending_fin:
+                    if not (roe >= min_roe and
+                            net_margin >= 8.0 and
+                            eps_growth_3y >= min_eps_growth and
+                            rev_growth_3y >= 5.0 and
+                            promoter_holding >= 25.0 and
+                            promoter_pledge <= 15.0 and
+                            piotroski >= 5):
+                        gates_passed = False
+                else:
+                    if not (roe >= min_roe and
+                            roce >= 12.0 and
+                            net_margin >= 8.0 and
+                            debt_eq <= max_debt_eq and
+                            interest_cov >= 3.0 and
+                            current_ratio >= 1.2 and
+                            cfo_to_pat >= 0.8 and
+                            eps_growth_3y >= min_eps_growth and
+                            rev_growth_3y >= 5.0 and
+                            promoter_holding >= 40.0 and
+                            promoter_pledge <= 15.0 and
+                            piotroski >= 5 and
+                            altman_z >= 1.81):
+                        gates_passed = False
                 
                 if "conservative" in risk_screen and gates_passed:
-                    beta_val = p.get("consensus", {}).get("beta", 1.0) or 1.0
+                    beta_val = clean_float(
+                        p.get("capm_risk_nifty50", {}).get("beta") or p.get("consensus", {}).get("beta"),
+                        1.0
+                    )
                     if beta_val > 1.2:
                         gates_passed = False
             
@@ -840,11 +863,12 @@ def run_ai_stock_screener(strategy: str, universe: str = "all", horizon: str = "
                     pe_under_absolute = pe_val <= 22.0
                     pe_under_median = (median_pe > 0.0) and (pe_val <= median_pe * 1.1)
                     pe_under_peer = (sector_pe > 0.0) and (pe_val <= sector_pe * 1.1)
-                    pe_passed = pe_under_absolute or pe_under_median or pe_under_peer
+                    pe_passed = (pe_under_absolute or pe_under_median or pe_under_peer) and (pe_val <= 28.0)
+                    mos_ok = mos_val >= -25.0
                     
-                    if (not pe_passed or roe < 12.0 or peg_ratio > 1.5 or 
-                        cfo_to_pat < 0.8 or current_ratio < 1.2 or promoter_pledge > 10.0 or
-                        dividend_yield < 1.0 or piotroski < 4 or altman_z < 1.81):
+                    val_bal_ok = True if is_lending_fin else (cfo_to_pat >= 0.8 and current_ratio >= 1.2 and altman_z >= 1.81)
+                    if (not pe_passed or not mos_ok or roe < 12.0 or peg_ratio > 1.5 or 
+                        not val_bal_ok or promoter_pledge > 10.0 or piotroski < 4):
                         gates_passed = False
                         
                 elif style == "growth":
@@ -854,8 +878,9 @@ def run_ai_stock_screener(strategy: str, universe: str = "all", horizon: str = "
                             no_dilution_passed = detail.get("passed", True)
                             break
                             
-                    if (eps_growth_3y < 15.0 or roe < 18.0 or roce < 18.0 or rev_growth_3y < 12.0 or 
-                        net_margin < 10.0 or cfo_to_pat < 0.7 or debt_eq > 1.0 or promoter_holding < 35.0 or
+                    growth_bal_ok = True if is_lending_fin else (roce >= 18.0 and cfo_to_pat >= 0.7 and debt_eq <= 1.0)
+                    if (eps_growth_3y < 15.0 or roe < 18.0 or rev_growth_3y < 12.0 or 
+                        net_margin < 10.0 or not growth_bal_ok or promoter_holding < 25.0 or
                         not no_dilution_passed or inst_holding < 10.0):
                         gates_passed = False
                         
@@ -869,7 +894,7 @@ def run_ai_stock_screener(strategy: str, universe: str = "all", horizon: str = "
                         rsi_contra_limit = 35.0
                     else:
                         rsi_contra_limit = 45.0
-                    oversold_entry = (rsi_val <= rsi_contra_limit) or (price <= sma200 * 1.15)
+                    oversold_entry = (rsi_val <= rsi_contra_limit) or (price <= sma200 * 0.98)
                     quality_ok = (net_margin >= 5.0 and roe >= 8.0 and roce >= 8.0 and interest_cov >= 2.0 and cfo_to_pat >= 0.6)
                     solvency_ok = (debt_eq <= 0.5 and altman_z >= 1.81)
                     governance_ok = (promoter_holding >= 30.0 and promoter_pledge <= 20.0)
@@ -920,7 +945,7 @@ def run_ai_stock_screener(strategy: str, universe: str = "all", horizon: str = "
                 "symbol": symbol,
                 "base": p.get("base_symbol", symbol.split('.')[0]),
                 "name": p.get("company_name", stock_item["company_name"]),
-                "sector": p.get("sector", stock_item["sector"]),
+                "sector": sector_name,
                 "cap_type": stock_item["cap_type"],
                 "current_price": clean_float(f["current_price"]),
                 "pe": clean_float(f["pe_ratio"]),
@@ -1870,7 +1895,10 @@ def run_single_stock_audit(symbol: str, horizon: str = "Long-term (3+ years)", r
                 
                 # Conservative Beta filter
                 if "conservative" in risk_screen:
-                    beta_val = p.get("consensus", {}).get("beta", 1.0) or 1.0
+                    beta_val = clean_float(
+                        p.get("capm_risk_nifty50", {}).get("beta") or p.get("consensus", {}).get("beta"),
+                        1.0
+                    )
                     gates.append({"name": "Beta <= 1.2 (Conservative)", "passed": beta_val <= 1.2, "details": f"Actual Beta: {beta_val:.2f}"})
                     if not gates[-1]["passed"]:
                         gates_passed = False
@@ -1974,13 +2002,13 @@ def run_single_stock_audit(symbol: str, horizon: str = "Long-term (3+ years)", r
                         rsi_contra_limit = 35.0
                     else:
                         rsi_contra_limit = 45.0
-                    oversold_entry = (rsi_val <= rsi_contra_limit) or (price <= sma200 * 1.15)
+                    oversold_entry = (rsi_val <= rsi_contra_limit) or (price <= sma200 * 0.98)
                     quality_ok = (net_margin >= 5.0 and roe >= 8.0 and roce >= 8.0 and interest_cov >= 2.0 and cfo_to_pat >= 0.6)
                     solvency_ok = (debt_eq <= 0.5 and altman_z >= 1.81)
                     governance_ok = (promoter_holding >= 30.0 and promoter_pledge <= 20.0)
                     turnaround_ok = (piotroski >= 4 and inst_holding >= 10.0)
                     
-                    gates.append({"name": f"Oversold Entry Timing (RSI <= {rsi_contra_limit} or Price <= SMA 200 * 1.15)", "passed": oversold_entry, "details": f"RSI: {rsi_val:.1f}, Price: {price:.1f} vs SMA 200: {sma200:.1f}"})
+                    gates.append({"name": f"Oversold Entry Timing (RSI <= {rsi_contra_limit} or Price <= SMA 200 * 0.98)", "passed": oversold_entry, "details": f"RSI: {rsi_val:.1f}, Price: {price:.1f} vs SMA 200: {sma200:.1f}"})
                     gates.append({"name": "Contra Profitability (Margin >= 5%, ROE/ROCE >= 8%)", "passed": quality_ok, "details": f"Margin: {net_margin:.1f}%, ROE: {roe:.1f}%, ROCE: {roce:.1f}%"})
                     gates.append({"name": "Contra Solvency (D/E <= 0.5, Altman Z >= 1.81)", "passed": solvency_ok, "details": f"D/E: {debt_eq:.2f}, Altman Z: {altman_z:.2f}"})
                     gates.append({"name": "Contra Governance (Holding >= 30%, Pledging <= 20%)", "passed": governance_ok, "details": f"Holding: {promoter_holding:.1f}%, Pledging: {promoter_pledge:.1f}%"})
