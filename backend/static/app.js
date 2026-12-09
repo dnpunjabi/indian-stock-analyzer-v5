@@ -10949,6 +10949,39 @@ function setupDCFSandbox() {
     }
 }
 
+function getSandboxBaselineFcf(p) {
+    const currentPrice = (p.fundamentals && p.fundamentals.current_price) || 1.0;
+    const dcfModel = p.dcf_model || {};
+    const proj0 = (dcfModel.cash_flow_projections && dcfModel.cash_flow_projections.length > 0)
+        ? dcfModel.cash_flow_projections[0]
+        : null;
+    const projGrowthPct = (proj0 && proj0.growth_rate_pct !== undefined && proj0.growth_rate_pct !== null)
+        ? parseFloat(proj0.growth_rate_pct)
+        : ((p.fundamentals && p.fundamentals.sales_growth_3y_pct) || 12.0);
+
+    let baselineFcf = 0;
+    if (proj0 && proj0.fcf) {
+        baselineFcf = proj0.fcf / (1 + projGrowthPct / 100);
+    } else {
+        const mcapCr = (p.fundamentals && p.fundamentals.market_cap_cr) || 1000.0;
+        const mockMcap = mcapCr * 1e7;
+        const netIncomeEst = (p.fundamentals && p.fundamentals.net_income_ttm) || (mockMcap / 25.0);
+        baselineFcf = netIncomeEst > 0 ? netIncomeEst * 0.70 : mockMcap / 30.0;
+    }
+
+    // Scale baseline FCF proportionally by Target Operating Margin slider (#sb-opm)
+    const opmEl = document.getElementById('sb-opm');
+    const baseOpm = (p.fundamentals && p.fundamentals.ebitda_margin_pct) || 15.0;
+    if (opmEl && baseOpm > 0) {
+        const targetOpm = parseFloat(opmEl.value);
+        if (!isNaN(targetOpm) && targetOpm > 0) {
+            const opmRatio = Math.max(0.4, Math.min(2.5, targetOpm / baseOpm));
+            baselineFcf = baselineFcf * opmRatio;
+        }
+    }
+    return baselineFcf;
+}
+
 function calculateClientSideDCF() {
     if (!activeStockProfile) return;
 
@@ -10958,21 +10991,7 @@ function calculateClientSideDCF() {
         const term = parseFloat(document.getElementById('sb-terminal').value) / 100;
 
         const currentPrice = activeStockProfile.fundamentals.current_price || 1.0;
-        const baseGrowthPct = (activeStockProfile.fundamentals && activeStockProfile.fundamentals.sales_growth_3y_pct) || 12.0;
-
-        // Exception-safe FCF base extraction
-        let baselineFcf = 0;
-        if (activeStockProfile.dcf_model &&
-            activeStockProfile.dcf_model.cash_flow_projections &&
-            activeStockProfile.dcf_model.cash_flow_projections.length > 0) {
-            baselineFcf = activeStockProfile.dcf_model.cash_flow_projections[0].fcf / (1 + baseGrowthPct / 100);
-        } else {
-            // Reconstruct a fallback baseline FCF based on market cap or estimated net income
-            const mcapCr = activeStockProfile.fundamentals.market_cap_cr || 1000.0;
-            const mockMcap = mcapCr * 1e7;
-            const netIncomeEst = activeStockProfile.fundamentals.net_income_ttm || (mockMcap / 25.0);
-            baselineFcf = netIncomeEst > 0 ? netIncomeEst * 0.70 : mockMcap / 30.0;
-        }
+        const baselineFcf = getSandboxBaselineFcf(activeStockProfile);
 
         let sumPv = 0;
         let currFcf = baselineFcf;
@@ -10986,7 +11005,7 @@ function calculateClientSideDCF() {
         }
 
         const termFcf = currFcf * (1 + term);
-        const termVal = termFcf / (wacc - term);
+        const termVal = termFcf / Math.max(wacc - term, 0.015);
         const pvTermVal = termVal / ((1 + wacc) ** 10);
 
         const ev = sumPv + pvTermVal;
@@ -10995,7 +11014,7 @@ function calculateClientSideDCF() {
         const mockOutstandingShares = mockMcap / currentPrice;
 
         let intrinsic = ev / mockOutstandingShares;
-        intrinsic = Math.max(Math.min(intrinsic, currentPrice * 2.2), currentPrice * 0.4);
+        intrinsic = Math.max(Math.min(intrinsic, currentPrice * 3.0), currentPrice * 0.3);
 
         if (isNaN(intrinsic)) {
             intrinsic = currentPrice * 1.1; // ultimate fallback
@@ -21010,21 +21029,14 @@ function renderDCFSensitivityMatrix(p) {
     // Dynamically center the sensitivity matrix around active slider values if available
     const waccEl = document.getElementById('sb-wacc');
     const growthEl = document.getElementById('sb-growth');
+    const termEl = document.getElementById('sb-terminal');
 
     const currentWacc = waccEl ? parseFloat(waccEl.value) : (dcfModel.wacc !== null && dcfModel.wacc !== undefined ? dcfModel.wacc : 10.0);
     const baseGrowth = growthEl ? parseFloat(growthEl.value) : ((p.fundamentals && p.fundamentals.sales_growth_3y_pct) || 12.0);
+    const termDecimal = termEl ? (parseFloat(termEl.value) / 100) : 0.045;
     const currentPrice = (p.fundamentals && p.fundamentals.current_price) || 100.0;
 
-    let baselineFcf = 10000000;
-    if (dcfModel.cash_flow_projections && dcfModel.cash_flow_projections.length > 0) {
-        baselineFcf = dcfModel.cash_flow_projections[0].fcf / (1 + baseGrowth/100);
-    } else {
-        // Reconstruct baseline FCF fallback matching client-side calculator
-        const mcapCr = (p.fundamentals && p.fundamentals.market_cap_cr) || 1000.0;
-        const mockMcapVal = mcapCr * 1e7;
-        const netIncomeEst = (p.fundamentals && p.fundamentals.net_income_ttm) || (mockMcapVal / 25.0);
-        baselineFcf = netIncomeEst > 0 ? netIncomeEst * 0.70 : mockMcapVal / 30.0;
-    }
+    const baselineFcf = getSandboxBaselineFcf(p);
 
     const mockMcap = p.fundamentals.market_cap_cr * 1e7 || 1e10;
     const mockOutstandingShares = mockMcap / currentPrice;
@@ -21049,7 +21061,6 @@ function renderDCFSensitivityMatrix(p) {
 
         growthRates.forEach(gVal => {
             const gDecimal = gVal / 100;
-            const termDecimal = 0.045; // Terminal inflation 4.5%
 
             // FCF growth projection sweep
             let sumPv = 0;
@@ -21064,7 +21075,7 @@ function renderDCFSensitivityMatrix(p) {
             }
 
             const termFcf = currFcf * (1 + termDecimal);
-            const termVal = termFcf / (wDecimal - termDecimal);
+            const termVal = termFcf / Math.max(wDecimal - termDecimal, 0.015);
             const pvTermVal = termVal / ((1 + wDecimal) ** 10);
 
             const ev = sumPv + pvTermVal;
@@ -39064,6 +39075,44 @@ async function loadPortfolioNewsImpact(symbol, forceRefresh = false, runLLM = fa
             `).join('');
             upcomingStrip.innerHTML = `<span style="color:#93c5fd; font-weight:700; text-transform:uppercase; letter-spacing:0.04em; font-size:11px;">Upcoming Catalysts:</span> ${itemsHtml}`;
             newsFeed.appendChild(upcomingStrip);
+        }
+
+        if (data.has_audit && data.catalyst_digest) {
+            const dig = data.catalyst_digest;
+            const digestEl = document.createElement('div');
+            digestEl.style.cssText = `
+                background: rgba(16, 185, 129, 0.04);
+                border: 1px solid rgba(59, 130, 246, 0.22);
+                border-radius: 8px;
+                padding: 12px 14px;
+                margin-bottom: 14px;
+                display: flex;
+                flex-direction: column;
+                gap: 8px;
+                font-size: 12.5px;
+            `;
+            const twHtml = Array.isArray(dig.tailwinds) && dig.tailwinds.length
+                ? dig.tailwinds.map(t => `<li style="margin:2px 0; color:var(--text-primary);">${t}</li>`).join('')
+                : '';
+            const rkHtml = Array.isArray(dig.risks) && dig.risks.length
+                ? dig.risks.map(r => `<li style="margin:2px 0; color:var(--text-primary);">${r}</li>`).join('')
+                : '';
+            const refsHtml = Array.isArray(data.sge_sources) && data.sge_sources.length
+                ? `<div style="display:flex; flex-wrap:wrap; gap:6px; align-items:center; padding-top:6px; border-top:1px dashed var(--border-glass); font-size:11px;">
+                    <span style="color:var(--text-muted); font-weight:700;">SGE Sources:</span>
+                    ${data.sge_sources.map(ref => `<a href="${ref.link || '#'}" target="_blank" rel="noopener noreferrer" style="color:#60a5fa; text-decoration:none; background:rgba(59,130,246,0.1); padding:2px 8px; border-radius:4px;">${ref.source || 'Source'} ↗</a>`).join('')}
+                   </div>`
+                : '';
+            digestEl.innerHTML = `
+                <div style="font-size:11px; font-weight:800; text-transform:uppercase; letter-spacing:0.05em; color:#60a5fa;">✨ AI Catalyst Digest (SerpApi SGE + News)</div>
+                ${dig.earnings_highlight ? `<div style="color:var(--text-primary); line-height:1.45;"><strong>Earnings &amp; Core Drivers:</strong> ${dig.earnings_highlight}</div>` : ''}
+                <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap:10px;">
+                    ${twHtml ? `<div style="background:rgba(16,185,129,0.06); border:1px solid rgba(16,185,129,0.2); border-radius:6px; padding:8px 10px;"><strong style="color:var(--neon-green); font-size:11px; text-transform:uppercase;">Key Tailwinds</strong><ul style="margin:4px 0 0 16px; padding:0;">${twHtml}</ul></div>` : ''}
+                    ${rkHtml ? `<div style="background:rgba(239,68,68,0.06); border:1px solid rgba(239,68,68,0.2); border-radius:6px; padding:8px 10px;"><strong style="color:#f87171; font-size:11px; text-transform:uppercase;">Risks &amp; Watchpoints</strong><ul style="margin:4px 0 0 16px; padding:0;">${rkHtml}</ul></div>` : ''}
+                </div>
+                ${refsHtml}
+            `;
+            newsFeed.appendChild(digestEl);
         }
 
         if (!data.has_audit) {

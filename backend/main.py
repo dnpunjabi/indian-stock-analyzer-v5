@@ -14803,41 +14803,63 @@ def fetch_jina_markdown(url: str) -> str:
         return ""
 
 
-def run_groq_news_sentiment_analysis(symbol: str, news_list: list, anomalies_list: list) -> dict:
+def run_groq_news_sentiment_analysis(symbol: str, news_list: list, anomalies_list: list, sge_context: dict = None) -> dict:
     from backend.llm_config import call_llm, TASK_FAST, TASK_HEAVY
     import json
     
     system_prompt = (
-        "You are an expert Wall Street equity research analyst and forensic market researcher.\n"
-        "Your task is to analyze scraped corporate news articles and correlate them with a stock's historical price movement.\n"
+        "You are an expert Indian equity research analyst and forensic catalyst researcher.\n"
+        "Your task is to synthesize Google AI Overview (SerpApi SGE) intelligence, scraped news articles, "
+        "and historical abnormal price movements into an institutional catalyst digest.\n"
         "You MUST return your output strictly in JSON format (enclosed inside a single JSON object block).\n"
         "Do not output any introductory or explanatory text outside the JSON block.\n\n"
+        "STRICT RULES:\n"
+        "1. Score sentiment honestly: a headline about shares falling, margin pressure, or regulatory action MUST have a negative sentiment_score (< 0).\n"
+        "2. Only cite an abnormal price move in correlation_summary if the article date is within +/- 2 days of that price move.\n"
+        "3. Extract concrete numbers (YoY % growth, order sizes, margin guidance, capex, competition) from the SerpApi AI Overview.\n\n"
         "Required Output JSON Schema:\n"
         "{\n"
-        '  "sentiment_index": 72.5, // Float between 0.0 (Extremely Bearish) and 100.0 (Extremely Bullish) representing average sentiment rating\n'
+        '  "sentiment_index": 62.5, // Float 0.0 (Extremely Bearish) to 100.0 (Extremely Bullish)\n'
+        '  "catalyst_digest": {\n'
+        '    "earnings_highlight": "1 concise sentence summarizing latest quarterly earnings/revenue/margin numbers if available.",\n'
+        '    "tailwinds": ["Concrete bullish catalyst 1 (with numbers)", "Concrete catalyst 2"],\n'
+        '    "risks": ["Concrete risk/competition/headwind 1", "Concrete watchpoint 2"]\n'
+        "  },\n"
         '  "news_items": [\n'
         "    {\n"
         '      "title": "Cleaned article title",\n'
         '      "publisher": "Source publisher name",\n'
-        '      "date": "YYYY-MM-DD", // Match with news release date\n'
-        '      "sentiment_score": 0.85, // Float between -1.0 (very negative) and +1.0 (very positive)\n'
+        '      "date": "YYYY-MM-DD",\n'
+        '      "sentiment_score": 0.65, // Float -1.0 to +1.0\n'
         '      "category": "Macro Policy" or "Corporate Actions" or "Earnings Report" or "Market Sentiment" or "Industry Tailwinds",\n'
-        '      "correlation_summary": "Brief 2-sentence explanation of what happened and if it had any impact on share price (positive/negative correlation)."\n'
+        '      "correlation_summary": "Brief 1-2 sentence explanation of why this matters and any aligned price impact."\n'
         "    }\n"
         "  ]\n"
         "}"
     )
     
+    sge_block = ""
+    if sge_context and isinstance(sge_context, dict) and sge_context.get("text"):
+        sge_refs = sge_context.get("references", [])
+        refs_str = "\n".join([f"- {r.get('source', 'Web')}: {r.get('title', '')} ({r.get('link', '')})" for r in sge_refs[:8]])
+        sge_block = (
+            f"Google AI Overview (SerpApi SGE Full Brief):\n"
+            f"{sge_context.get('text', '')}\n\n"
+            + (f"Cited SGE References:\n{refs_str}\n\n" if refs_str else "")
+        )
+
     news_input_text = ""
     for idx, item in enumerate(news_list):
         content_snippet = item['content'].strip() if item.get('content') else ""
         if not content_snippet:
-            content_snippet = "(Full article text paywalled/restricted by publisher. Perform your sentiment analysis and price correlation attribution based entirely on the Title Headline, Publisher, and Date above.)"
+            content_snippet = item.get('snippet', '').strip()
+        if not content_snippet:
+            content_snippet = "(Full article text unavailable. Analyze based on Title Headline, Publisher, Date, and SGE context.)"
             
         news_input_text += (
             f"--- ARTICLE {idx+1} ---\n"
             f"Title: {item['title']}\n"
-            f"Publisher: {item['source']}\n"
+            f"Publisher: {item.get('source', 'Market News')}\n"
             f"Date: {item['date']}\n"
             f"Link: {item['link']}\n"
             f"Content Snippet: {content_snippet}\n\n"
@@ -14850,13 +14872,12 @@ def run_groq_news_sentiment_analysis(symbol: str, news_list: list, anomalies_lis
     
     user_prompt = (
         f"Stock Symbol: {symbol}\n\n"
+        f"{sge_block}"
         f"Scraped Live News Context:\n"
         f"{news_input_text}\n"
         f"Significant Stock Price Anomalies (Past 30 Days):\n"
-        f"{anomalies_text}\n\n"
-        f"Please analyze these inputs. For each article, determine the date (MUST fit in the past 30 days or matches the publication date), "
-        f"rate the sentiment_score, categorize its impact driver_type under 'category', and write a correlation_summary. "
-        f"Also calculate the aggregated overall sentiment_index rating from 0 to 100 based on all articles."
+        f"{anomalies_text or 'None'}\n\n"
+        f"Synthesize all SerpApi SGE facts and news items into the required JSON schema."
     )
     
     raw_response = call_llm(TASK_FAST, system_prompt, user_prompt, max_tokens=4096)
@@ -14916,6 +14937,8 @@ async def get_news_impact(symbol: str, refresh: bool = False, run_llm: bool = Fa
                             "sentiment_index": parsed_json.get("sentiment_index", 50.0),
                             "news_items": parsed_json.get("news_items", []),
                             "upcoming_events": parsed_json.get("upcoming_events", []),
+                            "catalyst_digest": parsed_json.get("catalyst_digest"),
+                            "sge_sources": parsed_json.get("sge_sources", []),
                             "updated_at": row["updated_at"],
                             "cached": True,
                             "has_audit": parsed_json.get("has_audit", True)
@@ -14963,37 +14986,71 @@ async def get_news_impact(symbol: str, refresh: bool = False, run_llm: bool = Fa
             search_query = sym.split('.')[0] + " stock news"
             verified_news = await asyncio.to_thread(fetch_google_news_rss, search_query)
             
-        # 3. Separate upcoming corporate events (> today) from last 30 days news
+        # 3. Filter low-signal SEO/admin noise, parse relative dates, & separate upcoming events
+        import re
         parsed_news = []
         upcoming_events = []
         now_dt = datetime.now()
         end_of_today = now_dt.replace(hour=23, minute=59, second=59, microsecond=999999)
         one_month_ago = now_dt - timedelta(days=30)
-        
+
+        noise_patterns = (
+            "simply wall st", "simplywall", "speaks media", "stock forecast", "price prediction",
+            "sell or hold", "should you buy", "rta ", "office address", "trading window",
+            "postal ballot", "newspaper publication", "share certificate", "loss of share",
+        )
+
+        def _parse_news_dt(d_str: str):
+            if not d_str:
+                return None
+            s = str(d_str).strip()
+            s_low = s.lower()
+            if "yesterday" in s_low:
+                return now_dt - timedelta(days=1)
+            if "just now" in s_low or "today" in s_low:
+                return now_dt
+            m_rel = re.search(r'(\d+)\s+(minute|min|hour|hr|day|week|month)s?\s+ago', s_low)
+            if m_rel:
+                qty = int(m_rel.group(1))
+                unit = m_rel.group(2)
+                if unit in ("minute", "min"):
+                    return now_dt - timedelta(minutes=qty)
+                if unit in ("hour", "hr"):
+                    return now_dt - timedelta(hours=qty)
+                if unit == "day":
+                    return now_dt - timedelta(days=qty)
+                if unit == "week":
+                    return now_dt - timedelta(weeks=qty)
+                if unit == "month":
+                    return now_dt - timedelta(days=30 * qty)
+            for fmt in ("%Y-%m-%d", "%Y-%m-%d %H:%M:%S", "%a, %d %b %Y %H:%M:%S %Z", "%d %b %Y", "%b %d, %Y"):
+                try:
+                    return datetime.strptime(s, fmt)
+                except ValueError:
+                    continue
+            try:
+                return datetime.strptime(s[:10], "%Y-%m-%d")
+            except Exception:
+                return None
+
+        def _humanize_event_title(raw_t: str) -> str:
+            t = str(raw_t or "").strip()
+            t = re.sub(r'^Scheduled Corporate Action:\s*[a-z_]+\s*-\s*', '', t, flags=re.IGNORECASE)
+            return t.strip() or raw_t
+
         for item in verified_news + yf_news:
-            date_str = item.get("date")
-            parsed_dt = None
-            if date_str:
-                for fmt in ("%Y-%m-%d", "%Y-%m-%d %H:%M:%S", "%a, %d %b %Y %H:%M:%S %Z", "%d %b %Y"):
-                    try:
-                        parsed_dt = datetime.strptime(date_str.strip(), fmt)
-                        break
-                    except ValueError:
-                        continue
-                if not parsed_dt:
-                    try:
-                        parsed_dt = datetime.strptime(date_str.strip()[:10], "%Y-%m-%d")
-                    except Exception:
-                        pass
-            
-            # Default to now if not parseable
+            title_check = f"{item.get('title', '')} {item.get('source', '')}".lower()
+            if any(np_pat in title_check for np_pat in noise_patterns):
+                continue
+
+            parsed_dt = _parse_news_dt(item.get("date"))
             if not parsed_dt:
                 parsed_dt = now_dt
                 
             item["date"] = parsed_dt.strftime("%Y-%m-%d")
             if parsed_dt > end_of_today:
                 upcoming_events.append({
-                    "title": item.get("title", ""),
+                    "title": _humanize_event_title(item.get("title", "")),
                     "date": item["date"],
                     "source": item.get("source") or item.get("publisher") or "NSE Corporate Event Calendar",
                     "link": item.get("link") or "#"
@@ -15071,9 +15128,14 @@ async def get_news_impact(symbol: str, refresh: bool = False, run_llm: bool = Fa
                 "has_audit": False
             }
             
-        # Slow Path: Run Jina Reader & Groq Llama 3 analysis
+        # Slow Path: Fetch SerpApi Google AI Overview + Jina Reader & synthesize via Fast LLM
+        from backend.catalyst_scraper import fetch_serpapi_google_ai_overview
+        sge_query = f"Latest market news, quarterly earnings highlights, and growth catalysts for {comp_name} ({sym.split('.')[0]}) stock in India"
+        sge_task = asyncio.to_thread(fetch_serpapi_google_ai_overview, sge_query, get_serpapi_keys_pool())
         scraped_tasks = [asyncio.to_thread(fetch_jina_markdown, item["link"]) for item in raw_news]
-        scraped_texts = await asyncio.gather(*scraped_tasks)
+        results_gather = await asyncio.gather(sge_task, *scraped_tasks)
+        sge_res = results_gather[0] if isinstance(results_gather[0], dict) else {}
+        scraped_texts = results_gather[1:]
         
         for idx, text in enumerate(scraped_texts):
             raw_news[idx]["content"] = text or ""
@@ -15082,7 +15144,8 @@ async def get_news_impact(symbol: str, refresh: bool = False, run_llm: bool = Fa
             run_groq_news_sentiment_analysis, 
             sym, 
             raw_news, 
-            anomalies_list
+            anomalies_list,
+            sge_res
         )
         
         anomaly_map = {item["date"]: item for item in anomalies_list}
@@ -15137,6 +15200,7 @@ async def get_news_impact(symbol: str, refresh: bool = False, run_llm: bool = Fa
             
         synthesis_payload["news_items"] = updated_news_items
         synthesis_payload["upcoming_events"] = upcoming_events
+        synthesis_payload["sge_sources"] = sge_res.get("references", [])[:6] if isinstance(sge_res, dict) else []
         synthesis_payload["has_audit"] = True
         
         now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -15155,6 +15219,8 @@ async def get_news_impact(symbol: str, refresh: bool = False, run_llm: bool = Fa
             "sentiment_index": synthesis_payload.get("sentiment_index", 50.0),
             "news_items": synthesis_payload.get("news_items", []),
             "upcoming_events": upcoming_events,
+            "catalyst_digest": synthesis_payload.get("catalyst_digest"),
+            "sge_sources": synthesis_payload.get("sge_sources", []),
             "updated_at": now_str,
             "cached": False,
             "has_audit": True

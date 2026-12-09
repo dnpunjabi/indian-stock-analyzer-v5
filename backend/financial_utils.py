@@ -1921,6 +1921,12 @@ def calculate_dcf_valuation(ticker_symbol: str,
                     break
         if base_fcf <= 0.0 or base_fcf < (net_inc * 0.20):
             base_fcf = max(net_inc * 0.70, 1e7)
+
+        if target_opm is not None and target_opm > 0:
+            curr_opm = (info.get("operatingMargins") or 0.15) * 100.0
+            if curr_opm > 0:
+                opm_ratio = float(np.clip(float(target_opm) / curr_opm, 0.4, 2.5))
+                base_fcf = base_fcf * opm_ratio
             
         if rev_growth_5y is None:
             raw_rev_growth = (info.get("revenueGrowth") or 0.12) * 100.0

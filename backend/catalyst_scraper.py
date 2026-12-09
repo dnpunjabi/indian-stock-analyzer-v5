@@ -318,11 +318,19 @@ def fetch_serpapi_google_ai_overview(query: str, serpapi_keys: Optional[list] = 
                         if text_blocks:
                             formatted_text = _parse_sge_text_blocks(text_blocks)
                             top_sources = []
+                            top_refs = []
                             for ref in ai_sub.get("references", []):
                                 if isinstance(ref, dict):
                                     src_name = ref.get("source", ref.get("title", ""))
                                     if src_name and src_name not in top_sources:
                                         top_sources.append(src_name)
+                                    if ref.get("link"):
+                                        top_refs.append({
+                                            "title": ref.get("title", src_name or "Source"),
+                                            "source": src_name or "Web",
+                                            "link": ref.get("link", ""),
+                                            "snippet": ref.get("snippet", "")
+                                        })
 
                             print(f"[Catalyst Scraper] Successfully extracted {len(text_blocks)} SGE text_blocks ({len(formatted_text)} chars).")
                             return {
@@ -330,6 +338,7 @@ def fetch_serpapi_google_ai_overview(query: str, serpapi_keys: Optional[list] = 
                                 "formatted_text": formatted_text,
                                 "text_blocks": text_blocks,
                                 "sources": top_sources,
+                                "references": top_refs,
                                 "data_source": "SerpApi SGE"
                             }
 
@@ -355,11 +364,19 @@ def fetch_serpapi_google_ai_overview(query: str, serpapi_keys: Optional[list] = 
                                 })
 
                     top_sources = []
+                    top_refs = []
                     for ref in ai_overview.get("references", []):
                         if isinstance(ref, dict):
                             src_name = ref.get("source", ref.get("title", "Web"))
                             if src_name and src_name not in top_sources:
                                 top_sources.append(src_name)
+                            if ref.get("link"):
+                                top_refs.append({
+                                    "title": ref.get("title", src_name),
+                                    "source": src_name,
+                                    "link": ref.get("link", ""),
+                                    "snippet": ref.get("snippet", "")
+                                })
 
                     if text or sections:
                         print(f"[Catalyst Scraper] SerpApi SGE successfully returned direct AI Overview.")
@@ -368,6 +385,7 @@ def fetch_serpapi_google_ai_overview(query: str, serpapi_keys: Optional[list] = 
                             "formatted_text": text,
                             "sections": sections,
                             "sources": top_sources,
+                            "references": top_refs,
                             "data_source": "SerpApi SGE"
                         }
                 else:
