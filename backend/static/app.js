@@ -32779,26 +32779,8 @@ function setupSolvencyGlossaryToggle() {
 }
 
 function bindCollapsibleGuide(headerId, contentId, iconId) {
-    const header = document.getElementById(headerId);
-    const content = document.getElementById(contentId);
-    const icon = document.getElementById(iconId);
-    if (!header || !content || header.dataset.bound === 'true') return;
-    header.dataset.bound = 'true';
-
-    const toggleGuide = () => {
-        const isHidden = content.style.display === 'none' || content.style.display === '';
-        content.style.display = isHidden ? 'flex' : 'none';
-        if (icon) icon.style.transform = isHidden ? 'rotate(180deg)' : 'rotate(0deg)';
-        header.setAttribute('aria-expanded', isHidden ? 'true' : 'false');
-    };
-
-    header.addEventListener('click', toggleGuide);
-    header.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            toggleGuide();
-        }
-    });
+    // Toggle is handled inline via onclick/onkeydown on the header element to avoid init-order or cache issues.
+    return;
 }
 
 function setupDcfSandboxGuideToggle() {
