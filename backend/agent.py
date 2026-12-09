@@ -101,7 +101,7 @@ def run_local_fallback_analysis(p: dict, horizon: str, risk: str) -> dict:
     else:
         horizon_cap, horizon_floor = 0.45, 0.12   # Long-term: allow up to 45% (3-year CAGR)
 
-    if margin < -10.0 or "SELL" in str(rec).upper():
+    if margin < 0.0 or "SELL" in str(rec).upper():
         target_upside = max(-0.25, min(0.05, (margin / 100.0) * 0.6))
     else:
         base_upside = max(0.05, min(0.38, (margin / 100.0) * 0.8 + 0.08))
@@ -229,7 +229,10 @@ def run_local_fallback_analysis(p: dict, horizon: str, risk: str) -> dict:
         horizon_context = f"With a medium-term outlook of 1-3 years, the interplay of earnings growth and re-rating potential from a PE of {pe:.1f}x forms the core thesis."
     else:
         portfolio_frame = "long-term equity"
-        horizon_context = f"For a long-term horizon of 3+ years, the DCF intrinsic value of Rs. {p['dcf_model']['intrinsic_value']:.2f} and margin of safety of {margin:.1f}% provide the compounding foundation."
+        if margin >= 0.0:
+            horizon_context = f"For a long-term horizon of 3+ years, the DCF intrinsic value of Rs. {p['dcf_model']['intrinsic_value']:.2f} and margin of safety of {margin:.1f}% provide the compounding foundation."
+        else:
+            horizon_context = f"For a long-term horizon of 3+ years, the stock currently trades above our DCF intrinsic value of Rs. {p['dcf_model']['intrinsic_value']:.2f} (margin of safety: {margin:.1f}%), favoring staggered accumulation on pullbacks."
     
     risk_lower = risk.lower()
     risk_frame = "risk-conscious" if "conservative" in risk_lower else ("high-conviction growth" if "aggressive" in risk_lower else "balanced risk-reward")
