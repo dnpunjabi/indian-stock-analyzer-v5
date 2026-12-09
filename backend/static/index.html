@@ -11134,6 +11134,47 @@
                                 </div>
                                 <p id="dcf-sandbox-thesis-text" style="font-size: 13.5px; color: var(--text-muted); line-height: 1.45; margin: 0;">Adjust sliders to synthesize valuation narrative...</p>
                             </div>
+
+                            <!-- Beginner-Friendly DCF Sandbox Guide Accordion (Desktop & Mobile) -->
+                            <div id="dcf-sandbox-guide-block" style="margin-top: 12px; background: var(--bg-card-sub, rgba(255,255,255,0.02)); border: 1px solid var(--border-glass, var(--border-sub)); border-radius: 6px; padding: 10px 12px; transition: all 0.3s ease; display: flex; flex-direction: column; width: 100%; box-sizing: border-box;">
+                                <div id="dcf-sandbox-guide-header" role="button" tabindex="0" aria-expanded="false" style="display: flex; align-items: center; justify-content: space-between; cursor: pointer; user-select: none; width: 100%; gap: 8px;">
+                                    <span style="font-size: 12.5px; font-weight: 700; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.05em; display: flex; align-items: center; gap: 6px;">
+                                        📘 How to Use This Sandbox (Beginner's Guide)
+                                    </span>
+                                    <span id="dcf-sandbox-guide-toggle-icon" style="font-size: 12.5px; color: var(--text-muted); transition: transform 0.2s ease; transform: rotate(0deg); display: inline-block; flex-shrink: 0;">▼</span>
+                                </div>
+                                <div id="dcf-sandbox-guide-content" style="display: none; flex-direction: column; gap: 8px; margin-top: 10px; border-top: 1px dashed var(--border-glass, var(--border-sub)); padding-top: 10px; width: 100%; font-size: 12.5px; line-height: 1.45; color: var(--text-secondary);">
+                                    <div style="padding: 7px 9px; border-radius: 5px; background: rgba(59, 130, 246, 0.05); border-left: 2.5px solid var(--color-primary);">
+                                        <strong>What is this?</strong> A "what-if" calculator. Move the sliders to test how a stock's fair value changes if its growth or risk turns out better or worse than expected.
+                                    </div>
+                                    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 8px;">
+                                        <div style="padding: 7px 9px; border-radius: 5px; background: rgba(255,255,255,0.015); border: 1px solid var(--border-glass, rgba(255,255,255,0.06));">
+                                            <strong style="color: var(--text-primary);">1. Discount Rate (WACC)</strong><br>
+                                            <em>Your required return / risk hurdle.</em> Higher = riskier stock (lowers fair value). Typical range: <strong>10%–14%</strong>.
+                                        </div>
+                                        <div style="padding: 7px 9px; border-radius: 5px; background: rgba(255,255,255,0.015); border: 1px solid var(--border-glass, rgba(255,255,255,0.06));">
+                                            <strong style="color: var(--text-primary);">2. 5Y Revenue Growth</strong><br>
+                                            <em>Expected yearly sales growth.</em> Keep realistic (<strong>6%–16%</strong>). Extreme values (&gt;20%) can overstate 10-year targets.
+                                        </div>
+                                        <div style="padding: 7px 9px; border-radius: 5px; background: rgba(255,255,255,0.015); border: 1px solid var(--border-glass, rgba(255,255,255,0.06));">
+                                            <strong style="color: var(--text-primary);">3. Target Operating Margin</strong><br>
+                                            <em>Operating profit per Rs. 100 of sales.</em> Used when you click <strong>Recalculate AI Thesis</strong>.
+                                        </div>
+                                        <div style="padding: 7px 9px; border-radius: 5px; background: rgba(255,255,255,0.015); border: 1px solid var(--border-glass, rgba(255,255,255,0.06));">
+                                            <strong style="color: var(--text-primary);">4. Terminal Growth Rate</strong><br>
+                                            <em>Steady growth after Year 10</em> (usually near GDP/inflation: <strong>4%–5.5%</strong>). Always keep below WACC.
+                                        </div>
+                                    </div>
+                                    <div style="padding: 7px 9px; border-radius: 5px; background: rgba(16, 185, 129, 0.04); border: 1px solid rgba(16, 185, 129, 0.18);">
+                                        <strong style="color: var(--text-primary);">Reading the Matrix &amp; Margin of Safety:</strong>
+                                        <span style="color: var(--color-emerald); font-weight: 600;">Green</span> = Undervalued (price below fair value),
+                                        <span style="color: var(--color-amber); font-weight: 600;">Amber</span> = Fairly Valued,
+                                        <span style="color: var(--color-crimson); font-weight: 600;">Red</span> = Overvalued.
+                                        Tap any cell in the matrix to jump sliders to that scenario.
+                                        <span style="display: block; margin-top: 3px; color: var(--text-muted); font-size: 11.5px;">Note: For Banks &amp; NBFCs, rely on the default <strong>AI Fair Value</strong> (and 6-Page Dossier), which uses a specialized lending model.</span>
+                                    </div>
+                                </div>
+                            </div>
                         </div>
 
                         <!-- DCF Sensitivity Matrix Section -->

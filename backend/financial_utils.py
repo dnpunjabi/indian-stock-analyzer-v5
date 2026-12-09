@@ -1859,6 +1859,7 @@ def calculate_dcf_valuation(ticker_symbol: str,
         "current_price": 0.0,
         "margin_of_safety": 0.0,
         "valuation_rating": "Fairly Valued",
+        "is_synthetic": False,
         "cash_flow_projections": []
     }
     
@@ -1922,9 +1923,11 @@ def calculate_dcf_valuation(ticker_symbol: str,
             base_fcf = max(net_inc * 0.70, 1e7)
             
         if rev_growth_5y is None:
-            rev_growth_5y = (info.get("revenueGrowth") or 0.12) * 100.0
-            
-        rev_growth_5y = float(np.clip(rev_growth_5y, 2.0, 35.0))
+            raw_rev_growth = (info.get("revenueGrowth") or 0.12) * 100.0
+            # Single-year YoY revenueGrowth can be cyclical; cap conservatively at 20%
+            rev_growth_5y = float(np.clip(raw_rev_growth, 2.0, 20.0))
+        else:
+            rev_growth_5y = float(np.clip(rev_growth_5y, 2.0, 35.0))
         
         projected_fcf = []
         curr_fcf = base_fcf
@@ -1996,6 +1999,7 @@ def calculate_dcf_valuation(ticker_symbol: str,
         result["intrinsic_value"] = curr_price * 1.15
         result["margin_of_safety"] = 15.0
         result["valuation_rating"] = "Undervalued"
+        result["is_synthetic"] = True
         result["cash_flow_projections"] = [
             {
                 "year": yr,
@@ -2008,6 +2012,308 @@ def calculate_dcf_valuation(ticker_symbol: str,
         ]
         
     return result
+
+
+def calculate_institutional_dcf(
+    cmp_val: float,
+    sector: str = "",
+    industry: str = "",
+    pe_val: float = 25.0,
+    de_val: float = 0.1,
+    roe_val: float = 16.0,
+    roce_val: float = 18.0,
+    cfo_pat: float = 0.95,
+    beta: float = 1.0,
+    med_5y: float = 25.0,
+    ev_ebitda_val: float = 15.0,
+    mcap_cr: float = 0.0,
+    shares_cr: float = 0.0,
+    net_cash_cr: float = 0.0,
+    fs: dict = None,
+    cagr_sales: float = None,
+    cagr_op: float = None,
+    cagr_pat: float = None,
+    ttm_sales: float = None,
+    ttm_op: float = None,
+    ttm_pat: float = None,
+    info: dict = None,
+    stock_obj=None,
+) -> dict:
+    """
+    Unified 5-year institutional DCF engine (shared by Equity Research Terminal & 6-Page Dossier).
+    Uses working-capital normalized OCF, 3Y maintenance Capex, dedicated BFSI/lending payout model,
+    3%-16% growth clamp, blended WACC for leveraged non-financials, and dynamic exit multiples
+    with a 4.5% Gordon Growth cross-check.
+    """
+    import math
+
+    def _sf(v, default=0.0):
+        try:
+            f = float(v)
+            if math.isnan(f) or math.isinf(f):
+                return default
+            return f
+        except Exception:
+            return default
+
+    def _cagr(start_val: float, end_val: float, periods: float, default: float) -> float:
+        try:
+            if periods > 0 and start_val > 0 and end_val > 0:
+                val = ((end_val / start_val) ** (1.0 / periods) - 1.0) * 100.0
+                if isinstance(val, complex):
+                    val = val.real
+                if not math.isnan(val) and not math.isinf(val):
+                    return float(val)
+        except Exception:
+            pass
+        return default
+
+    cmp_val = _sf(cmp_val, 100.0)
+    if cmp_val <= 0:
+        cmp_val = 100.0
+    beta = _sf(beta, 1.0)
+    if beta <= 0:
+        beta = 1.0
+    de_val = max(_sf(de_val, 0.1), 0.0)
+    roe_val = _sf(roe_val, 16.0)
+    roce_val = _sf(roce_val, 18.0)
+    cfo_pat = _sf(cfo_pat, 0.95)
+    pe_val = _sf(pe_val, 25.0)
+    med_5y = _sf(med_5y, pe_val if pe_val > 0 else 25.0)
+    ev_ebitda_val = _sf(ev_ebitda_val, pe_val * 0.65 if pe_val > 0 else 15.0)
+
+    fs = fs or {}
+    info = info or {}
+    pl_data = fs.get("profit_loss", {}) if isinstance(fs, dict) else {}
+    pl_headers_raw = pl_data.get("headers", [])
+    pl_rows = {r.get("label"): r.get("values", []) for r in pl_data.get("rows", [])}
+    has_ttm = bool(pl_headers_raw and pl_headers_raw[-1] and str(pl_headers_raw[-1]).strip().lower() == "ttm")
+
+    y_rev = [_sf(v) for v in (pl_rows.get("Sales", [])[-6:-1] if has_ttm else pl_rows.get("Sales", [])[-5:])] if "Sales" in pl_rows else []
+    y_op = [_sf(v) for v in (pl_rows.get("Operating Profit", [])[-6:-1] if has_ttm else pl_rows.get("Operating Profit", [])[-5:])] if "Operating Profit" in pl_rows else []
+    y_pat = [_sf(v) for v in (pl_rows.get("Net Profit", [])[-6:-1] if has_ttm else pl_rows.get("Net Profit", [])[-5:])] if "Net Profit" in pl_rows else []
+
+    cf_data = fs.get("cash_flow", {}) if isinstance(fs, dict) else {}
+    cf_rows = {r.get("label"): r.get("values", []) for r in cf_data.get("rows", [])}
+    if "Cash from Operating Activity" in cf_rows and cf_rows["Cash from Operating Activity"]:
+        y_ocf = [_sf(v) for v in cf_rows["Cash from Operating Activity"][-5:]]
+    else:
+        y_ocf = [_sf(v) * cfo_pat for v in y_pat]
+
+    q_data = fs.get("quarters", {}) if isinstance(fs, dict) else {}
+    q_rows = {r.get("label"): r.get("values", []) for r in q_data.get("rows", [])}
+    q_sales = [_sf(v) for v in q_rows.get("Sales", [])[-8:]] if "Sales" in q_rows else []
+    q_pat = [_sf(v) for v in q_rows.get("Net Profit", [])[-8:]] if "Net Profit" in q_rows else []
+    q_op = [_sf(v) for v in q_rows.get("Operating Profit", [])[-8:]] if "Operating Profit" in q_rows else []
+
+    if (not y_rev or not y_pat) and stock_obj is not None:
+        try:
+            yf_fin = stock_obj.financials
+            yf_cf = stock_obj.cashflow
+            if yf_fin is not None and not yf_fin.empty:
+                if not y_rev and "Total Revenue" in yf_fin.index:
+                    y_rev = [_sf(v) / 1e7 for v in reversed(yf_fin.loc["Total Revenue"].dropna().tolist()[:5])]
+                if not y_op:
+                    for opk in ["Operating Income", "EBIT", "EBITDA"]:
+                        if opk in yf_fin.index:
+                            y_op = [_sf(v) / 1e7 for v in reversed(yf_fin.loc[opk].dropna().tolist()[:5])]
+                            break
+                if not y_pat:
+                    for pk in ["Net Income", "Net Income From Continuing Operation Net Minority Interest", "Net Income Common Stockholders"]:
+                        if pk in yf_fin.index:
+                            y_pat = [_sf(v) / 1e7 for v in reversed(yf_fin.loc[pk].dropna().tolist()[:5])]
+                            break
+            if not y_ocf and yf_cf is not None and not yf_cf.empty:
+                for ok in ["Operating Cash Flow", "Cash Flow From Operating Activities"]:
+                    if ok in yf_cf.index:
+                        y_ocf = [_sf(v) / 1e7 for v in reversed(yf_cf.loc[ok].dropna().tolist()[:5])]
+                        break
+        except Exception:
+            pass
+
+    if mcap_cr <= 0:
+        mcap_cr = _sf(info.get("marketCap"), 0.0) / 1e7
+    if shares_cr <= 0:
+        if mcap_cr > 0 and cmp_val > 0:
+            shares_cr = mcap_cr / cmp_val
+        elif info.get("sharesOutstanding"):
+            shares_cr = _sf(info.get("sharesOutstanding"), 1e7) / 1e7
+        else:
+            shares_cr = 1.0
+
+    if net_cash_cr == 0.0 and isinstance(fs, dict) and fs.get("balance_sheet"):
+        bs_rows = {r.get("label"): r.get("values", []) for r in fs["balance_sheet"].get("rows", [])}
+        investments = _sf(bs_rows.get("Investments", [0])[-1], 0.0) if "Investments" in bs_rows else 0.0
+        borrowings = _sf(bs_rows.get("Borrowings", [0])[-1], 0.0) if "Borrowings" in bs_rows else 0.0
+        net_cash_cr = investments - borrowings
+    elif net_cash_cr == 0.0 and info:
+        net_cash_cr = (_sf(info.get("totalCash"), 0.0) - _sf(info.get("totalDebt"), 0.0)) / 1e7
+
+    if ttm_sales is None:
+        ttm_sales = sum(q_sales[-4:]) if len(q_sales) >= 4 else (y_rev[-1] if y_rev else max(mcap_cr * 0.5, 100.0))
+    if ttm_pat is None:
+        ttm_pat = sum(q_pat[-4:]) if len(q_pat) >= 4 else (y_pat[-1] if y_pat else max(ttm_sales * 0.1, 10.0))
+    if ttm_op is None:
+        ttm_op = sum(q_op[-4:]) if len(q_op) >= 4 else (y_op[-1] if y_op else max(ttm_sales * 0.15, 15.0))
+
+    if cagr_sales is None:
+        cagr_sales = _cagr(y_rev[0] if y_rev else 0, y_rev[-1] if y_rev else 0, len(y_rev) - 1 if y_rev else 0, 10.0)
+    if cagr_op is None:
+        cagr_op = _cagr(y_op[0] if y_op else 0, y_op[-1] if y_op else 0, len(y_op) - 1 if y_op else 0, cagr_sales)
+    if cagr_pat is None:
+        cagr_pat = _cagr(y_pat[0] if y_pat else 0, y_pat[-1] if y_pat else 0, len(y_pat) - 1 if y_pat else 0, cagr_op)
+
+    sec_ind_low = f"{sector} {industry}".lower()
+    is_lending_fin = any(
+        k in sec_ind_low for k in ("bank", "nbfc", "housing finance", "microfinance", "lending")
+    ) or (de_val >= 0.8 and "financial" in sec_ind_low)
+
+    rf = 6.85
+    erp = 6.50
+    ke = rf + beta * erp
+    if not is_lending_fin and de_val > 0.3:
+        wd = de_val / (1.0 + de_val)
+        we = 1.0 - wd
+        kd_after_tax = 8.5 * (1.0 - 0.25)
+        wacc = float(np.clip((ke * we) + (kd_after_tax * wd), 8.0, 16.0))
+    else:
+        wacc = float(ke)
+
+    c_sales_f = cagr_sales.real if isinstance(cagr_sales, complex) else float(cagr_sales)
+    growth_rate = min(max(c_sales_f / 100.0, 0.03), 0.16)
+
+    pos_ocf_pairs = [(o, r) for o, r in zip(y_ocf, y_rev) if o > 0 and r > 0]
+    avg_ocf_margin = (sum(o for o, _ in pos_ocf_pairs) / sum(r for _, r in pos_ocf_pairs)) if pos_ocf_pairs else 0.08
+    norm_ocf_from_margin = ttm_sales * avg_ocf_margin
+    raw_last_ocf = y_ocf[-1] if (y_ocf and y_ocf[-1] > 0) else (ttm_pat * max(cfo_pat, 0.5))
+    ebitda_anchor = (y_op[-1] if y_op else ttm_op) * 0.55
+    if raw_last_ocf < max(norm_ocf_from_margin * 0.45, ebitda_anchor * 0.35):
+        raw_ocf_base = max(norm_ocf_from_margin * 0.85, ebitda_anchor * 0.65)
+    else:
+        raw_ocf_base = raw_last_ocf
+
+    maint_capex = 0.0
+    if is_lending_fin:
+        pat_base = y_pat[-1] if (y_pat and y_pat[-1] > 0) else max(ttm_pat, 100.0)
+        payout_ratio = max(min(1.0 - (growth_rate / max(roe_val / 100.0, 0.12)), 0.65), 0.25)
+        start_fcf = round(pat_base * payout_ratio, 0)
+        fcf_proj = [round(start_fcf * ((1.0 + growth_rate) ** (yr - 1)), 0) for yr in range(1, 6)]
+        c_pat_f = cagr_pat.real if isinstance(cagr_pat, complex) else float(cagr_pat)
+        op_growth = min(max(c_pat_f / 100.0, growth_rate), 0.1628)
+        term_op = round(pat_base * ((1.0 + op_growth) ** 5), 0)
+        net_cash_dcf = 0.0
+        pv_proj = [f / ((1.0 + wacc / 100.0) ** (i + 1)) for i, f in enumerate(fcf_proj)]
+        pv_5y = sum(pv_proj)
+        base_exit_mult = round(min(max(med_5y * 0.90, 14.0), 28.0), 1)
+    else:
+        capex_hist = [_sf(v, 0.0) for v in (cf_rows.get("Fixed assets purchased") or cf_rows.get("Purchase of fixed assets") or [])[-3:]]
+        maint_capex = abs(sum(capex_hist) / len(capex_hist)) if capex_hist else (raw_ocf_base * 0.12)
+        capex_ratio = (maint_capex / raw_ocf_base) if raw_ocf_base > 0 else 0.0
+        if capex_ratio > 0.45:
+            start_fcf = round(max(raw_ocf_base - min(maint_capex, raw_ocf_base * 0.85), raw_ocf_base * 0.15), 0)
+        else:
+            start_fcf = round(max(raw_ocf_base - maint_capex, raw_ocf_base * 0.45), 0)
+        if ttm_sales > 0 and start_fcf > ttm_sales * 0.55:
+            start_fcf = round(min(start_fcf, ttm_sales * 0.55), 0)
+        fcf_proj = [round(start_fcf * ((1.0 + growth_rate) ** (yr - 1)), 0) for yr in range(1, 6)]
+        c_op_f = cagr_op.real if isinstance(cagr_op, complex) else float(cagr_op)
+        op_growth = min(max(c_op_f / 100.0, growth_rate), 0.1628)
+        term_op = round((y_op[-1] if y_op else ttm_op) * ((1.0 + op_growth) ** 5), 0)
+        net_cash_dcf = net_cash_cr
+
+        pv_proj = [f / ((1.0 + wacc / 100.0) ** (i + 1)) for i, f in enumerate(fcf_proj)]
+        pv_5y = sum(pv_proj)
+
+        is_cap_heavy = (de_val >= 1.0) or any(
+            k in sec_ind_low for k in ("utilit", "power", "energy", "metal", "infra", "telecom", "steel", "cement", "real estate")
+        )
+        if is_cap_heavy:
+            base_exit_mult = round(min(max(ev_ebitda_val * 0.95, 10.0), 16.0), 1) if ev_ebitda_val > 0 else 13.5
+        elif de_val < 0.8 and roce_val >= 18.0:
+            pe_proxy = min(max(med_5y * 0.68, 18.0), 32.0)
+            base_exit_mult = round(min(pe_proxy, max(ev_ebitda_val * 1.25, 22.0)), 1) if ev_ebitda_val > 0 else round(pe_proxy, 1)
+        else:
+            base_exit_mult = round(min(max(ev_ebitda_val * 0.95, 14.0), 24.0), 1) if ev_ebitda_val > 0 else round(min(max(med_5y * 0.55, 14.0), 24.0), 1)
+
+    bear_exit_mult = round(max(base_exit_mult - (3.0 if base_exit_mult <= 16.0 else 4.0), 8.0), 1)
+    bull_low_mult = round(base_exit_mult + (3.0 if base_exit_mult <= 16.0 else 6.0), 1)
+    bull_high_mult = round(base_exit_mult + (5.0 if base_exit_mult <= 16.0 else 8.0), 1)
+
+    multiples = sorted(set([25.0, 28.0, 30.0, 38.0, 40.0, bear_exit_mult, base_exit_mult, bull_low_mult, bull_high_mult]))
+    dcf_targets = {}
+    for m in multiples:
+        tv = term_op * m
+        pv_tv = tv / ((1.0 + wacc / 100.0) ** 5)
+        ev = pv_5y + pv_tv
+        eq_val = max(ev + net_cash_dcf, shares_cr * 10.0)
+        dcf_targets[m] = round(eq_val / shares_cr, 0)
+    dcf_targets["base_mult"] = base_exit_mult
+    dcf_targets["bear_mult"] = bear_exit_mult
+    dcf_targets["bull_low_mult"] = bull_low_mult
+    dcf_targets["bull_high_mult"] = bull_high_mult
+    dcf_targets["is_lending_fin"] = is_lending_fin
+    dcf_targets["base"] = dcf_targets[base_exit_mult]
+    dcf_targets["bear"] = dcf_targets[bear_exit_mult]
+    dcf_targets["bull_low"] = dcf_targets[bull_low_mult]
+    dcf_targets["bull_high"] = dcf_targets[bull_high_mult]
+
+    g_perp = 0.045
+    tv_gordon = (fcf_proj[-1] * (1.0 + g_perp)) / max(wacc / 100.0 - g_perp, 0.03)
+    pv_tv_gordon = tv_gordon / ((1.0 + wacc / 100.0) ** 5)
+    gordon_target = max(round((pv_5y + pv_tv_gordon + net_cash_dcf) / shares_cr, 0), 10.0)
+
+    intrinsic_value = float(dcf_targets["base"])
+    margin_of_safety = ((intrinsic_value - cmp_val) / intrinsic_value) * 100.0 if intrinsic_value > 0 else 0.0
+
+    if margin_of_safety >= 20.0:
+        valuation_rating = "Significantly Undervalued"
+    elif margin_of_safety >= 5.0:
+        valuation_rating = "Undervalued"
+    elif margin_of_safety >= -5.0:
+        valuation_rating = "Fairly Valued"
+    elif margin_of_safety >= -20.0:
+        valuation_rating = "Overvalued"
+    else:
+        valuation_rating = "Significantly Overvalued"
+
+    cash_flow_projections = []
+    for yr in range(1, 6):
+        fcf_cr = float(fcf_proj[yr - 1])
+        disc_factor = 1.0 / ((1.0 + wacc / 100.0) ** yr)
+        cash_flow_projections.append({
+            "year": yr,
+            "growth_rate_pct": round(growth_rate * 100.0, 2),
+            "fcf": float(fcf_cr * 1e7),
+            "fcf_cr": fcf_cr,
+            "discount_factor": float(disc_factor),
+            "discounted_fcf": float(fcf_cr * 1e7 * disc_factor),
+        })
+
+    return {
+        "wacc": round(wacc, 2),
+        "ke": round(ke, 2),
+        "intrinsic_value": intrinsic_value,
+        "current_price": cmp_val,
+        "margin_of_safety": float(margin_of_safety),
+        "valuation_rating": valuation_rating,
+        "is_synthetic": False,
+        "cash_flow_projections": cash_flow_projections,
+        "dcf_targets": dcf_targets,
+        "gordon_target": gordon_target,
+        "fcf_proj": fcf_proj,
+        "pv_5y": pv_5y,
+        "term_op": term_op,
+        "net_cash_dcf": net_cash_dcf,
+        "growth_rate": growth_rate,
+        "op_growth": op_growth,
+        "start_fcf": start_fcf,
+        "maint_capex": maint_capex,
+        "base_exit_mult": base_exit_mult,
+        "bear_exit_mult": bear_exit_mult,
+        "bull_low_mult": bull_low_mult,
+        "bull_high_mult": bull_high_mult,
+        "is_lending_fin": is_lending_fin,
+    }
 
 def calculate_composite_score(p: dict) -> dict:
     """
@@ -3554,13 +3860,19 @@ def _build_financial_profile(ticker_query: str) -> dict:
     else:
         recommend_val = str(rec_key).replace("_", " ").title()
 
+    has_real_consensus = bool(
+        info.get("targetMedianPrice")
+        or info.get("targetMeanPrice")
+        or info.get("numberOfAnalystOpinions")
+    )
     consensus = {
-        "analyst_count": info.get("numberOfAnalystOpinions") or 14,
+        "analyst_count": info.get("numberOfAnalystOpinions") or 0,
         "recommendation": recommend_val,
         "target_mean": info.get("targetMeanPrice") or (current_price * 1.15),
         "target_median": info.get("targetMedianPrice") or (current_price * 1.12),
         "target_high": info.get("targetHighPrice") or (current_price * 1.3),
-        "target_low": info.get("targetLowPrice") or (current_price * 0.9)
+        "target_low": info.get("targetLowPrice") or (current_price * 0.9),
+        "is_synthetic": not has_real_consensus
     }
     
     # Fundamental values merging (Screener has priority, YFinance is fallback)
@@ -4013,6 +4325,35 @@ def _build_financial_profile(ticker_query: str) -> dict:
         else:
             cap_type = "small"
 
+    # Unified 5-year institutional DCF (shared with 6-Page Dossier)
+    try:
+        _pe_hist = pe_bands.get("pe_history", []) if isinstance(pe_bands, dict) else []
+        _pe_5y_vals = [float(x["pe"]) for x in _pe_hist[-60:] if x.get("pe") and x["pe"] > 0]
+        _med_5y_pe = float(np.median(_pe_5y_vals)) if _pe_5y_vals else float(pe_ratio or 25.0)
+        _inst_beta = (risk_nifty50.get("beta") if isinstance(risk_nifty50, dict) else None) or info.get("beta") or 1.0
+        _ev_ebitda = float(info.get("enterpriseToEbitda") or (pe_ratio * 0.65 if pe_ratio else 15.0))
+        dcf = calculate_institutional_dcf(
+            cmp_val=current_price,
+            sector=screener_data.get("scraped_sector") or info.get("sector") or "",
+            industry=screener_data.get("scraped_industry") or info.get("industry") or "",
+            pe_val=pe_ratio,
+            de_val=debt_eq,
+            roe_val=roe,
+            roce_val=roce,
+            cfo_pat=cfo_to_pat,
+            beta=_inst_beta,
+            med_5y=_med_5y_pe,
+            ev_ebitda_val=_ev_ebitda,
+            mcap_cr=market_cap,
+            fs=statements_data,
+            cagr_sales=sales_growth_3y if not statements_data else None,
+            cagr_pat=profit_growth_3y if not statements_data else None,
+            info=info,
+            stock_obj=stock,
+        )
+    except Exception as _dcf_err:
+        print(f"Institutional DCF fallback for {yf_ticker}: {_dcf_err}")
+
     unified_profile = {
         "ticker": yf_ticker,
         "base_symbol": base_symbol,
@@ -4107,18 +4448,28 @@ def _build_financial_profile(ticker_query: str) -> dict:
     # Calculate a baseline mathematical analysis (Buy range, Target price, etc.) for instant ledger hydration
     try:
         margin = dcf.get("margin_of_safety", 15.0) if isinstance(dcf, dict) else 15.0
-        beta = float(info.get("beta") or 1.0)
+        beta = float((risk_nifty50.get("beta") if isinstance(risk_nifty50, dict) else None) or info.get("beta") or 1.0)
         if beta <= 0:
             beta = 1.0
-        base_upside = max(0.12, min(0.38, (margin / 100.0) * 0.8 + 0.08))
-        target_upside = max(0.10, min(0.30, base_upside))
+        rec_action = str(scoring_result.get("action", "HOLD")).upper()
+        if margin < -10.0 or "SELL" in rec_action:
+            target_upside = max(-0.25, min(0.05, (margin / 100.0) * 0.6))
+        else:
+            base_upside = max(0.05, min(0.38, (margin / 100.0) * 0.8 + 0.08))
+            target_upside = max(0.08, min(0.30, base_upside))
         target_val = current_price * (1 + target_upside)
         stop_loss_val = current_price * (1 - max(0.08, min(0.18, 0.10 * beta)))
-        
-        buy_low = current_price * 0.95
-        buy_high = current_price * 1.02
-        sell_low = target_val * 0.97
-        sell_high = target_val * 1.0303
+
+        intrinsic_val = dcf.get("intrinsic_value", current_price) if isinstance(dcf, dict) else current_price
+        if margin < 0.0 and intrinsic_val > 0:
+            buy_anchor = min(current_price * 0.92, intrinsic_val * 0.95)
+            buy_low = buy_anchor * 0.95
+            buy_high = buy_anchor
+        else:
+            buy_low = current_price * 0.95
+            buy_high = current_price * 1.02
+        sell_low = target_val * 0.94
+        sell_high = target_val
         
         baseline_analysis = {
             "suggested_buy_price_range": f"Rs. {buy_low:.0f} - Rs. {buy_high:.0f}",

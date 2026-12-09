@@ -3708,7 +3708,6 @@ def _extract_dossier_intelligence(clean_sym: str) -> dict:
     rf = 6.85
     erp = 6.50
     ke = rf + beta * erp
-    wacc = ke
     capm_exp = rf + beta * (12.0 - rf)
     alpha_1y = chg_1y - capm_exp
     bench_spread = chg_1y - 12.0
@@ -3718,92 +3717,47 @@ def _extract_dossier_intelligence(clean_sym: str) -> dict:
     max_dd = _safe_float(prof.get("drawdown_metrics", {}).get("max_drawdown_pct"), -27.1)
     recovery_days = int(_safe_float(prof.get("drawdown_metrics", {}).get("worst_drawdown_duration_days"), 162))
 
-    # DCF Framework (Working-capital normalized + Capex-Adjusted FCFF + Dynamic Stock-Specific Exit Multiple)
-    c_sales_f = cagr_sales.real if isinstance(cagr_sales, complex) else float(cagr_sales)
-    growth_rate = min(max(c_sales_f / 100.0, 0.08), 0.16)
-    pos_ocf_pairs = [(o, r) for o, r in zip(y_ocf, y_rev) if o > 0 and r > 0]
-    avg_ocf_margin = (sum(o for o, _ in pos_ocf_pairs) / sum(r for _, r in pos_ocf_pairs)) if pos_ocf_pairs else 0.08
-    norm_ocf_from_margin = ttm_sales * avg_ocf_margin
-    raw_last_ocf = y_ocf[-1] if (y_ocf and y_ocf[-1] > 0) else (ttm_pat * max(cfo_pat, 0.5))
-    ebitda_anchor = (y_op[-1] if y_op else ttm_op) * 0.55
-    if raw_last_ocf < max(norm_ocf_from_margin * 0.45, ebitda_anchor * 0.35):
-        raw_ocf_base = max(norm_ocf_from_margin * 0.85, ebitda_anchor * 0.65)
-    else:
-        raw_ocf_base = raw_last_ocf
-    sec_ind_low = f"{sector} {industry}".lower()
-    is_lending_fin = any(
-        k in sec_ind_low for k in ("bank", "nbfc", "housing finance", "microfinance", "lending")
-    ) or (de_val >= 0.8 and "financial" in sec_ind_low)
-    if is_lending_fin:
-        pat_base = y_pat[-1] if (y_pat and y_pat[-1] > 0) else max(ttm_pat, 100.0)
-        payout_ratio = max(min(1.0 - (growth_rate / max(roe_val / 100.0, 0.12)), 0.65), 0.25)
-        start_fcf = round(pat_base * payout_ratio, 0)
-        fcf_proj = [round(start_fcf * ((1.0 + growth_rate)**(yr - 1)), 0) for yr in range(1, 6)]
-        c_pat_f = cagr_pat.real if isinstance(cagr_pat, complex) else float(cagr_pat)
-        op_growth = min(max(c_pat_f / 100.0, growth_rate), 0.1628)
-        term_op = round(pat_base * ((1.0 + op_growth)**5), 0)
-        net_cash_dcf = 0.0
-        pv_proj = [f / ((1.0 + wacc/100.0)**(i+1)) for i, f in enumerate(fcf_proj)]
-        pv_5y = sum(pv_proj)
-        base_exit_mult = round(min(max(med_5y * 0.90, 14.0), 28.0), 1)
-    else:
-        capex_hist = [_safe_float(v, 0.0) for v in (cf_rows.get("Fixed assets purchased") or cf_rows.get("Purchase of fixed assets") or [])[-3:]]
-        maint_capex = abs(sum(capex_hist) / len(capex_hist)) if capex_hist else (raw_ocf_base * 0.12)
-        capex_ratio = (maint_capex / raw_ocf_base) if raw_ocf_base > 0 else 0.0
-        if capex_ratio > 0.45:
-            start_fcf = round(max(raw_ocf_base - min(maint_capex, raw_ocf_base * 0.85), raw_ocf_base * 0.15), 0)
-        else:
-            start_fcf = round(max(raw_ocf_base - maint_capex, raw_ocf_base * 0.45), 0)
-        # Guard against exchange/clearing-float OCF > revenue outliers (e.g., MCX)
-        if ttm_sales > 0 and start_fcf > ttm_sales * 0.55:
-            start_fcf = round(min(start_fcf, ttm_sales * 0.55), 0)
-        fcf_proj = [round(start_fcf * ((1.0 + growth_rate)**(yr - 1)), 0) for yr in range(1, 6)]
-        c_op_f = cagr_op.real if isinstance(cagr_op, complex) else float(cagr_op)
-        op_growth = min(max(c_op_f / 100.0, growth_rate), 0.1628)
-        term_op = round((y_op[-1] if y_op else ttm_op) * ((1.0 + op_growth)**5), 0)
-        net_cash_dcf = net_cash
-
-        pv_proj = [f / ((1.0 + wacc/100.0)**(i+1)) for i, f in enumerate(fcf_proj)]
-        pv_5y = sum(pv_proj)
-
-        # Dynamic Exit Multiple: anchor capital-intensive/leveraged businesses to EV/EBITDA rather than P/E
-        is_cap_heavy = (de_val >= 1.0) or any(
-            k in sec_ind_low for k in ("utilit", "power", "energy", "metal", "infra", "telecom", "steel", "cement", "real estate")
-        )
-        if is_cap_heavy:
-            base_exit_mult = round(min(max(ev_ebitda_val * 0.95, 10.0), 16.0), 1) if ev_ebitda_val > 0 else 13.5
-        elif de_val < 0.8 and roce_val >= 18.0:
-            pe_proxy = min(max(med_5y * 0.68, 18.0), 32.0)
-            base_exit_mult = round(min(pe_proxy, max(ev_ebitda_val * 1.25, 22.0)), 1) if ev_ebitda_val > 0 else round(pe_proxy, 1)
-        else:
-            base_exit_mult = round(min(max(ev_ebitda_val * 0.95, 14.0), 24.0), 1) if ev_ebitda_val > 0 else round(min(max(med_5y * 0.55, 14.0), 24.0), 1)
-
-    bear_exit_mult = round(max(base_exit_mult - (3.0 if base_exit_mult <= 16.0 else 4.0), 8.0), 1)
-    bull_low_mult = round(base_exit_mult + (3.0 if base_exit_mult <= 16.0 else 6.0), 1)
-    bull_high_mult = round(base_exit_mult + (5.0 if base_exit_mult <= 16.0 else 8.0), 1)
-
-    multiples = sorted(set([25.0, 28.0, 30.0, 38.0, 40.0, bear_exit_mult, base_exit_mult, bull_low_mult, bull_high_mult]))
-    dcf_targets = {}
-    for m in multiples:
-        tv = term_op * m
-        pv_tv = tv / ((1.0 + wacc/100.0) ** 5)
-        ev = pv_5y + pv_tv
-        eq_val = max(ev + net_cash_dcf, shares_count * 10.0)
-        dcf_targets[m] = round(eq_val / shares_count, 0)
-    dcf_targets["base_mult"] = base_exit_mult
-    dcf_targets["bear_mult"] = bear_exit_mult
-    dcf_targets["bull_low_mult"] = bull_low_mult
-    dcf_targets["bull_high_mult"] = bull_high_mult
-    dcf_targets["is_lending_fin"] = is_lending_fin
-    dcf_targets["base"] = dcf_targets[base_exit_mult]
-    dcf_targets["bear"] = dcf_targets[bear_exit_mult]
-    dcf_targets["bull_low"] = dcf_targets[bull_low_mult]
-    dcf_targets["bull_high"] = dcf_targets[bull_high_mult]
-
-    g_perp = 0.045
-    tv_gordon = (fcf_proj[-1] * (1.0 + g_perp)) / max(wacc/100.0 - g_perp, 0.03)
-    pv_tv_gordon = tv_gordon / ((1.0 + wacc/100.0) ** 5)
-    gordon_target = max(round((pv_5y + pv_tv_gordon + net_cash_dcf) / shares_count, 0), 10.0)
+    # Unified Institutional DCF Framework (shared single source of truth with Terminal)
+    from backend.financial_utils import calculate_institutional_dcf
+    _inst_dcf = calculate_institutional_dcf(
+        cmp_val=cmp_val,
+        sector=sector,
+        industry=industry,
+        pe_val=pe_val,
+        de_val=de_val,
+        roe_val=roe_val,
+        roce_val=roce_val,
+        cfo_pat=cfo_pat,
+        beta=beta,
+        med_5y=med_5y,
+        ev_ebitda_val=ev_ebitda_val,
+        mcap_cr=mcap_val,
+        shares_cr=shares_count,
+        net_cash_cr=net_cash,
+        fs=fs,
+        cagr_sales=cagr_sales,
+        cagr_op=cagr_op,
+        cagr_pat=cagr_pat,
+        ttm_sales=ttm_sales,
+        ttm_op=ttm_op,
+        ttm_pat=ttm_pat,
+    )
+    wacc = _inst_dcf["wacc"]
+    growth_rate = _inst_dcf["growth_rate"]
+    op_growth = _inst_dcf["op_growth"]
+    start_fcf = _inst_dcf["start_fcf"]
+    maint_capex = _inst_dcf["maint_capex"]
+    fcf_proj = _inst_dcf["fcf_proj"]
+    pv_5y = _inst_dcf["pv_5y"]
+    term_op = _inst_dcf["term_op"]
+    net_cash_dcf = _inst_dcf["net_cash_dcf"]
+    is_lending_fin = _inst_dcf["is_lending_fin"]
+    base_exit_mult = _inst_dcf["base_exit_mult"]
+    bear_exit_mult = _inst_dcf["bear_exit_mult"]
+    bull_low_mult = _inst_dcf["bull_low_mult"]
+    bull_high_mult = _inst_dcf["bull_high_mult"]
+    dcf_targets = _inst_dcf["dcf_targets"]
+    gordon_target = _inst_dcf["gordon_target"]
 
     # Target Price Consensus & Asymmetric Risk-Reward Triad (Bear Case strictly reflects downside below CMP)
     base_target = dcf_targets["base"]

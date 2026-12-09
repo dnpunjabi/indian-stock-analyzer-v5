@@ -76,10 +76,12 @@ def run_local_fallback_analysis(p: dict, horizon: str, risk: str) -> dict:
     score = scoring.get("final_score", 50)
     
     # Mathematical Target & Stop Loss calculations — Profile-Aware (Fix #3 & #5)
-    beta = safe_float(p.get("consensus", {}).get("beta"), 1.0)
+    beta = safe_float(
+        p.get("capm_risk_nifty50", {}).get("beta") or p.get("consensus", {}).get("beta"),
+        1.0
+    )
     if beta <= 0:
         beta = 1.0
-    base_upside = max(0.12, min(0.38, (margin / 100.0) * 0.8 + 0.08))
     
     # Risk tolerance multiplier
     risk_lower = risk.lower()
@@ -98,19 +100,31 @@ def run_local_fallback_analysis(p: dict, horizon: str, risk: str) -> dict:
         horizon_cap, horizon_floor = 0.30, 0.10   # Medium-term: max 30% (12-month)
     else:
         horizon_cap, horizon_floor = 0.45, 0.12   # Long-term: allow up to 45% (3-year CAGR)
-    
-    target_upside = max(horizon_floor, min(horizon_cap, base_upside * upside_mult))
+
+    if margin < -10.0 or "SELL" in str(rec).upper():
+        target_upside = max(-0.25, min(0.05, (margin / 100.0) * 0.6))
+    else:
+        base_upside = max(0.05, min(0.38, (margin / 100.0) * 0.8 + 0.08))
+        target_upside = max(horizon_floor, min(horizon_cap, base_upside * upside_mult))
+
     target_val = curr_price * (1 + target_upside)
     stop_loss_val = curr_price * (1 - max(0.08, min(0.18, 0.10 * beta * stoploss_mult)))
     
-    # Accumulation suggested price bands
-    buy_low = curr_price * 0.95
-    buy_high = curr_price * 1.02
-    sell_low = target_val * 0.97
-    sell_high = target_val * 1.0303
+    # Accumulation suggested price bands (anchor below CMP if overvalued)
+    intrinsic_val = safe_float(p.get("dcf_model", {}).get("intrinsic_value"), curr_price)
+    if margin < 0.0 and intrinsic_val > 0:
+        buy_anchor = min(curr_price * 0.92, intrinsic_val * 0.95)
+        buy_low = buy_anchor * 0.95
+        buy_high = buy_anchor
+    else:
+        buy_low = curr_price * 0.95
+        buy_high = curr_price * 1.02
+    sell_low = target_val * 0.94
+    sell_high = target_val
     
-    # Dynamic Data-Driven Risks (Strictly calculated from Screener.in & Yahoo Finance)
+    # Dynamic Data-Driven Risks & Catalysts (Strictly calculated from Screener.in & Yahoo Finance)
     risks = []
+    catalysts = []
     
     # 1. Solvency Risks (Altman Z-Score)
     eq = p.get("earnings_quality", {})
@@ -122,7 +136,7 @@ def run_local_fallback_analysis(p: dict, horizon: str, risk: str) -> dict:
         elif z_zone == "Grey Zone":
             risks.append(f"Forensic solvency audits locate the Altman Z-Score in the {z_zone} ({z_score:.2f}), suggesting moderate capital structure vulnerabilities and solvency headwind potential.")
         else:
-            risks.append(f"Forensic solvency audits confirm a highly secure Altman Z-Score of {z_score:.2f} ({z_zone}), indicating that the probability of near-term solvency distress is mathematically negligible.")
+            catalysts.append(f"Forensic solvency audits confirm a highly secure Altman Z-Score of {z_score:.2f} ({z_zone}), indicating negligible near-term solvency distress.")
             
     # 2. Operating Quality Risks (Piotroski F-Score)
     f_score = eq.get("piotroski_score")
@@ -137,7 +151,7 @@ def run_local_fallback_analysis(p: dict, horizon: str, risk: str) -> dict:
     elif debt_eq > 0.5:
         risks.append(f"Screener.in balance sheet records indicate moderate leverage (D/E: {debt_eq:.2f}x) which could compress net profit margins if operational borrowing costs rise.")
     else:
-        risks.append(f"Screener.in balance sheet auditing confirms a highly comfortable, low leverage structure (D/E: {debt_eq:.2f}x), minimizing capital solvency risks.")
+        catalysts.append(f"Screener.in balance sheet auditing confirms a low leverage structure (D/E: {debt_eq:.2f}x), minimizing capital solvency risks.")
         
     # 4. Promoter Pledging Risks
     if pledge > 10.0:
@@ -145,35 +159,32 @@ def run_local_fallback_analysis(p: dict, horizon: str, risk: str) -> dict:
     elif pledge > 0.0:
         risks.append(f"Screener.in shareholding patterns show minor promoter pledging of {pledge:.1f}%, which requires ongoing corporate governance oversight.")
     else:
-        risks.append("Screener.in corporate governance audits verify an impeccable record with zero promoter share pledging, safeguarding shareholders from forced margin liquidation.")
+        catalysts.append("Screener.in corporate governance audits verify zero promoter share pledging.")
         
     # 5. Valuation Margin Risks
     if margin < 0.0:
-        risks.append(f"Our Discounted Cash Flow valuation indicates the stock trades at a premium with no margin of safety (DCF Intrinsic Fair Value: Rs. {p['dcf_model']['intrinsic_value']:.2f} vs CMP: Rs. {curr_price:.2f}), exposing buyers to correction risks.")
+        risks.append(f"Our Discounted Cash Flow valuation indicates the stock trades at a premium with no margin of safety (DCF Intrinsic Fair Value: Rs. {p['dcf_model']['intrinsic_value']:.2f} vs CMP: Rs. {curr_price:,.2f}), exposing buyers to correction risks.")
     elif margin < 10.0:
         risks.append(f"Our Discounted Cash Flow model shows a slim margin of safety of {margin:.1f}% based on Yahoo Finance consensus metrics, leaving limited cushion against sector headwinds.")
     else:
-        risks.append(f"Our Discounted Cash Flow model indicates a healthy margin of safety of {margin:.1f}% relative to current market price, providing a solid cushion for equity entries.")
+        catalysts.append(f"Our Discounted Cash Flow model indicates a healthy margin of safety of {margin:.1f}% relative to current market price.")
         
     # 6. CFO Conversion Risks
     cfo_pat = p["fundamentals"].get("cfo_to_pat", 0.9)
     if cfo_pat < 0.8:
         risks.append(f"Screener.in cash flow records flag a suboptimal CFO-to-PAT ratio of {cfo_pat:.2f}x, suggesting potential working capital stretch or accrual quality lags.")
     else:
-        risks.append(f"Screener.in financial audits verify high earnings cash conversion quality (CFO-to-PAT: {cfo_pat:.2f}x), indicating high reliability of reported net profits.")
+        catalysts.append(f"Screener.in financial audits verify strong earnings cash conversion quality (CFO-to-PAT: {cfo_pat:.2f}x).")
         
     # 7. Volatility & Breakout Risks
     if beta > 1.3:
-        risks.append(f"Yahoo Finance trading records show a high systematic market beta of {beta:.2f}x, exposing capital to accelerated near-term downside volatility during market swings.")
-    else:
-        risks.append(f"Yahoo Finance volatility statistics confirm a stable systematic market beta of {beta:.2f}x, suggesting moderate volatility profiles in line with sector standards.")
-        
-    # Dynamic Data-Driven Catalysts (Citing Screener.in & Yahoo Finance)
-    catalysts = []
+        risks.append(f"Trading records show a high systematic market beta of {beta:.2f}x, exposing capital to accelerated near-term downside volatility during market swings.")
+    elif rsi > 70.0:
+        risks.append(f"14-day RSI is elevated at {rsi:.1f} (Overbought zone), raising the probability of near-term mean-reversion pullbacks.")
     
     # 1. Operational Quality Catalyst (Piotroski F-Score)
     if f_score is not None and f_score >= 7:
-        catalysts.append(f"Forensic accounting audits verify a stellar Piotroski F-Score of {f_score}/9 ({f_label} Quality), confirming superb operational efficiency, expanding margins, and highly productive asset utilization.")
+        catalysts.insert(0, f"Forensic accounting audits verify a stellar Piotroski F-Score of {f_score}/9 ({f_label} Quality), confirming superb operational efficiency, expanding margins, and highly productive asset utilization.")
         
     # 2. Technical Momentum & Breakouts (Golden Cross vs Bearish Pressures)
     t_dict = p.get("technicals", {})
@@ -226,7 +237,7 @@ def run_local_fallback_analysis(p: dict, horizon: str, risk: str) -> dict:
     thesis = (
         f"{name} presents a highly compelling {rec.lower()} candidate for {portfolio_frame} portfolios. "
         f"The company maintains sustainable operational cash streams, supported by a return on equity of {roe:.1f}%. "
-        f"At Rs. {curr_price}, the stock trades with a trailing PE of {pe:.1f}x. {horizon_context} "
+        f"At Rs. {curr_price:,.2f}, the stock trades with a trailing PE of {pe:.1f}x. {horizon_context} "
         f"Promoter commitment is highly strong with pledging levels at {pledge:.1f}%. "
         f"This recommendation is calibrated for a {risk_frame} investor profile."
     )

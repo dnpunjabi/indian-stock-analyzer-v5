@@ -7592,6 +7592,7 @@ function renderStockDashboard(p) {
     if (solvencyHistoryEl) solvencyHistoryEl.innerHTML = '';
     updateSolvencyChatbotPrompts(p.ticker);
     setupSolvencyGlossaryToggle();
+    setupDcfSandboxGuideToggle();
     initSolvencyChatbot();
 
     // Reset Strategy Audit Chatbot
@@ -8334,19 +8335,23 @@ function renderStockDashboard(p) {
     const buyRangeStr = p.analysis.suggested_buy_price_range || "";
     const sellRangeStr = p.analysis.suggested_sell_price_range || "";
 
-    const parseRangeVal = (str, defaultVal) => {
+    const parseRangeVal = (str, defaultVal, mode = 'mid') => {
         if (!str) return defaultVal;
-        const clean = str.replace(/[^0-9\-\.]/g, '');
-        const parts = clean.split('-');
-        if (parts.length > 0) {
-            const val = parseFloat(parts[parts.length - 1]);
-            return isNaN(val) ? defaultVal : val;
+        const matches = str.replace(/,/g, '').match(/\d+(\.\d+)?/g);
+        if (matches && matches.length > 0) {
+            const nums = matches.map(Number).filter(n => !isNaN(n));
+            if (nums.length === 1) return nums[0];
+            if (nums.length >= 2) {
+                if (mode === 'low') return Math.min(...nums);
+                if (mode === 'high') return Math.max(...nums);
+                return (nums[0] + nums[nums.length - 1]) / 2;
+            }
         }
         return defaultVal;
     };
 
-    const buyVal = parseRangeVal(buyRangeStr, basePrice * 0.95);
-    const sellVal = parseRangeVal(sellRangeStr, basePrice * 1.05);
+    const buyVal = parseRangeVal(buyRangeStr, basePrice * 0.95, 'mid');
+    const sellVal = parseRangeVal(sellRangeStr, basePrice * 1.05, 'low');
 
     // Bounds of the spectrum: from Stop Loss to 12M Target
     const minBound = Math.min(stopLossVal, basePrice) * 0.95;
@@ -8412,8 +8417,10 @@ function renderStockDashboard(p) {
     if (primaryRiskEl) {
         if (p.analysis.major_risks && p.analysis.major_risks.length > 0) {
             primaryRiskEl.innerText = p.analysis.major_risks[0];
+            primaryRiskEl.style.color = 'var(--neon-red)';
         } else {
-            primaryRiskEl.innerText = "No critical risk flagged.";
+            primaryRiskEl.innerText = "No critical fundamental risk flagged.";
+            primaryRiskEl.style.color = 'var(--neon-green)';
         }
     }
 
@@ -11060,7 +11067,7 @@ function calculateClientSideDCF() {
             else if (margin <= -15.0) ratingNarrative = "dangerously overvalued, indicating peak euphoria and elevated entry risks";
             else if (margin <= -5.0) ratingNarrative = "moderately overvalued, advising defensive holds and patient dip-buying";
 
-            thesisTextEl.innerHTML = `Under active assumptions of **${activeGrowthPct.toFixed(1)}%** Revenue Growth (${growthNarrative}) discounted at a hurdle rate of **${activeWaccPct.toFixed(1)}%** Hurdle WACC (${waccNarrative}), the equity is estimated to be **${ratingNarrative}** (Margin of Safety: **${margin.toFixed(1)}%**).`;
+            thesisTextEl.innerHTML = `Under active assumptions of <strong>${activeGrowthPct.toFixed(1)}%</strong> Revenue Growth (${growthNarrative}) discounted at a hurdle rate of <strong>${activeWaccPct.toFixed(1)}%</strong> Hurdle WACC (${waccNarrative}), the equity is estimated to be <strong>${ratingNarrative}</strong> (Margin of Safety: <strong>${margin.toFixed(1)}%</strong>).`;
         }
 
         // Re-render sensitivity matrix with the new center slider values in real-time
@@ -21141,7 +21148,7 @@ function renderStreetConsensusComparator(p) {
 
     const dcfModel = p.dcf_model || {};
     fairEl.innerText = safeFormatRupees(dcfModel.intrinsic_value !== null && dcfModel.intrinsic_value !== undefined ? dcfModel.intrinsic_value : ((p.fundamentals && p.fundamentals.current_price) || 1.0) * 1.15, 2);
-    buyEl.innerText = (p.analysis && p.analysis.suggested_buy_price_range) ? p.analysis.suggested_buy_price_range.split("Rs. ")[1] || p.analysis.suggested_buy_price_range : "Rs. --";
+    buyEl.innerText = (p.analysis && p.analysis.suggested_buy_price_range) ? p.analysis.suggested_buy_price_range : "Rs. --";
     const basePrice = (p.fundamentals && p.fundamentals.current_price) || 1.0;
     const stopVal = (p.analysis && p.analysis.stop_loss_12m) || (basePrice !== null && basePrice !== undefined ? basePrice * 0.88 : null);
     stopEl.innerText = safeFormatRupees(stopVal, 2);
@@ -21174,13 +21181,18 @@ function renderStreetConsensusComparator(p) {
         opinionBlock.style.background = recBgColor;
     }
 
-    let opinionNarrative = `Based on institutional consensus of **${cons.analyst_count || 14}** analysts, the street recommendation is a solid <strong class="${recClass}">${cons.recommendation || 'BUY'}</strong>. `;
+    const analystCount = cons.analyst_count || 0;
+    let opinionNarrative = (cons.is_synthetic || analystCount <= 0)
+        ? `Based on model-derived consensus estimates (no active broker coverage reported), the implied stance is <strong class="${recClass}">${cons.recommendation || 'HOLD'}</strong>. `
+        : `Based on institutional consensus of <strong>${analystCount}</strong> analysts, the street recommendation is <strong class="${recClass}">${cons.recommendation || 'HOLD'}</strong>. `;
     const streetTarget = cons.target_median;
-    const aiTarget = p.dcf_model.intrinsic_value;
-    if (streetTarget && aiTarget) {
+    const aiTarget = dcfModel.intrinsic_value;
+    if (streetTarget && aiTarget && basePrice > 0) {
         const streetDiff = ((streetTarget - basePrice) / basePrice) * 100.0;
         const aiDiff = ((aiTarget - basePrice) / basePrice) * 100.0;
-        opinionNarrative += `Brokers project a **${streetDiff.toFixed(1)}%** upside to their median target of **${safeFormatRupees(streetTarget, 0)}**, while our proprietary quantitative valuation highlights a **${aiDiff.toFixed(1)}%** potential return to fair value (**${safeFormatRupees(aiTarget, 0)}**).`;
+        const streetDir = streetDiff >= 0 ? 'upside' : 'downside';
+        const aiDir = aiDiff >= 0 ? 'potential upside' : 'potential downside';
+        opinionNarrative += `Brokers project a <strong>${streetDiff.toFixed(1)}%</strong> ${streetDir} to their median target of <strong>${safeFormatRupees(streetTarget, 0)}</strong>, while our quantitative DCF valuation indicates a <strong>${aiDiff.toFixed(1)}%</strong> ${aiDir} to fair value (<strong>${safeFormatRupees(aiTarget, 0)}</strong>).`;
     } else {
         opinionNarrative += `The broker consensus target estimates represent standard institutional tracking ranges, aligned with active macroeconomic variables.`;
     }
@@ -21243,14 +21255,16 @@ function renderStreetConsensusComparator(p) {
     if (medianMarker) medianMarker.style.left = `${medianPct}%`;
     if (currentMarker) currentMarker.style.left = `${currentPct}%`;
 
-    // Update labels
+    // Update labels left-to-right to match actual marker positions on the track
     const lowLabel = document.getElementById('target-slider-low-label');
     const currentLabel = document.getElementById('target-slider-current-label');
     const highLabel = document.getElementById('target-slider-high-label');
 
-    if (lowLabel) lowLabel.innerText = `Low: ${safeFormatRupees(lowVal, 0)}`;
-    if (currentLabel) currentLabel.innerText = `Current: ${safeFormatRupees(basePrice, 0)}`;
-    if (highLabel) highLabel.innerText = `High: ${safeFormatRupees(highVal, 0)}`;
+    const leftVal = Math.min(lowVal, basePrice);
+    const rightVal = Math.max(highVal, basePrice);
+    if (lowLabel) lowLabel.innerText = (basePrice < lowVal ? 'Current: ' : 'Low: ') + safeFormatRupees(leftVal, 0);
+    if (currentLabel) currentLabel.innerText = `Median: ${safeFormatRupees(medianVal, 0)} (CMP: ${safeFormatRupees(basePrice, 0)})`;
+    if (highLabel) highLabel.innerText = (basePrice > highVal ? 'Current: ' : 'High: ') + safeFormatRupees(rightVal, 0);
 }
 
 function renderAIDebate(p) {
@@ -32753,6 +32767,7 @@ function initializeSolvencyFeatures() {
     setupTVWorkstationChartControls();
     setupMetricHoverTooltips();
     setupSolvencyGlossaryToggle();
+    setupDcfSandboxGuideToggle();
     initSolvencyChatbot();
 }
 
@@ -32778,6 +32793,29 @@ function setupSolvencyGlossaryToggle() {
         } else {
             content.style.display = 'none';
             if (icon) icon.style.transform = 'rotate(0deg)';
+        }
+    });
+}
+
+function setupDcfSandboxGuideToggle() {
+    const header = document.getElementById('dcf-sandbox-guide-header');
+    const content = document.getElementById('dcf-sandbox-guide-content');
+    const icon = document.getElementById('dcf-sandbox-guide-toggle-icon');
+    if (!header || !content || header.dataset.bound === 'true') return;
+    header.dataset.bound = 'true';
+
+    const toggleGuide = () => {
+        const isHidden = content.style.display === 'none' || content.style.display === '';
+        content.style.display = isHidden ? 'flex' : 'none';
+        if (icon) icon.style.transform = isHidden ? 'rotate(180deg)' : 'rotate(0deg)';
+        header.setAttribute('aria-expanded', isHidden ? 'true' : 'false');
+    };
+
+    header.addEventListener('click', toggleGuide);
+    header.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            toggleGuide();
         }
     });
 }
