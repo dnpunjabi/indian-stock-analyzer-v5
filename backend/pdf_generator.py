@@ -3307,18 +3307,23 @@ def _is_nse_market_hours() -> bool:
         return False
 
 
-def _fetch_live_cmp_and_change(clean_sym: str, fallback_cmp: float) -> Tuple[float, float]:
+def _fetch_live_cmp_and_change(
+    clean_sym: str,
+    fallback_cmp: float,
+    fallback_chg: float = 0.0,
+) -> Tuple[float, float]:
     """
-    Two-tier live price resolver:
+    Three-tier live price resolver:
       1. During NSE market hours, checks live Angel One WebSocket tick_store (< 5m fresh).
-      2. Falls back to yfinance latest 5d daily bars for current close & 1D % change.
-      3. Falls back to cached fallback_cmp if offline.
+      2. Queries yfinance 5d daily bars via yf.download, then yf.Ticker().history() (.NS -> .BO)
+         so off-market runs don't silently fall back on transient download/crumb errors.
+      3. Falls back to cached (fallback_cmp, fallback_chg) if offline.
     """
     # Tier 1: Live WebSocket tick_store during market hours
     if _is_nse_market_hours():
         try:
             from backend.websocket_server import tick_store
-            for key in (clean_sym, f"{clean_sym}.NS"):
+            for key in (clean_sym, f"{clean_sym}.NS", f"{clean_sym}.BO"):
                 tick = tick_store.get_tick(key)
                 if tick and float(tick.get("price") or 0) > 0:
                     ts = float(tick.get("timestamp") or 0)
@@ -3327,28 +3332,38 @@ def _fetch_live_cmp_and_change(clean_sym: str, fallback_cmp: float) -> Tuple[flo
         except Exception:
             pass
 
-    # Tier 2: yfinance latest quote / daily close
+    # Tier 2: yfinance latest daily bars (yf.download -> yf.Ticker().history fallback across .NS / .BO)
     try:
         import yfinance as yf
-        df_q = yf.download(f"{clean_sym}.NS", period="5d", interval="1d", progress=False)
-        if df_q is not None and not df_q.empty:
-            if hasattr(df_q.columns, "levels") and len(df_q.columns.levels) > 1:
-                df_q.columns = df_q.columns.get_level_values(0)
-            closes = df_q["Close"].dropna()
-            if len(closes) >= 2:
-                curr_p = float(closes.iloc[-1])
-                prev_p = float(closes.iloc[-2])
-                chg_1d = ((curr_p - prev_p) / prev_p * 100.0) if prev_p > 0 else 0.0
-                if curr_p > 0:
-                    return curr_p, round(chg_1d, 2)
-            elif len(closes) == 1:
-                curr_p = float(closes.iloc[-1])
-                if curr_p > 0:
-                    return curr_p, 0.0
+        for yf_sym in (f"{clean_sym}.NS", f"{clean_sym}.BO"):
+            df_q = None
+            try:
+                df_q = yf.download(yf_sym, period="5d", interval="1d", progress=False)
+            except Exception:
+                df_q = None
+            if df_q is None or df_q.empty:
+                try:
+                    df_q = yf.Ticker(yf_sym).history(period="5d", interval="1d")
+                except Exception:
+                    df_q = None
+            if df_q is not None and not df_q.empty:
+                if hasattr(df_q.columns, "levels") and len(df_q.columns.levels) > 1:
+                    df_q.columns = df_q.columns.get_level_values(0)
+                closes = df_q["Close"].dropna()
+                if len(closes) >= 2:
+                    curr_p = float(closes.iloc[-1])
+                    prev_p = float(closes.iloc[-2])
+                    chg_1d = ((curr_p - prev_p) / prev_p * 100.0) if prev_p > 0 else 0.0
+                    if curr_p > 0:
+                        return curr_p, round(chg_1d, 2)
+                elif len(closes) == 1:
+                    curr_p = float(closes.iloc[-1])
+                    if curr_p > 0:
+                        return curr_p, round(float(fallback_chg or 0.0), 2)
     except Exception:
         pass
 
-    return fallback_cmp, 0.0
+    return fallback_cmp, round(float(fallback_chg or 0.0), 2)
 
 
 def _extract_dossier_intelligence(clean_sym: str) -> dict:
@@ -3465,7 +3480,8 @@ def _extract_dossier_intelligence(clean_sym: str) -> dict:
 
     # Refresh CMP & 1D % change from live WebSocket (market hours) or yfinance
     cached_cmp = cmp_val
-    live_cmp, day_chg_pct = _fetch_live_cmp_and_change(clean_sym, cached_cmp)
+    cached_chg = _safe_float(t.get("price_change_pct") or f.get("change_pct"), 0.0)
+    live_cmp, day_chg_pct = _fetch_live_cmp_and_change(clean_sym, cached_cmp, cached_chg)
     if live_cmp > 0:
         cmp_val = live_cmp
         if shares_count > 0:
