@@ -20163,9 +20163,25 @@ async function loadPriceVolumeDynamics(symbol, generateAi = false) {
         });
 
         candleSeries.setData(candleData);
-        setupTfButtons(candleData);
         totalVolSeries.setData(totalVolData);
         delivVolSeries.setData(delivVolData);
+        activeVolumePriceChart.timeScale().fitContent();
+        activeVolumeDeliveryChart.timeScale().fitContent();
+
+        // Responsive ResizeObserver for Desktop & Mobile
+        if (window.volumeChartsResizeObserver) {
+            window.volumeChartsResizeObserver.disconnect();
+        }
+        window.volumeChartsResizeObserver = new ResizeObserver(() => {
+            if (activeVolumePriceChart && priceContainer.clientWidth > 0) {
+                activeVolumePriceChart.resize(priceContainer.clientWidth, priceContainer.clientHeight || 260);
+            }
+            if (activeVolumeDeliveryChart && delivContainer.clientWidth > 0) {
+                activeVolumeDeliveryChart.resize(delivContainer.clientWidth, delivContainer.clientHeight || 130);
+            }
+        });
+        window.volumeChartsResizeObserver.observe(priceContainer);
+        window.volumeChartsResizeObserver.observe(delivContainer);
 
         // Add Point of Control (POC) line overlay
         candleSeries.createPriceLine({
@@ -20357,10 +20373,12 @@ async function loadPriceVolumeDynamics(symbol, generateAi = false) {
         }
 
         activeVolumePriceChart.subscribeCrosshairMove(param => {
+            if (param && param.point) activeHoverContainer = priceContainer;
             updateTooltip(param, priceContainer);
         });
 
         activeVolumeDeliveryChart.subscribeCrosshairMove(param => {
+            if (param && param.point) activeHoverContainer = delivContainer;
             updateTooltip(param, delivContainer);
         });
 

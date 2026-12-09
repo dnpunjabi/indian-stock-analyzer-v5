@@ -17112,7 +17112,9 @@ async def get_stock_volume_dynamics(symbol: str, generate_ai: bool = False):
         display_bars = min(60, len(df))
         df_display = df.iloc[-display_bars:]
         
-        # 2. Fetch delivery history from daily_delivery_history
+        base_sym = symbol.replace(".NS", "").replace(".BO", "")
+
+        # 2. Fetch delivery history from daily_delivery_history (check both .NS and base symbol)
         delivery_history = {}
         try:
             with get_db() as conn:
@@ -17120,9 +17122,9 @@ async def get_stock_volume_dynamics(symbol: str, generate_ai: bool = False):
                 cursor.execute("""
                     SELECT trade_date, delivery_qty, traded_qty, delivery_percentage 
                     FROM daily_delivery_history 
-                    WHERE symbol = ? 
+                    WHERE symbol = ? OR symbol = ?
                     ORDER BY trade_date ASC
-                """, (symbol,))
+                """, (symbol, base_sym))
                 for row in cursor.fetchall():
                     delivery_history[row["trade_date"]] = {
                         "delivery_qty": row["delivery_qty"],
@@ -17140,8 +17142,8 @@ async def get_stock_volume_dynamics(symbol: str, generate_ai: bool = False):
                 cursor.execute("""
                     SELECT action_type, ex_date, ratio_multiplier 
                     FROM corporate_actions 
-                    WHERE symbol = ?
-                """, (symbol,))
+                    WHERE symbol = ? OR symbol = ?
+                """, (symbol, base_sym))
                 for row in cursor.fetchall():
                     corporate_actions.append({
                         "action_type": row["action_type"],
@@ -17202,14 +17204,29 @@ async def get_stock_volume_dynamics(symbol: str, generate_ai: bool = False):
                 "traded_qty": traded_qty
             })
             
-        # 5. Calculate Z-score and VSA Diagnostics on the latest bar
-        latest_row = df_display_with_ma.iloc[-1]
-        latest_vol_ma = df_display_with_ma["Vol_20MA"].iloc[-1]
-        vsa_result = detect_vsa_setup(
-            latest_row["Open"], latest_row["High"], latest_row["Low"], latest_row["Close"],
-            latest_row["Volume"], latest_vol_ma
-        )
-        z_score = calculate_delivery_zscore(historical_delivery_values)
+        # 5. Calculate Z-score (on non-zero delivery days) and VSA Diagnostics (last 3 bars with Volume > 0)
+        vsa_result = None
+        valid_vol_bars = df_display_with_ma[df_display_with_ma["Volume"] > 0]
+        if not valid_vol_bars.empty:
+            for back_idx in range(1, min(4, len(valid_vol_bars)) + 1):
+                row_b = valid_vol_bars.iloc[-back_idx]
+                vol_ma_b = row_b["Vol_20MA"]
+                cand_vsa = detect_vsa_setup(
+                    row_b["Open"], row_b["High"], row_b["Low"], row_b["Close"],
+                    row_b["Volume"], vol_ma_b
+                )
+                if cand_vsa and cand_vsa.get("type") != "neutral":
+                    vsa_result = cand_vsa
+                    break
+            if not vsa_result:
+                latest_row = valid_vol_bars.iloc[-1]
+                vsa_result = detect_vsa_setup(
+                    latest_row["Open"], latest_row["High"], latest_row["Low"], latest_row["Close"],
+                    latest_row["Volume"], latest_row["Vol_20MA"]
+                )
+
+        non_zero_deliv = [v for v in historical_delivery_values if v > 0]
+        z_score = calculate_delivery_zscore(non_zero_deliv if len(non_zero_deliv) >= 5 else historical_delivery_values)
         
         vsa_diagnose = {
             "pattern": vsa_result["pattern"] if vsa_result else "Normal Price Action",
@@ -17226,9 +17243,9 @@ async def get_stock_volume_dynamics(symbol: str, generate_ai: bool = False):
                 cursor.execute("""
                     SELECT id, deal_date, client_name, deal_type, quantity, price, percentage_equity, deal_window, is_mock 
                     FROM bulk_block_deals 
-                    WHERE symbol = ? 
+                    WHERE symbol = ? OR symbol = ?
                     ORDER BY deal_date DESC
-                """, (symbol,))
+                """, (symbol, base_sym))
                 
                 rows_to_check = [dict(row) for row in cursor.fetchall()]
                 updated_any = False
