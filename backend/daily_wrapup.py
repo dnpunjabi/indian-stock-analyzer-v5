@@ -308,7 +308,41 @@ async def fetch_global_news_summary() -> list:
                 + ' -"early trading" -"pre-market" -"opening bell" -"gift nifty"'
             )
             encoded_q = urllib.parse.quote_plus(q)
-            skip_phrases = ("early trading", "pre-market", "opening bell", "opening for", "gift nifty", "volume gainers")
+            skip_phrases = (
+                "early trading", "pre-market", "opening bell", "opening for", "gift nifty", "volume gainers",
+                "share market live", "stock market live", "live updates on", "latest share market news",
+                "market live updates", "sensex today live", "nifty today live", "closing bell live",
+                "gold price", "silver etf", "gold, silver", "mcx gold", "gold rate", "silver rate",
+                "price prediction",
+            )
+            stopwords = {
+                "a", "an", "the", "of", "in", "on", "at", "to", "for", "and", "or", "with", "amid",
+                "ahead", "as", "by", "from", "is", "are", "was", "after", "before", "over", "under",
+                "today", "latest", "india", "indian", "points", "pts", "ends", "closes", "gain", "gains",
+            }
+
+            def _headline_tokens(text: str) -> set:
+                words = ["".join(ch for ch in w if ch.isalnum()) for w in text.lower().split()]
+                return {w for w in words if len(w) >= 2 and w not in stopwords}
+
+            def _is_near_dup(title_str: str, seen_sets: list, seen_slugs_set: set) -> bool:
+                t_l = title_str.lower()
+                s_slug = "".join(c for c in t_l if c.isalnum())[:35]
+                if not s_slug or len(s_slug) < 8 or s_slug in seen_slugs_set:
+                    return True
+                toks = _headline_tokens(title_str)
+                if len(toks) >= 3:
+                    for prev_toks in seen_sets:
+                        if not prev_toks:
+                            continue
+                        inter = len(toks & prev_toks)
+                        min_len = min(len(toks), len(prev_toks))
+                        if min_len > 0 and (inter / min_len) >= 0.55:
+                            return True
+                seen_slugs_set.add(s_slug)
+                seen_sets.append(toks)
+                return False
+
             trusted_sources = (
                 "ndtv", "businessline", "economic times", "livemint", "moneycontrol",
                 "reuters", "cnbc", "financial express", "business standard", "rediff", "the hindu",
@@ -324,15 +358,14 @@ async def fetch_global_news_summary() -> list:
                 items = resp.json().get("news_results", [])
                 candidates = []
                 seen = set()
+                seen_token_sets = []
                 for nr in items:
                     title = clean_headline_text(nr.get("title", ""))
                     t_low = title.lower()
                     if any(sp in t_low for sp in skip_phrases):
                         continue
-                    slug = "".join(c for c in t_low if c.isalnum())[:35]
-                    if not title or len(slug) < 8 or slug in seen:
+                    if not title or _is_near_dup(title, seen_token_sets, seen):
                         continue
-                    seen.add(slug)
                     src = nr.get("source", "Market News")
                     sent = classify_news_sentiment(title)
                     emoji = "🟢" if sent == "Bullish" else ("🔴" if sent == "Bearish" else "⚪")
@@ -361,6 +394,15 @@ async def fetch_global_news_summary() -> list:
                 source = n.get("source", "Market News")
                 sentiment = n.get("sentiment", "Neutral")
                 title = n.get("title", "")
+                t_low = title.lower()
+                if any(sp in t_low for sp in (
+                    "early trading", "pre-market", "opening bell", "opening for", "gift nifty", "volume gainers",
+                    "share market live", "stock market live", "live updates on", "latest share market news",
+                    "market live updates", "sensex today live", "nifty today live", "closing bell live",
+                    "gold price", "silver etf", "gold, silver", "mcx gold", "gold rate", "silver rate",
+                    "price prediction",
+                )):
+                    continue
                 emoji = "🟢" if sentiment == "Bullish" else ("🔴" if sentiment == "Bearish" else "⚪")
                 rss_formatted.append({
                     "source": source,
@@ -373,12 +415,27 @@ async def fetch_global_news_summary() -> list:
     # Keep all SerpAPI headlines first (priority, no cut), then append 2 distinct RSS headlines
     combined = list(serp_formatted)
     seen_slugs = {"".join(c for c in item["title"].lower() if c.isalnum())[:35] for item in combined}
+    rss_stopwords = {
+        "a", "an", "the", "of", "in", "on", "at", "to", "for", "and", "or", "with", "amid",
+        "ahead", "as", "by", "from", "is", "are", "was", "after", "before", "over", "under",
+        "today", "latest", "india", "indian", "points", "pts", "ends", "closes", "gain", "gains",
+    }
+    combined_token_sets = [
+        {"".join(ch for ch in w if ch.isalnum()) for w in item["title"].lower().split() if len(w) >= 2 and "".join(ch for ch in w if ch.isalnum()) not in rss_stopwords}
+        for item in combined
+    ]
     rss_added = 0
     rss_cap = 2 if combined else 3
     for item in rss_formatted:
         slug = "".join(c for c in item["title"].lower() if c.isalnum())[:35]
-        if slug and slug not in seen_slugs:
+        toks = {"".join(ch for ch in w if ch.isalnum()) for w in item["title"].lower().split() if len(w) >= 2 and "".join(ch for ch in w if ch.isalnum()) not in rss_stopwords}
+        is_dup = (not slug) or (slug in seen_slugs) or any(
+            (len(toks & prev) / min(len(toks), len(prev))) >= 0.55
+            for prev in combined_token_sets if prev and toks
+        )
+        if not is_dup:
             seen_slugs.add(slug)
+            combined_token_sets.append(toks)
             combined.append(item)
             rss_added += 1
             if rss_added >= rss_cap:
