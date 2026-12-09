@@ -1380,53 +1380,146 @@ def calculate_historical_pe_bands(ticker_symbol: str, stock_obj=None) -> dict:
         if (trailing_eps is None or trailing_eps <= 0) and current_pe and current_pe > 0:
             trailing_eps = current_price / current_pe
 
-        # 2. Extract historical EPS points from annual or quarterly financials
-        financials = stock.financials
-        q_financials = stock.quarterly_financials
-        
-        eps_row = None
-        if not financials.empty and "Diluted EPS" in financials.index:
-            eps_row = financials.loc["Diluted EPS"]
-        elif not financials.empty and "Basic EPS" in financials.index:
-            eps_row = financials.loc["Basic EPS"]
-            
-        if eps_row is None or eps_row.empty:
-            if not q_financials.empty and "Diluted EPS" in q_financials.index:
-                eps_row = q_financials.loc["Diluted EPS"]
-            elif not q_financials.empty and "Basic EPS" in q_financials.index:
-                eps_row = q_financials.loc["Basic EPS"]
-                
-        # 3. Clean and map historical EPS points, skipping NaNs or invalid numbers
-        eps_dates = []
-        eps_values = []
-        if eps_row is not None and not eps_row.empty:
-            for d, val in zip(eps_row.index, eps_row.values):
-                if pd.isna(val) or val is None or val <= 0:
-                    continue
-                if isinstance(d, str):
-                    eps_dates.append(pd.to_datetime(d).replace(tzinfo=None))
-                else:
-                    eps_dates.append(d.replace(tzinfo=None))
-                eps_values.append(float(val))
-                
-        # 4. Integrate the fresh current trailing EPS to bridge the latest gap
-        if trailing_eps and trailing_eps > 0:
-            today_naive = datetime.now()
-            # If our series lacks a recent point, append today's trailing EPS
-            if not eps_dates or (today_naive - max(eps_dates)).days > 120:
-                eps_dates.append(today_naive)
-                eps_values.append(float(trailing_eps))
-                
-        # 5. Build eps_series; fall back to a growth-discounted curve to prevent Look-Ahead Bias
-        if eps_dates:
+        # 2. Extract historical EPS points:
+        #    Priority 1: Screener cached_financial_statements (rolling 4Q TTM + annual Consolidated EPS)
+        #    Priority 2: yfinance stock.financials / stock.quarterly_financials
+        eps_map = {}
+        base_sym = ticker_symbol.split(".")[0].strip().upper()
+        try:
+            import json
+            _db_dir = os.environ.get("DATABASE_DIR", os.path.join(os.path.dirname(__file__), "data"))
+            _db_path = os.path.join(_db_dir, "watchlist_database.db")
+            if os.path.exists(_db_path):
+                conn_fs = sqlite3.connect(_db_path)
+                cur_fs = conn_fs.cursor()
+                row_fs = cur_fs.execute(
+                    "SELECT data_json FROM cached_financial_statements WHERE symbol = ? AND view = ?",
+                    (base_sym, "consolidated"),
+                ).fetchone()
+                if not row_fs:
+                    row_fs = cur_fs.execute(
+                        "SELECT data_json FROM cached_financial_statements WHERE symbol = ? AND view = ?",
+                        (base_sym, "standalone"),
+                    ).fetchone()
+                conn_fs.close()
+
+                if row_fs and row_fs[0]:
+                    fs_json = json.loads(row_fs[0])
+                    _month_end_day = {"Jan": 31, "Feb": 28, "Mar": 31, "Apr": 30, "May": 31, "Jun": 30,
+                                      "Jul": 31, "Aug": 31, "Sep": 30, "Oct": 31, "Nov": 30, "Dec": 31}
+
+                    def _parse_scr_period(lbl):
+                        parts = str(lbl or "").strip().split()
+                        if len(parts) == 2 and parts[0][:3].title() in _month_end_day:
+                            m_str = parts[0][:3].title()
+                            try:
+                                yr = int(parts[1])
+                                m_num = datetime.strptime(m_str, "%b").month
+                                return datetime(yr, m_num, _month_end_day[m_str])
+                            except Exception:
+                                return None
+                        return None
+
+                    def _extract_eps_pairs(section_dict):
+                        if not isinstance(section_dict, dict):
+                            return []
+                        hdrs = [str(h).strip() for h in (section_dict.get("headers") or []) if str(h).strip()]
+                        eps_vals = None
+                        for r in (section_dict.get("rows") or []):
+                            if "eps" in str(r.get("label", "")).lower():
+                                eps_vals = r.get("values") or []
+                                break
+                        if not hdrs or not eps_vals:
+                            return []
+                        n = min(len(hdrs), len(eps_vals))
+                        return list(zip(hdrs[-n:], eps_vals[-n:]))
+
+                    # 2a. Annual Profit & Loss EPS (covers full 5Y+ horizon)
+                    ttm_scr = None
+                    for h_lbl, v_raw in _extract_eps_pairs(fs_json.get("profit_loss", {})):
+                        try:
+                            v_f = float(v_raw)
+                        except Exception:
+                            continue
+                        if v_f <= 0 or pd.isna(v_f):
+                            continue
+                        if h_lbl.upper() == "TTM":
+                            ttm_scr = v_f
+                            continue
+                        dt_p = _parse_scr_period(h_lbl)
+                        if dt_p:
+                            eps_map[dt_p] = v_f
+
+                    # 2b. Rolling 4-Quarter TTM EPS from Quarterly Results
+                    q_points = []
+                    for h_lbl, v_raw in _extract_eps_pairs(fs_json.get("quarters", {})):
+                        try:
+                            v_f = float(v_raw)
+                        except Exception:
+                            continue
+                        if pd.isna(v_f):
+                            continue
+                        dt_q = _parse_scr_period(h_lbl)
+                        if dt_q:
+                            q_points.append((dt_q, v_f))
+                    q_points.sort(key=lambda x: x[0])
+                    for i in range(3, len(q_points)):
+                        ttm_q = sum(q_points[j][1] for j in range(i - 3, i + 1))
+                        if ttm_q > 0:
+                            eps_map[q_points[i][0]] = round(ttm_q, 2)
+
+                    if ttm_scr and ttm_scr > 0:
+                        today_naive = datetime.now()
+                        if not eps_map or (today_naive - max(eps_map.keys())).days > 90:
+                            eps_map[today_naive] = ttm_scr
+        except Exception:
+            pass
+
+        eps_dates = sorted(eps_map.keys())
+        eps_values = [eps_map[d] for d in eps_dates]
+
+        # Priority 2: yfinance fallback if Screener EPS history is unavailable
+        if len(eps_dates) < 2:
+            financials = stock.financials
+            q_financials = stock.quarterly_financials
+
+            eps_row = None
+            if not financials.empty and "Diluted EPS" in financials.index:
+                eps_row = financials.loc["Diluted EPS"]
+            elif not financials.empty and "Basic EPS" in financials.index:
+                eps_row = financials.loc["Basic EPS"]
+
+            if eps_row is None or eps_row.empty:
+                if not q_financials.empty and "Diluted EPS" in q_financials.index:
+                    eps_row = q_financials.loc["Diluted EPS"]
+                elif not q_financials.empty and "Basic EPS" in q_financials.index:
+                    eps_row = q_financials.loc["Basic EPS"]
+
+            if eps_row is not None and not eps_row.empty:
+                for d, val in zip(eps_row.index, eps_row.values):
+                    if pd.isna(val) or val is None or val <= 0:
+                        continue
+                    dt_yf = pd.to_datetime(d).replace(tzinfo=None) if isinstance(d, str) else d.replace(tzinfo=None)
+                    if dt_yf not in eps_map:
+                        eps_map[dt_yf] = float(val)
+
+            # Integrate fresh trailing EPS only if we have >= 1 historical point (avoid stamping 1 value across 5Y)
+            if trailing_eps and trailing_eps > 0 and eps_map:
+                today_naive = datetime.now()
+                if (today_naive - max(eps_map.keys())).days > 120:
+                    eps_map[today_naive] = float(trailing_eps)
+
+            eps_dates = sorted(eps_map.keys())
+            eps_values = [eps_map[d] for d in eps_dates]
+
+        # 5. Build eps_series; require >= 2 points or fall back to 12% growth-discounted curve
+        if len(eps_dates) >= 2:
             eps_series = pd.Series(eps_values, index=eps_dates).sort_index()
         else:
-            # If no historical EPS points exist, reconstruct using a realistic 12% annual EPS growth discount
-            base_eps = trailing_eps or (current_price / 25.0)
+            base_eps = trailing_eps or (eps_values[0] if eps_values else (current_price / 25.0))
             reconstructed_vals = []
             reconstructed_dates = []
             for i in range(5):
-                # base_eps * ((1 - 0.12) ** i)
                 discounted = base_eps * (0.88 ** i)
                 reconstructed_vals.append(discounted)
                 reconstructed_dates.append(datetime.now() - timedelta(days=365*i))
