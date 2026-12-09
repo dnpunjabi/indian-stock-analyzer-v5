@@ -7701,11 +7701,6 @@ function renderStockDashboard(p) {
         }, 2000);
     }
 
-    // Auto-load Google SGE AI Overview Card
-    if (typeof loadGoogleAIOverviewCard === 'function' && p && p.ticker) {
-        loadGoogleAIOverviewCard(p.ticker);
-    }
-
     // Populate Corporate Business Summary Collapsible Card (Two-Column Layout)
     const sectorVal = p.sector || 'N/A';
     const capVal = p.cap_type ? (p.cap_type.toUpperCase() + ' CAP') : 'N/A';
@@ -9039,9 +9034,6 @@ function renderStockDashboard(p) {
         });
     }
     loadPortfolioNewsImpact(p.ticker, false, false);
-    if (window.loadGoogleAIOverviewCard) {
-        window.loadGoogleAIOverviewCard(p.ticker, false);
-    }
     // Initial fetch of the default chart duration (1 year daily)
     fetchAndRenderChart();
 
@@ -23802,14 +23794,6 @@ function setupAnalyzerSubtabs() {
             }
 
             const activeSubtab = btn.getAttribute('data-subtab');
-
-            if (activeSubtab === 'ai-overview') {
-                if (activeStockProfile && activeStockProfile.ticker) {
-                    loadGoogleAIOverviewCard(activeStockProfile.ticker);
-                } else {
-                    showToast("Please load a stock analyzer profile first.", "warning");
-                }
-            }
 
             if (activeSubtab === 'volume') {
                 if (activeStockProfile && activeStockProfile.ticker) {
