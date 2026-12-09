@@ -38954,7 +38954,8 @@ async function loadPortfolioNewsImpact(symbol, forceRefresh = false, runLLM = fa
         if (!res.ok) throw new Error("Failed to fetch news impact API");
         const data = await res.json();
 
-        if (!data.news_items || data.news_items.length === 0) {
+        const hasUpcoming = Array.isArray(data.upcoming_events) && data.upcoming_events.length > 0;
+        if ((!data.news_items || data.news_items.length === 0) && !hasUpcoming) {
             newsFeed.innerHTML = '<div style="padding:20px; text-align: center; width: 100%; color: var(--text-muted); font-size:11px;">No news catalysts identified for this ticker recently.</div>';
             if (countAll) countAll.innerText = '0';
             if (countPositive) countPositive.innerText = '0';
@@ -38977,7 +38978,7 @@ async function loadPortfolioNewsImpact(symbol, forceRefresh = false, runLLM = fa
         if (newsDiagnostics) {
             if (data.has_audit) {
                 const timeStr = data.updated_at ? data.updated_at.split(' ')[1] : "";
-                newsDiagnostics.innerText = `Engine: " + (window.llmConfig ? window.llmConfig.fast_label : "AI") + " | Refreshed: ${timeStr || "Just Now"}`;
+                newsDiagnostics.innerText = `Engine: ${window.llmConfig ? window.llmConfig.fast_label : "AI"} | Refreshed: ${timeStr || "Just Now"}`;
             } else {
                 newsDiagnostics.innerText = "Engine: RSS | AI Audit Pending";
             }
@@ -39026,6 +39027,30 @@ async function loadPortfolioNewsImpact(symbol, forceRefresh = false, runLLM = fa
 
         newsFeed.innerHTML = '';
         newsFeed.dataset.hasAudit = data.has_audit ? 'true' : 'false';
+
+        if (hasUpcoming) {
+            const upcomingStrip = document.createElement('div');
+            upcomingStrip.style.cssText = `
+                background: rgba(59, 130, 246, 0.08);
+                border: 1px solid rgba(59, 130, 246, 0.25);
+                border-radius: 8px;
+                padding: 10px 14px;
+                margin-bottom: 14px;
+                display: flex;
+                flex-wrap: wrap;
+                align-items: center;
+                gap: 8px;
+                font-size: 12px;
+            `;
+            const itemsHtml = data.upcoming_events.map(ev => `
+                <span style="display:inline-flex; align-items:center; gap:6px; background:rgba(255,255,255,0.05); border:1px solid var(--border-glass); padding:3px 9px; border-radius:6px; color:var(--text-primary);">
+                    <span style="color:#60a5fa; font-weight:700;">📅 ${ev.date}</span>
+                    <span>${ev.title}</span>
+                </span>
+            `).join('');
+            upcomingStrip.innerHTML = `<span style="color:#93c5fd; font-weight:700; text-transform:uppercase; letter-spacing:0.04em; font-size:11px;">Upcoming Catalysts:</span> ${itemsHtml}`;
+            newsFeed.appendChild(upcomingStrip);
+        }
 
         if (!data.has_audit) {
             const banner = document.createElement('div');
@@ -39124,6 +39149,7 @@ async function loadPortfolioNewsImpact(symbol, forceRefresh = false, runLLM = fa
                     <a href="${item.link || '#'}" target="_blank" style="text-decoration:none; color:inherit; font-size:12.5px; font-weight:700; line-height:1.45; color:var(--text-primary); display:block; cursor:pointer;">
                         ${item.title}
                     </a>
+                    ${data.has_audit && item.correlation_summary ? `<p style="margin: 6px 0 0 0; font-size: 11.5px; line-height: 1.45; color: var(--text-secondary);">${item.correlation_summary}</p>` : ''}
                 </div>
             `;
 

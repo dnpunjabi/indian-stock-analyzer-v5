@@ -14915,6 +14915,7 @@ async def get_news_impact(symbol: str, refresh: bool = False, run_llm: bool = Fa
                             "symbol": sym,
                             "sentiment_index": parsed_json.get("sentiment_index", 50.0),
                             "news_items": parsed_json.get("news_items", []),
+                            "upcoming_events": parsed_json.get("upcoming_events", []),
                             "updated_at": row["updated_at"],
                             "cached": True,
                             "has_audit": parsed_json.get("has_audit", True)
@@ -14926,18 +14927,16 @@ async def get_news_impact(symbol: str, refresh: bool = False, run_llm: bool = Fa
         anomaly_data = await asyncio.to_thread(calculate_abnormal_returns, sym, 30)
         anomalies_list = anomaly_data.get("anomalies", [])
         
-        # 1. Fetch Google News RSS (Indian targets)
-        search_query = sym.split('.')[0] + " stock news"
-        google_news = await asyncio.to_thread(fetch_google_news_rss, search_query)
-        
-        # 2. Fetch earlier version news feed (profile news + fallbacks)
+        # 1. Fetch profile news & company name
         yf_news = []
+        comp_name = sym.split('.')[0]
         try:
             from backend.financial_utils import get_complete_financial_profile
             # Force cache bypass if refresh toggle was explicitly requested
             profile = get_complete_financial_profile(sym, bypass_db_cache=refresh)
+            comp_name = profile.get("name") or profile.get("company_name") or comp_name
             raw_yf = profile.get("news", [])
-            for item in raw_yf[:4]:
+            for item in raw_yf[:6]:
                 yf_news.append({
                     "title": item.get("title") or "Corporate Expansion Update",
                     "link": item.get("link") or "",
@@ -14946,12 +14945,32 @@ async def get_news_impact(symbol: str, refresh: bool = False, run_llm: bool = Fa
                 })
         except Exception as yf_err:
             print(f"Error fetching profile news inside impact: {yf_err}")
+
+        # 2. Fetch company-verified recent news via catalyst_scraper (SerpApi / Google News RSS)
+        verified_news = []
+        try:
+            from backend.catalyst_scraper import fetch_stock_news_headlines
+            verified_news, _ = await asyncio.to_thread(
+                fetch_stock_news_headlines,
+                comp_name,
+                sym,
+                6,
+                True,
+                30
+            )
+        except Exception as cs_err:
+            print(f"Error in fetch_stock_news_headlines inside impact: {cs_err}")
+            search_query = sym.split('.')[0] + " stock news"
+            verified_news = await asyncio.to_thread(fetch_google_news_rss, search_query)
             
-        # 3. Filter by last 30 days and Parse dates
+        # 3. Separate upcoming corporate events (> today) from last 30 days news
         parsed_news = []
-        one_month_ago = datetime.now() - timedelta(days=30)
+        upcoming_events = []
+        now_dt = datetime.now()
+        end_of_today = now_dt.replace(hour=23, minute=59, second=59, microsecond=999999)
+        one_month_ago = now_dt - timedelta(days=30)
         
-        for item in yf_news + google_news:
+        for item in verified_news + yf_news:
             date_str = item.get("date")
             parsed_dt = None
             if date_str:
@@ -14969,13 +14988,18 @@ async def get_news_impact(symbol: str, refresh: bool = False, run_llm: bool = Fa
             
             # Default to now if not parseable
             if not parsed_dt:
-                parsed_dt = datetime.now()
+                parsed_dt = now_dt
                 
-            # Filter: discard if older than 30 days
-            if parsed_dt >= one_month_ago:
+            item["date"] = parsed_dt.strftime("%Y-%m-%d")
+            if parsed_dt > end_of_today:
+                upcoming_events.append({
+                    "title": item.get("title", ""),
+                    "date": item["date"],
+                    "source": item.get("source") or item.get("publisher") or "NSE Corporate Event Calendar",
+                    "link": item.get("link") or "#"
+                })
+            elif parsed_dt >= one_month_ago:
                 item["parsed_date"] = parsed_dt
-                # Standardize the date field for response consistency
-                item["date"] = parsed_dt.strftime("%Y-%m-%d")
                 parsed_news.append(item)
                 
         # Sort by date descending (newest first)
@@ -15002,10 +15026,11 @@ async def get_news_impact(symbol: str, refresh: bool = False, run_llm: bool = Fa
                 "symbol": sym,
                 "sentiment_index": 50.0,
                 "news_items": [],
+                "upcoming_events": upcoming_events,
                 "updated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
                 "cached": False,
                 "has_audit": False,
-                "error": "No news items found."
+                "error": "No recent news items found." if not upcoming_events else None
             }
             
         # Fast Path: If LLM analysis is not requested, immediately return raw headlines
@@ -15040,6 +15065,7 @@ async def get_news_impact(symbol: str, refresh: bool = False, run_llm: bool = Fa
                 "symbol": sym,
                 "sentiment_index": 50.0,
                 "news_items": raw_items,
+                "upcoming_events": upcoming_events,
                 "updated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
                 "cached": False,
                 "has_audit": False
@@ -15110,6 +15136,7 @@ async def get_news_impact(symbol: str, refresh: bool = False, run_llm: bool = Fa
             updated_news_items.append(item)
             
         synthesis_payload["news_items"] = updated_news_items
+        synthesis_payload["upcoming_events"] = upcoming_events
         synthesis_payload["has_audit"] = True
         
         now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -15127,6 +15154,7 @@ async def get_news_impact(symbol: str, refresh: bool = False, run_llm: bool = Fa
             "symbol": sym,
             "sentiment_index": synthesis_payload.get("sentiment_index", 50.0),
             "news_items": synthesis_payload.get("news_items", []),
+            "upcoming_events": upcoming_events,
             "updated_at": now_str,
             "cached": False,
             "has_audit": True
