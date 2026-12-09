@@ -438,7 +438,7 @@ def generate_valuation_expectations(
                 data = json.loads(row["payload_json"])
                 # Sanity guard: discard stale cache missing dual hurdles, layman summary, or with outdated EPS
                 is_valid = (
-                    data.get("engine_version") == 3
+                    data.get("engine_version") == 4
                     and "dual_growth_hurdles" in data
                     and "layman_summary" in data
                     and data.get("current_pe", 0) > 0
@@ -669,17 +669,26 @@ def generate_valuation_expectations(
             f"({hist_growth}%/yr). Base Case expects +{base_scenario['cagr_pct']}% p.a. over 5 years. Accumulate during market pullbacks."
         )
     else:
-        layman_headline = (
-            "🔴 Plain English: Modest Growth Hurdle vs Weak History — Execution Risk"
-            if (pe_current <= 16.0 and implied_growth_flat < 10.0)
-            else "🔴 Plain English: Priced for Perfection — Vulnerable to De-Rating"
-        )
-        layman_verdict_badge = "High Expectations / Cautious"
-        growth_adj = "above-trend" if implied_growth_flat < 10.0 else "aggressive"
-        layman_takeaway = (
-            f"The market demands {growth_adj} profit growth ({implied_growth_flat}%/yr vs historical {hist_growth}%/yr) to justify current prices. "
-            f"Any earnings slowdown risks multiple compression. Prefer waiting for a price correction."
-        )
+        if pe_current > 32.0 and implied_growth_flat <= hist_growth:
+            layman_headline = "🔴 Plain English: Rich Multiple — Vulnerable to De-Rating"
+            layman_verdict_badge = "Rich Valuation / Multiple Risk"
+            layman_takeaway = (
+                f"At {pe_current:.1f}x P/E, the stock is priced with zero multiple cushion. Even though the {implied_growth_flat}%/yr growth hurdle "
+                f"is below historical {hist_growth}%/yr, any slowdown risks sharp P/E contraction (Bear Case: {bear_scenario['cagr_pct']}% p.a.). "
+                f"Prefer waiting for a price correction."
+            )
+        else:
+            layman_headline = (
+                "🔴 Plain English: Modest Growth Hurdle vs Weak History — Execution Risk"
+                if (pe_current <= 16.0 and implied_growth_flat < 10.0)
+                else "🔴 Plain English: Priced for Perfection — Vulnerable to De-Rating"
+            )
+            layman_verdict_badge = "High Expectations / Cautious"
+            growth_adj = "above-trend" if implied_growth_flat < 10.0 else "aggressive"
+            layman_takeaway = (
+                f"The market demands {growth_adj} profit growth ({implied_growth_flat}%/yr vs historical {hist_growth}%/yr) to justify current prices. "
+                f"Any earnings slowdown risks multiple compression. Prefer waiting for a price correction."
+            )
 
     if is_lending_fin:
         cfo_plain = f"Lending Franchise Capital Check ({audit_label}): For Banks & NBFCs, operating cash flow reflects loan book growth rather than earnings quality. Key quality check is ROE ({roe:.1f}%)."
@@ -852,7 +861,7 @@ def generate_valuation_expectations(
         )
 
     result_payload = {
-        "engine_version": 3,
+        "engine_version": 4,
         "symbol": base_sym,
         "company_name": comp_name,
         "cmp": cmp_val,
