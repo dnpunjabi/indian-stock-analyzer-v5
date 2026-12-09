@@ -102,13 +102,14 @@ def run_local_fallback_analysis(p: dict, horizon: str, risk: str) -> dict:
         horizon_cap, horizon_floor = 0.45, 0.12   # Long-term: allow up to 45% (3-year CAGR)
 
     if margin < 0.0 or "SELL" in str(rec).upper():
-        target_upside = max(-0.25, min(0.05, (margin / 100.0) * 0.6))
+        target_upside = max(-0.20, min(0.05, (margin / 100.0) * 0.5))
     else:
         base_upside = max(0.05, min(0.38, (margin / 100.0) * 0.8 + 0.08))
         target_upside = max(horizon_floor, min(horizon_cap, base_upside * upside_mult))
 
     target_val = curr_price * (1 + target_upside)
-    stop_loss_val = curr_price * (1 - max(0.08, min(0.18, 0.10 * beta * stoploss_mult)))
+    stop_pct = max(0.08, min(0.18, 0.10 * beta * stoploss_mult))
+    stop_loss_val = curr_price * (1 - stop_pct)
     
     # Accumulation suggested price bands (anchor below CMP if overvalued)
     intrinsic_val = safe_float(p.get("dcf_model", {}).get("intrinsic_value"), curr_price)
@@ -116,6 +117,8 @@ def run_local_fallback_analysis(p: dict, horizon: str, risk: str) -> dict:
         buy_anchor = min(curr_price * 0.92, intrinsic_val * 0.95)
         buy_low = buy_anchor * 0.95
         buy_high = buy_anchor
+        # Ensure Stop Loss sits below Buy Range & Target (Stop Loss < Buy < Target)
+        stop_loss_val = min(stop_loss_val, buy_low * 0.95, target_val * 0.92)
     else:
         buy_low = curr_price * 0.95
         buy_high = curr_price * 1.02
@@ -554,11 +557,12 @@ async def run_cio_parent_agent(query: str, horizon: str, risk_profile: str, cust
 
     curr_price = safe_float(profile["fundamentals"]["current_price"], 100.0)
     margin = safe_float(profile["dcf_model"]["margin_of_safety"], 15.0)
-    beta = safe_float(profile.get("consensus", {}).get("beta"), 1.0)
+    beta = safe_float(
+        profile.get("capm_risk_nifty50", {}).get("beta") or profile.get("consensus", {}).get("beta"),
+        1.0
+    )
     if beta <= 0:
         beta = 1.0
-    
-    base_upside_cio = max(0.12, min(0.38, (margin / 100.0) * 0.8 + 0.08))
     
     risk_lower_target = risk_profile.lower()
     if "conservative" in risk_lower_target:
@@ -576,9 +580,26 @@ async def run_cio_parent_agent(query: str, horizon: str, risk_profile: str, cust
     else:
         horizon_cap_cio, horizon_floor_cio = 0.45, 0.12
     
-    target_upside = max(horizon_floor_cio, min(horizon_cap_cio, base_upside_cio * upside_mult_cio))
-    target_val = curr_price * (1 + target_upside)
+    # Prefer the CIO LLM's own suggested sell range upper bound if valid, so 12M Target aligns with the thesis
+    import re as _re
+    sell_nums = _re.findall(r'\d+(?:\.\d+)?', str(decision.get("suggested_sell_price_range", "")).replace(",", ""))
+    buy_nums = _re.findall(r'\d+(?:\.\d+)?', str(decision.get("suggested_buy_price_range", "")).replace(",", ""))
+    if sell_nums:
+        target_val = float(sell_nums[-1])
+    elif margin < 0.0 or "SELL" in str(blended_rec).upper():
+        target_upside = max(-0.20, min(0.05, (margin / 100.0) * 0.5))
+        target_val = curr_price * (1 + target_upside)
+    else:
+        base_upside_cio = max(0.05, min(0.38, (margin / 100.0) * 0.8 + 0.08))
+        target_upside = max(horizon_floor_cio, min(horizon_cap_cio, base_upside_cio * upside_mult_cio))
+        target_val = curr_price * (1 + target_upside)
+
     stop_loss_val = curr_price * (1 - max(0.08, min(0.18, 0.10 * beta * stoploss_mult_cio)))
+    if buy_nums:
+        buy_low_cio = min(float(x) for x in buy_nums)
+        stop_loss_val = min(stop_loss_val, buy_low_cio * 0.96, target_val * 0.92)
+    else:
+        stop_loss_val = min(stop_loss_val, target_val * 0.92)
     
     decision["target_12m"] = round(safe_float(target_val, curr_price * 1.15))
     decision["stop_loss_12m"] = round(safe_float(stop_loss_val, curr_price * 0.88))

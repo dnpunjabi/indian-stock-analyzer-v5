@@ -4459,7 +4459,7 @@ def _build_financial_profile(ticker_query: str) -> dict:
             beta = 1.0
         rec_action = str(scoring_result.get("action", "HOLD")).upper()
         if margin < 0.0 or "SELL" in rec_action:
-            target_upside = max(-0.25, min(0.05, (margin / 100.0) * 0.6))
+            target_upside = max(-0.20, min(0.05, (margin / 100.0) * 0.5))
         else:
             base_upside = max(0.05, min(0.38, (margin / 100.0) * 0.8 + 0.08))
             target_upside = max(0.08, min(0.30, base_upside))
@@ -4471,6 +4471,7 @@ def _build_financial_profile(ticker_query: str) -> dict:
             buy_anchor = min(current_price * 0.92, intrinsic_val * 0.95)
             buy_low = buy_anchor * 0.95
             buy_high = buy_anchor
+            stop_loss_val = min(stop_loss_val, buy_low * 0.95, target_val * 0.92)
         else:
             buy_low = current_price * 0.95
             buy_high = current_price * 1.02

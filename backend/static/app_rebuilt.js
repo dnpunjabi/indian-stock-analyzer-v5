@@ -5248,9 +5248,10 @@ function renderStockDashboard(p) {
     const buyVal = parseRangeVal(buyRangeStr, basePrice * 0.95, 'mid');
     const sellVal = parseRangeVal(sellRangeStr, basePrice * 1.05, 'low');
 
-    // Bounds of the spectrum: from Stop Loss to 12M Target
-    const minBound = Math.min(stopLossVal, basePrice) * 0.95;
-    const maxBound = Math.max(targetVal, basePrice) * 1.05;
+    // Bounds of the spectrum: include all markers so none clamp off the edges
+    const allBounds = [stopLossVal, buyVal, sellVal, targetVal, basePrice].filter(v => typeof v === 'number' && !isNaN(v) && v > 0);
+    const minBound = Math.min(...allBounds) * 0.95;
+    const maxBound = Math.max(...allBounds) * 1.05;
     const boundRange = maxBound - minBound;
 
     const getPct = (val) => {
