@@ -11038,6 +11038,7 @@
                                     <span id="card-val-layman-badge" style="font-size: 10.5px; padding: 1px 7px; border-radius: 10px; font-weight: 700; background: rgba(16, 185, 129, 0.15); color: #34d399;">--</span>
                                 </div>
                                 <div id="card-val-layman-takeaway">Analyzing valuation margin of safety...</div>
+                                <div id="card-val-return-math" style="margin-top: 6px; padding-top: 6px; border-top: 1px dashed rgba(255,255,255,0.08); font-size: 12px; color: var(--text-primary, #e2e8f0); font-weight: 600;"></div>
                             </div>
 
                             <!-- Reverse DCF Beginner's Guide Accordion (Desktop & Mobile) -->
@@ -11070,6 +11071,7 @@
                                             Your estimated yearly return over 5 years. Compare against a ~12% Nifty/equity benchmark—and check the Bear Case to see downside risk.
                                         </div>
                                     </div>
+                                    <div id="reverse-dcf-live-walkthrough" style="display: none; flex-direction: column; gap: 5px; padding: 9px 11px; border-radius: 6px; background: rgba(16, 185, 129, 0.04); border: 1px solid rgba(16, 185, 129, 0.22); font-size: 12px; line-height: 1.45;"></div>
                                 </div>
                             </div>
                         </div>
@@ -18646,7 +18648,7 @@
     <script src="academy_prompts.js"></script>
     <script src="layman_details.js"></script>
     <script src="export_manager.js?v=5.0.1"></script>
-    <script src="app.js?v=5.5.9"></script>
+    <script src="app.js?v=5.6.0"></script>
 
     <!-- Modernization CDNs -->
     <script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js"></script>
@@ -19376,6 +19378,14 @@
                                 </tbody>
                             </table>
                         </div>
+                    </div>
+
+                    <!-- Step-by-Step Return Math & Standard DCF Cross-Check -->
+                    <div id="val-modal-walkthrough-block" style="display: none; background: var(--bg-card-sub, rgba(255, 255, 255, 0.02)); border: 1px solid rgba(16, 185, 129, 0.25); border-radius: 12px; padding: 14px 16px; border-left: 4px solid #10b981;">
+                        <div style="font-size: 11px; font-weight: 800; text-transform: uppercase; color: #34d399; letter-spacing: 0.6px; margin-bottom: 8px; display: flex; align-items: center; gap: 6px;">
+                            <span>💡</span> Step-by-Step Return Math &amp; Standard DCF Cross-Check
+                        </div>
+                        <div id="val-modal-walkthrough-body" style="display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; line-height: 1.5; color: var(--text-primary, #e2e8f0);"></div>
                     </div>
 
                     <!-- Long-Term Allocation Memo -->

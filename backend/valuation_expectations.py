@@ -335,6 +335,9 @@ def extract_pe_bands_and_profile(symbol: str) -> Dict[str, Any]:
             res["roe_pct"] = float(f.get("roe_pct") or 18.0)
             res["roce_pct"] = float(f.get("roce_pct") or 22.0)
             res["debt_to_equity"] = float(f.get("debt_to_equity") or 0.1)
+            dcf_m = p.get("dcf_model", {}) or {}
+            res["dcf_fair_value"] = float(dcf_m.get("intrinsic_value") or 0.0)
+            res["dcf_margin_pct"] = float(dcf_m.get("margin_of_safety") or 0.0)
 
             # Check fundamentals for real-time live TTM EPS (Pillar 1)
             prof_price = float(f.get("current_price") or 0.0)
@@ -438,7 +441,7 @@ def generate_valuation_expectations(
                 data = json.loads(row["payload_json"])
                 # Sanity guard: discard stale cache missing dual hurdles, layman summary, or with outdated EPS
                 is_valid = (
-                    data.get("engine_version") == 4
+                    data.get("engine_version") == 5
                     and "dual_growth_hurdles" in data
                     and "layman_summary" in data
                     and data.get("current_pe", 0) > 0
@@ -718,13 +721,85 @@ def generate_valuation_expectations(
     else:
         return_plain = f"5-Year Wealth Expectation: Multiple compression poses downside risk ({base_scenario['cagr_pct']}% p.a.) if growth fails to outpace valuation derating."
 
+    base_fut_eps = base_scenario["future_eps"]
+    eps_growth_5y_abs = ((base_fut_eps - eps) / eps * 100.0) if eps > 0 else 0.0
+    pe_shift = base_exit_pe - pe_current
+    if pe_shift <= -1.0:
+        pe_effect_short = f"P/E cooling ({pe_current:.1f}x → {base_exit_pe:.1f}x) trims 5Y return to"
+        pe_effect_detail = (
+            f"Because P/E cools from {pe_current:.1f}x → {base_exit_pe:.1f}x, "
+            f"₹{base_fut_eps:,.0f} × {base_exit_pe:.1f}x = ₹{base_scenario['future_price']:,.0f}, "
+            f"eating into that profit growth and leaving {base_scenario['cagr_pct']:+.1f}% p.a."
+        )
+    elif pe_shift >= 1.0:
+        pe_effect_short = f"P/E expansion ({pe_current:.1f}x → {base_exit_pe:.1f}x) boosts 5Y return to"
+        pe_effect_detail = (
+            f"With P/E expanding from {pe_current:.1f}x → {base_exit_pe:.1f}x, "
+            f"₹{base_fut_eps:,.0f} × {base_exit_pe:.1f}x = ₹{base_scenario['future_price']:,.0f} ({base_scenario['cagr_pct']:+.1f}% p.a.)."
+        )
+    else:
+        pe_effect_short = f"steady P/E ({pe_current:.1f}x → {base_exit_pe:.1f}x) yields"
+        pe_effect_detail = (
+            f"With P/E holding steady ({pe_current:.1f}x → {base_exit_pe:.1f}x), "
+            f"₹{base_fut_eps:,.0f} × {base_exit_pe:.1f}x = ₹{base_scenario['future_price']:,.0f}, "
+            f"so your {base_scenario['cagr_pct']:+.1f}% p.a. return tracks profit growth."
+        )
+
+    return_math_line = (
+        f"Return Math: Profits grow {eps_growth_5y_abs:+.0f}% (₹{eps:,.0f} → ₹{base_fut_eps:,.0f}), "
+        f"and {pe_effect_short} {base_scenario['cagr_pct']:+.1f}% p.a."
+    )
+
+    cash_note = (
+        f"Lending franchise ({cfo_ratio:.1f}% CFO/PAT reflects loan growth; key check is ROE {roe:.1f}%)"
+        if is_lending_fin
+        else f"{cfo_ratio:.1f}% of reported profit became bank cash over 5 years (80%+ is strong; {'decent' if cfo_ratio >= 60 else 'weak'})"
+    )
+    dcf_fv = float(prof_data.get("dcf_fair_value") or 0.0)
+    dcf_mos = float(prof_data.get("dcf_margin_pct") or 0.0)
+    if dcf_fv > 0:
+        if dcf_fv < cmp_val and base_scenario["cagr_pct"] < 10.0:
+            dcf_combined = (
+                f"Both models give the same warning: Standard DCF (Free Cash Flow & EV/EBITDA) says ₹{cmp_val:,.0f} is above fair value "
+                f"(₹{dcf_fv:,.0f}, {dcf_mos:+.1f}% MoS), and Reverse DCF (EPS × Exit P/E) shows why — at {pe_current:.1f}x P/E, "
+                f"even {base_growth}%/yr growth only gives {base_scenario['cagr_pct']:+.1f}% p.a."
+            )
+        elif dcf_fv > cmp_val and base_scenario["cagr_pct"] >= 12.0:
+            dcf_combined = (
+                f"Both models align positively: Standard DCF (Free Cash Flow & EV/EBITDA) sees value at ₹{dcf_fv:,.0f} ({dcf_mos:+.1f}% MoS vs ₹{cmp_val:,.0f}), "
+                f"and Reverse DCF (EPS × Exit P/E) projects {base_scenario['cagr_pct']:+.1f}% p.a. over 5 years."
+            )
+        else:
+            dcf_combined = (
+                f"Standard DCF (Free Cash Flow & EV/EBITDA) estimates today's fair value at ₹{dcf_fv:,.0f} ({dcf_mos:+.1f}% MoS vs ₹{cmp_val:,.0f}), "
+                f"while Reverse DCF (EPS × Exit P/E) projects {base_scenario['cagr_pct']:+.1f}% p.a. over 5 years."
+            )
+    else:
+        dcf_combined = (
+            f"Standard DCF values Free Cash Flow discounted to today, whereas Reverse DCF projects 5-year EPS × Exit P/E "
+            f"({base_scenario['cagr_pct']:+.1f}% p.a. Base Case)."
+        )
+
+    walkthrough_obj = {
+        "today_and_cash": f"Today: EPS ₹{eps:,.0f} × {pe_current:.1f}x P/E = ₹{cmp_val:,.0f}. Cash Realization: {cash_note}.",
+        "implied_vs_hist": f"Implied Growth ({implied_growth_flat}%/yr) vs. Historical ({hist_growth}%/yr): At ₹{cmp_val:,.0f} ({pe_current:.1f}x P/E), the market prices in {implied_growth_flat}%/yr EPS growth if P/E stays flat.",
+        "base_math": f"Base Case (+{base_growth}%/yr EPS growth → ₹{base_fut_eps:,.0f} EPS in 5Y, {eps_growth_5y_abs:+.0f}%): {pe_effect_detail}",
+        "bear_bull_math": (
+            f"Bear Case ({bear_growth:+.1f}%/yr growth, {bear_exit_pe:.1f}x P/E): ₹{bear_scenario['future_price']:,.0f} ({bear_scenario['cagr_pct']:+.1f}% p.a.) | "
+            f"Bull Case ({bull_growth:+.1f}%/yr growth, {bull_exit_pe:.1f}x P/E): ₹{bull_scenario['future_price']:,.0f} ({bull_scenario['cagr_pct']:+.1f}% p.a.)."
+        ),
+        "dcf_cross_check": dcf_combined
+    }
+
     layman_summary_obj = {
         "headline": layman_headline,
         "verdict_badge": layman_verdict_badge,
         "cash_quality": cfo_plain,
         "growth_hurdle": growth_plain,
         "return_outlook": return_plain,
-        "takeaway": layman_takeaway
+        "takeaway": layman_takeaway,
+        "return_math": return_math_line,
+        "walkthrough": walkthrough_obj
     }
 
     # 9. AI Institutional Synthesis (Gemini / Fast Fallback)
@@ -861,7 +936,7 @@ def generate_valuation_expectations(
         )
 
     result_payload = {
-        "engine_version": 4,
+        "engine_version": 5,
         "symbol": base_sym,
         "company_name": comp_name,
         "cmp": cmp_val,

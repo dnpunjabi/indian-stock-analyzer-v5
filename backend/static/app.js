@@ -60806,12 +60806,30 @@ window.loadCardValuationExpectations = async function(symbol) {
             const hlEl = document.getElementById('card-val-layman-headline');
             const bgEl = document.getElementById('card-val-layman-badge');
             const tkEl = document.getElementById('card-val-layman-takeaway');
+            const rmEl = document.getElementById('card-val-return-math');
+            const wtEl = document.getElementById('reverse-dcf-live-walkthrough');
             if (hlEl && ls?.headline) hlEl.textContent = ls.headline;
             if (bgEl && ls?.verdict_badge) bgEl.textContent = ls.verdict_badge;
             if (tkEl && ls?.takeaway) {
                 tkEl.textContent = ls.takeaway;
             } else {
                 verdictEl.textContent = data.margin_of_safety?.verdict || '';
+            }
+            if (rmEl) {
+                rmEl.textContent = ls?.return_math || '';
+                rmEl.style.display = ls?.return_math ? 'block' : 'none';
+            }
+            if (wtEl && ls?.walkthrough) {
+                const wt = ls.walkthrough;
+                wtEl.innerHTML = `
+                    <strong style="color: #34d399; font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em;">Live Stock Walkthrough (${data.symbol || ''})</strong>
+                    <div>• ${wt.today_and_cash || ''}</div>
+                    <div>• ${wt.implied_vs_hist || ''}</div>
+                    <div>• ${wt.base_math || ''}</div>
+                    <div>• ${wt.bear_bull_math || ''}</div>
+                    <div style="margin-top:3px; padding-top:5px; border-top:1px dashed rgba(255,255,255,0.1); color: var(--text-primary); font-weight: 600;">⚖️ ${wt.dcf_cross_check || ''}</div>
+                `;
+                wtEl.style.display = 'flex';
             }
         }
 
@@ -60967,6 +60985,25 @@ window.openValuationExpectationsModal = async function(symbol, forceRefresh = fa
                     <td style="font-weight: 800; color: ${bullCagr >= 0 ? '#34d399' : '#f87171'};">${bullCagr >= 0 ? '+' : ''}${bullCagr}% p.a.</td>
                 </tr>
             `;
+        }
+
+        // 3b. Step-by-Step Return Math & Standard DCF Cross-Check in Modal
+        const modalWtBlock = document.getElementById('val-modal-walkthrough-block');
+        const modalWtBody = document.getElementById('val-modal-walkthrough-body');
+        if (modalWtBlock && modalWtBody) {
+            const wt = data.layman_summary?.walkthrough;
+            if (wt) {
+                modalWtBody.innerHTML = `
+                    <div>• ${wt.today_and_cash || ''}</div>
+                    <div>• ${wt.implied_vs_hist || ''}</div>
+                    <div>• ${wt.base_math || ''}</div>
+                    <div>• ${wt.bear_bull_math || ''}</div>
+                    <div style="margin-top:4px; padding-top:6px; border-top:1px dashed rgba(255,255,255,0.12); font-weight: 600; color: #34d399;">⚖️ ${wt.dcf_cross_check || ''}</div>
+                `;
+                modalWtBlock.style.display = 'block';
+            } else {
+                modalWtBlock.style.display = 'none';
+            }
         }
 
         // 4. Narrative
