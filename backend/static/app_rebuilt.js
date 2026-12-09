@@ -3822,38 +3822,72 @@ function renderPeersTable(peersList) {
         if (targetPe && !isNaN(targetPe) && sectorMedianPe && !isNaN(sectorMedianPe)) {
             peersSummaryBlock.style.display = 'block';
             const peDiff = ((targetPe - sectorMedianPe) / sectorMedianPe) * 100.0;
-            let rating = "aligned with sector averages";
-            let premiumAnalogy = `trading completely in-line with the sector peer median of **${sectorMedianPe.toFixed(1)}** (current P/E of **${targetPe.toFixed(1)}**). Think of this as purchasing standard premium merchandise at its fair market list price.`;
+            let pillText = 'In-Line with Peers';
+            let pillColor = 'var(--color-amber, #f59e0b)';
+            let valuationTakeaway = `Trading in-line with sector peers at <strong>${targetPe.toFixed(1)}x</strong> vs. peer median of <strong>${sectorMedianPe.toFixed(1)}x</strong>.`;
 
             if (peDiff >= 15.0) {
-                rating = "trading at a relative premium";
-                premiumAnalogy = `trading at a **${peDiff.toFixed(1)}% premium** compared to its sector peers (active P/E of **${targetPe.toFixed(1)}** vs peer median of **${sectorMedianPe.toFixed(1)}**). Think of this as paying a markup for a certified brand-name phone compared to generic competitors—investors are bidding up the price, expecting superior earnings quality to justify the premium cost.`;
+                pillText = `+${peDiff.toFixed(1)}% Sector Premium`;
+                pillColor = 'var(--color-amber, #f59e0b)';
+                valuationTakeaway = `Trading at a <strong>${peDiff.toFixed(1)}% premium</strong> to sector peers—investors are pricing in stronger earnings quality and margin durability.`;
             } else if (peDiff <= -15.0) {
-                rating = "trading at a relative discount";
-                premiumAnalogy = `trading at a **${Math.abs(peDiff).toFixed(1)}% discount** compared to its sector peers (active P/E of **${targetPe.toFixed(1)}** vs peer median of **${sectorMedianPe.toFixed(1)}**). Think of this as purchasing high-quality merchandise during a premium clearance sale—paying lower prices for standard operational earnings power.`;
+                pillText = `-${Math.abs(peDiff).toFixed(1)}% Sector Discount`;
+                pillColor = 'var(--color-emerald, #10b981)';
+                valuationTakeaway = `Trading at a <strong>${Math.abs(peDiff).toFixed(1)}% discount</strong> to sector peers—priced below peer median relative to current earnings.`;
             }
 
-            let details = '';
-            if (roceRank) {
-                details += `<li><strong>Profitability (ROCE)</strong>: Ranks <strong>#${roceRank.rank} of ${roceRank.total}</strong> in ROCE.</li>`;
-            }
-            if (debtRank) {
-                const targetDebt = activeStockProfile.fundamentals.debt_equity || 0;
-                details += `<li><strong>Leverage (Debt/Eq)</strong>: Ranks <strong>#${debtRank.rank} of ${debtRank.total}</strong> (current: ${targetDebt.toFixed(2)}).</li>`;
-            }
-            if (npmRank) {
-                details += `<li><strong>Net Profit Margin (NPM)</strong>: Ranks <strong>#${npmRank.rank} of ${npmRank.total}</strong> in Net Profit Margin.</li>`;
-            }
+            const rankColor = (r) => {
+                if (!r || !r.total) return 'var(--text-primary)';
+                const ratio = r.rank / r.total;
+                if (ratio <= 0.45) return 'var(--color-emerald, #10b981)';
+                if (ratio <= 0.72) return 'var(--color-amber, #f59e0b)';
+                return 'var(--color-crimson, #ef4444)';
+            };
+
+            const f = (activeStockProfile && activeStockProfile.fundamentals) || {};
+            const targetRoce = f.roce_pct !== undefined && f.roce_pct !== null ? `${Number(f.roce_pct).toFixed(1)}%` : '--';
+            const targetDebtNum = Number(f.debt_to_equity ?? f.debt_equity ?? 0);
+            const targetDebt = `${targetDebtNum.toFixed(2)}x`;
+            const targetNpm = f.net_margin_pct !== undefined && f.net_margin_pct !== null ? `${Number(f.net_margin_pct).toFixed(1)}%` : '--';
+
+            const makeRankPill = (label, rankObj, valStr) => `
+                <div style="background: rgba(255,255,255,0.02); border: 1px solid var(--border-glass, rgba(255,255,255,0.08)); border-radius: 8px; padding: 8px 6px; text-align: center; min-width: 0;">
+                    <div style="font-size: 11px; color: var(--text-secondary); font-weight: 600;">${label}</div>
+                    <div style="font-size: 14px; font-weight: 800; color: ${rankColor(rankObj)}; margin-top: 2px;">${rankObj ? `#${rankObj.rank} of ${rankObj.total}` : '--'}</div>
+                    <div style="font-size: 11px; color: var(--text-muted); margin-top: 2px;">${valStr}</div>
+                </div>
+            `;
 
             peersSummaryText.innerHTML = `
-                <div style="font-weight: 700; color: var(--text-primary); margin-bottom: 6px; font-size: 11.5px;">⚔️ Sector Valuation Assessment:</div>
-                <div style="margin-bottom: 8px;">The stock is <strong>${rating}</strong> relative to its peer group.</div>
-                <div style="margin-bottom: 12px; font-style: italic; color: var(--text-muted);"><strong>Analogy</strong>: ${premiumAnalogy}</div>
-                <div style="border-top: 1px dashed rgba(255,255,255,0.06); padding-top: 8px;">
-                    <span style="font-size: 9px; font-weight: 700; color: var(--text-secondary); text-transform: uppercase; display: block; margin-bottom: 4px; letter-spacing: 0.05em;">Key Relative Standings:</span>
-                    <ul style="margin: 0; padding-left: 16px; font-size: 11px; line-height: 1.5; color: var(--text-muted);">
-                        ${details || '<li>Valuation ratios are fully verified relative to all listed peers.</li>'}
-                    </ul>
+                <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px;">
+                    <span style="font-size: 11.5px; font-weight: 700; color: var(--text-primary); text-transform: uppercase; letter-spacing: 0.04em;">⚔️ Sector Valuation &amp; Relative Standings</span>
+                    <span style="font-size: 11.5px; font-weight: 700; padding: 2px 10px; border-radius: 999px; border: 1px solid ${pillColor}; color: ${pillColor}; background: rgba(255,255,255,0.02);">${pillText}</span>
+                </div>
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px; width: 100%; box-sizing: border-box;">
+                    <div style="background: rgba(255,255,255,0.015); border: 1px solid var(--border-glass, rgba(255,255,255,0.08)); border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; justify-content: space-between; gap: 8px;">
+                        <div style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-secondary);">Sector Valuation Assessment</div>
+                        <div style="display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap;">
+                            <div>
+                                <div style="font-size: 11px; color: var(--text-muted);">Stock P/E</div>
+                                <div style="font-size: 18px; font-weight: 800; color: var(--text-primary);">${targetPe.toFixed(1)}x</div>
+                            </div>
+                            <span style="font-size: 12px; color: var(--text-muted);">vs.</span>
+                            <div>
+                                <div style="font-size: 11px; color: var(--text-muted);">Peer Median</div>
+                                <div style="font-size: 18px; font-weight: 800; color: var(--text-secondary);">${sectorMedianPe.toFixed(1)}x</div>
+                            </div>
+                        </div>
+                        <div style="font-size: 12px; line-height: 1.45; color: var(--text-muted);">${valuationTakeaway}</div>
+                    </div>
+                    <div style="background: rgba(255,255,255,0.015); border: 1px solid var(--border-glass, rgba(255,255,255,0.08)); border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; justify-content: space-between; gap: 8px;">
+                        <div style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-secondary);">Key Relative Standings</div>
+                        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(88px, 1fr)); gap: 6px;">
+                            ${makeRankPill('ROCE', roceRank, targetRoce)}
+                            ${makeRankPill('Debt / Eq', debtRank, targetDebt)}
+                            ${makeRankPill('Net Margin', npmRank, targetNpm)}
+                        </div>
+                        <div style="font-size: 11.5px; color: var(--text-muted); line-height: 1.4;">Ranked across ${Math.max(roceRank?.total || 0, debtRank?.total || 0, npmRank?.total || 0, peersList.length)} sector peers.</div>
+                    </div>
                 </div>
             `;
         } else {
