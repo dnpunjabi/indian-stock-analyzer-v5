@@ -17346,6 +17346,7 @@ async def get_stock_volume_dynamics(symbol: str, generate_ai: bool = False):
                 real_deals_count += 1
         
         latest_row = df_display_with_ma.iloc[-1]
+        latest_vol_ma = float(latest_row["Vol_20MA"]) if not pd.isna(latest_row["Vol_20MA"]) else 0.0
         user_prompt = (
             f"Analyze the following Price-Volume Dynamics & VSA Audit data for {symbol}:\n"
             f"- Latest Price: Rs. {latest_row['Close']:.2f} (Open: Rs. {latest_row['Open']:.2f}, High: Rs. {latest_row['High']:.2f}, Low: Rs. {latest_row['Low']:.2f})\n"
