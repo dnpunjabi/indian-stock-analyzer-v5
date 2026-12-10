@@ -6625,7 +6625,7 @@ def generate_stock_research_dossier_pdf(
             Paragraph(f"<font color='#b91c1c' size='6'><b>STOP LOSS (STRICT)</b></font><br/><font color='#dc2626' size='8'><b>Rs. {brk_stop:,.0f}</b></font><br/><font color='#64748b' size='5.2'>{sw['stop_sub']}</font>", ParagraphStyle('SB1', parent=meta_style, fontName='Helvetica', alignment=1, leading=8)),
             Paragraph(f"<font color='#854d0e' size='6'><b>{sw['zone_title']}</b></font><br/><font color='#b45309' size='8'><b>Rs. {brk_el:,.0f} – {brk_eh:,.0f}</b></font><br/><font color='#64748b' size='5.2'>{sw['zone_sub']}</font>", ParagraphStyle('SB2', parent=meta_style, fontName='Helvetica', alignment=1, leading=8)),
             Paragraph(f"<font color='#0f172a' size='6'><b>CURRENT PRICE (CMP)</b></font><br/><font color='#0f172a' size='8'><b>Rs. {cmp_val:,.0f}</b></font><br/><font color='#64748b' size='5.2'>{sw['cmp_sub']}</font>", ParagraphStyle('SB3', parent=meta_style, fontName='Helvetica', alignment=1, leading=8)),
-            Paragraph("<font color='#047857' size='6'><b>TARGETS (R:R 1 : " + f"{rr_avg:.1f}" + ")</b></font><br/><font color='#15803d' size='7.5'><b>T1: Rs. " + f"{brk_t1:,.0f}" + " &bull; T2: Rs. " + f"{brk_t2:,.0f}" + "</b></font><br/><font color='#64748b' size='5.2'>T1: +" + f"{((brk_t1-entry_mid)/entry_mid*100):.1f}" + "% (ATH) | T2: +" + f"{((brk_t2-entry_mid)/entry_mid*100):.1f}" + "%</font>", ParagraphStyle('SB4', parent=meta_style, fontName='Helvetica', alignment=1, leading=8))
+            Paragraph("<font color='#047857' size='6'><b>TARGETS (R:R 1 : " + f"{rr_avg:.1f}" + ")</b></font><br/><font color='#15803d' size='7.5'><b>T1: Rs. " + f"{brk_t1:,.0f}" + " &bull; T2: Rs. " + f"{brk_t2:,.0f}" + "</b></font><br/><font color='#64748b' size='5.2'>From Entry: T1 +" + f"{((brk_t1-entry_mid)/entry_mid*100):.1f}" + "% | T2 +" + f"{((brk_t2-entry_mid)/entry_mid*100):.1f}" + "%</font>", ParagraphStyle('SB4', parent=meta_style, fontName='Helvetica', alignment=1, leading=8))
         ]
     ]
 
@@ -6652,7 +6652,8 @@ def generate_stock_research_dossier_pdf(
     if prem_to_dcf > 15.0:
         inv_title = "FULLY VALUED / HOLD CORE (ACCUMULATE ON DEEP DIPS)"
         inv_action_badge = f"<font color='#0284c7'><b>{inv_title}</b></font>"
-        inv_buy_zone = f"Rs. {round(bear_floor_val * 0.90):,.0f} – Rs. {bear_floor_val:,.0f} (Anchored at {bear_exit_mult:.0f}x DCF Exit Floor; {abs(prem_to_dcf):.1f}% margin of safety to Rs. {base_target:,.0f} Base Fair Value)"
+        floor_disc_pct = max(0.0, ((base_target - bear_floor_val) / base_target) * 100.0) if base_target > 0 else 0.0
+        inv_buy_zone = f"Rs. {round(bear_floor_val * 0.90):,.0f} – Rs. {bear_floor_val:,.0f} (Anchored at {bear_exit_mult:.0f}x DCF Exit Floor; {floor_disc_pct:.1f}% discount to Rs. {base_target:,.0f} Base Fair Value)"
         inv_rationale = f"At CMP (Rs. {cmp_val:,.0f}), trading above DCF Fair Value (Rs. {base_target:,.0f}). Accumulating on pullbacks below Rs. {bear_floor_val:,.0f} restores attractive 5Y risk-adjusted compounding."
     elif prem_to_dcf < -15.0:
         if cmp_val < sma200:
