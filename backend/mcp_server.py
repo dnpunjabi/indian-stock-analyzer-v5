@@ -216,30 +216,42 @@ def get_portfolio_and_watchlist() -> Dict[str, Any]:
         try:
             with get_db() as conn:
                 cur = conn.cursor()
-                cur.execute("SELECT symbol, name, sector, added_price, added_at FROM watchlist_items ORDER BY id DESC")
+                cur.execute("SELECT symbol, name, sector, added_price, added_date FROM watchlist_items ORDER BY id DESC")
                 watchlist = [dict(r) for r in cur.fetchall()]
         except Exception as e:
             watchlist = [{"error": str(e)}]
 
+        holdings_out = []
+        for h in (portfolio.get("enriched_holdings") or []):
+            qty = h.get("qty") or 0
+            cost = h.get("cost") or 0.0
+            val = h.get("value") or 0.0
+            avg_price = round(cost / qty, 2) if qty else None
+            curr_price = round(val / qty, 2) if qty else None
+            pnl_pct = round((val - cost) / cost * 100.0, 2) if cost > 0 else None
+            holdings_out.append({
+                "symbol": h.get("symbol"),
+                "name": h.get("name"),
+                "quantity": qty,
+                "avg_price": avg_price,
+                "current_price": curr_price,
+                "cost": round(cost, 2),
+                "value": round(val, 2),
+                "pnl_pct": pnl_pct,
+                "day_change_pct": round(h.get("day_change_pct") or 0.0, 2),
+            })
+
         return {
             "portfolio": {
                 "active": portfolio.get("active", False),
-                "total_value": portfolio.get("total_value"),
-                "total_invested": portfolio.get("total_invested"),
-                "total_pnl": portfolio.get("total_pnl"),
-                "total_pnl_pct": portfolio.get("total_pnl_pct"),
-                "holdings_count": len(portfolio.get("enriched_holdings") or []),
-                "holdings": [
-                    {
-                        "symbol": h.get("symbol"),
-                        "name": h.get("name"),
-                        "quantity": h.get("quantity"),
-                        "avg_price": h.get("purchase_price"),
-                        "current_price": h.get("current_price"),
-                        "pnl_pct": h.get("pnl_pct"),
-                    }
-                    for h in (portfolio.get("enriched_holdings") or [])
-                ],
+                "total_value": round(portfolio.get("total_value") or 0.0, 2),
+                "total_invested": round(portfolio.get("total_cost") or 0.0, 2),
+                "total_pnl": round(portfolio.get("total_return_val") or 0.0, 2),
+                "total_pnl_pct": round(portfolio.get("total_return_pct") or 0.0, 2),
+                "total_daily_change_val": round(portfolio.get("total_daily_change_val") or 0.0, 2),
+                "total_daily_change_pct": round(portfolio.get("total_daily_change_pct") or 0.0, 2),
+                "holdings_count": len(holdings_out),
+                "holdings": holdings_out,
             },
             "watchlist_count": len(watchlist),
             "watchlist": watchlist,
