@@ -256,6 +256,8 @@ POPULAR_INDIAN_STOCKS = {
     "ltimindtree": "LTIM",
     "sbi life": "SBILIFE",
     "tech mahindra": "TECHM",
+    "nse": "NSE.BO",
+    "national stock exchange": "NSE.BO",
     "garden reach": "GRSE",
     "garden reach shipbuilders": "GRSE",
     "garden reach shipbuilders & engineers": "GRSE",
@@ -400,9 +402,9 @@ def resolve_company_ticker(query: str) -> dict:
                 "name": cleaned.title()
             }
             
-    # 2. Try partial matching in local mapping
+    # 2. Try partial matching in local mapping (guard short queries < 4 chars from false substring matches like 'nse' in 'bajaj finserv')
     for name, base_symbol in POPULAR_INDIAN_STOCKS.items():
-        if name in cleaned_query or cleaned_query in name:
+        if name in cleaned_query or (len(cleaned_query) >= 4 and cleaned_query in name):
             has_suffix = base_symbol.endswith(".NS") or base_symbol.endswith(".BO")
             return {
                 "base_symbol": base_symbol.rsplit(".", 1)[0] if has_suffix else base_symbol,
