@@ -703,67 +703,9 @@ function wsUnsubscribeSymbols(symbols) {
     }
 }
 
-let _lastTickCacheSaveTs = 0;
-
-function persistTicksToLocalStorage(ticksData) {
-    if (!ticksData || typeof ticksData !== 'object') return;
-    const now = Date.now();
-    if (now - _lastTickCacheSaveTs < 3000) return;
-    _lastTickCacheSaveTs = now;
-    try {
-        const existing = JSON.parse(localStorage.getItem('apex_cached_ticks_v1') || '{}');
-        let changed = false;
-        for (const [k, v] of Object.entries(ticksData)) {
-            if (v && v.price > 0) {
-                existing[k] = v;
-                changed = true;
-            }
-        }
-        if (changed) {
-            const keys = Object.keys(existing);
-            if (keys.length > 250) {
-                keys.slice(0, keys.length - 250).forEach(oldK => delete existing[oldK]);
-            }
-            localStorage.setItem('apex_cached_ticks_v1', JSON.stringify(existing));
-        }
-    } catch (e) {}
-}
-
-function hydrateCachedTicksAndSnapshot() {
-    // 1. Instant <50ms paint from localStorage cache
-    try {
-        const raw = localStorage.getItem('apex_cached_ticks_v1');
-        if (raw) {
-            const cached = JSON.parse(raw);
-            if (cached && typeof cached === 'object') {
-                handleLiveTickMessage(cached, true);
-            }
-        }
-    } catch (e) {}
-
-    // 2. Parallel lightweight REST snapshot while WebSocket handshakes
-    const baseSyms = [
-        'RELIANCE.NS', 'TCS.NS', 'HDFCBANK.NS', 'INFY.NS', 'BAJFINANCE.NS', 'BHARTIARTL.NS',
-        ...Array.from(_wsSubscribedSymbols || [])
-    ];
-    const query = encodeURIComponent(Array.from(new Set(baseSyms)).slice(0, 60).join(','));
-    fetch(`/api/ticks/snapshot?symbols=${query}`)
-        .then(r => (r.ok ? r.json() : null))
-        .then(payload => {
-            if (payload && payload.data && Object.keys(payload.data).length > 0) {
-                handleLiveTickMessage(payload.data, true);
-                persistTicksToLocalStorage(payload.data);
-            }
-        })
-        .catch(() => {});
-}
-
-function handleLiveTickMessage(ticksData, skipPersist = false) {
+function handleLiveTickMessage(ticksData) {
     // ticksData = { "TCS": { price, change, change_pct, high, low }, ... }
     if (!ticksData || typeof ticksData !== 'object') return;
-    if (!skipPersist) {
-        persistTicksToLocalStorage(ticksData);
-    }
 
     // Update marquee elements dynamically from live index ticks
     const indexMappings = {
@@ -1886,10 +1828,6 @@ const tabBtns = {
 
 // Initialize Application
 document.addEventListener('DOMContentLoaded', () => {
-    // Instant CMP hydration (<50ms) + immediate WebSocket handshake before UI setup
-    hydrateCachedTicksAndSnapshot();
-    connectLiveTicksWS();
-
     setupThemeToggle();
     setupMobileMenu();
     setupTabNavigation();
@@ -1934,6 +1872,9 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     // Routing is initialized dynamically by setupTabNavigation() using location.hash
+
+    // Connect to Backend WebSocket
+    connectLiveTicksWS();
 
     // Initialize Insider & Large Trades tracker UI
     setupTradesHandlers();

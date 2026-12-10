@@ -46,7 +46,6 @@ import math
 from fastapi import FastAPI, HTTPException, Query, UploadFile, File, Header, Response, Request
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from dotenv import load_dotenv
@@ -901,12 +900,6 @@ app = FastAPI(
 
 @app.on_event("startup")
 async def startup_event():
-    try:
-        from backend.websocket_server import seed_tick_store_from_db, ensure_broadcast_loop_running
-        asyncio.create_task(asyncio.to_thread(seed_tick_store_from_db, DATABASE_PATH))
-        ensure_broadcast_loop_running()
-    except Exception as ws_seed_err:
-        print(f"TickStore startup seed warning: {ws_seed_err}")
     asyncio.create_task(run_background_midnight_quant_scanner())
 
 # --- Universe Seeding, Index Rebalancing, & Warm Caching ---
@@ -3127,20 +3120,6 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-app.add_middleware(GZipMiddleware, minimum_size=1000)
-
-
-@app.get("/api/ticks/snapshot")
-async def get_ticks_snapshot(symbols: Optional[str] = None):
-    """Returns instant in-memory tick_store snapshot (pre-seeded + live ticks) for fast CMP hydration."""
-    from backend.websocket_server import tick_store
-    if symbols:
-        sym_list = [s.strip().upper() for s in symbols.split(",") if s.strip()]
-        indices = ["^NSEI", "^BSESN", "^NSEBANK", "^CNXIT", "^CNXINFRA", "^CNXAUTO", "MCXGOLD", "SPOTGOLD", "MCXSILVER", "SPOTSILVER", "PLATINUM", "USDINR=X", "CL=F"]
-        data = tick_store.get_batch(list(dict.fromkeys(sym_list + indices)))
-    else:
-        data = tick_store.get_all()
-    return {"status": "success", "count": len(data), "data": data}
 
 # Pydantic models for structured endpoints
 class DCFOverrideRequest(BaseModel):
