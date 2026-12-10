@@ -557,6 +557,15 @@ def init_db():
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_quant_wa_history_sym ON quant_whatsapp_alert_history(symbol, setup_type)")
 
         cursor.execute("""
+        CREATE TABLE IF NOT EXISTS screener_whatsapp_history (
+            bucket_key TEXT PRIMARY KEY,
+            symbols_json TEXT NOT NULL,
+            snapshot_date TEXT NOT NULL,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
+        """)
+
+        cursor.execute("""
         CREATE TABLE IF NOT EXISTS cron_execution_logs (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             job_name TEXT NOT NULL,
@@ -691,6 +700,11 @@ def init_db():
             cursor.execute("INSERT OR IGNORE INTO alert_settings (key, value) VALUES ('premarket_include_news', 'true')")
             cursor.execute("INSERT OR IGNORE INTO alert_settings (key, value) VALUES ('premarket_include_catalysts', 'true')")
             cursor.execute("INSERT OR IGNORE INTO alert_settings (key, value) VALUES ('premarket_include_portfolio_watchlist', 'true')")
+
+            # Seed default WhatsApp Screener Delta Digest configurations
+            cursor.execute("INSERT OR IGNORE INTO alert_settings (key, value) VALUES ('screener_digest_enabled', 'true')")
+            cursor.execute("INSERT OR IGNORE INTO alert_settings (key, value) VALUES ('screener_digest_time', '08:20')")
+            cursor.execute("INSERT OR IGNORE INTO alert_settings (key, value) VALUES ('screener_digest_last_sent', '')")
         except Exception as e:
             print(f"Error seeding daily wrap up configurations: {e}")
             
@@ -1306,6 +1320,66 @@ async def run_background_daily_wrapup_scheduler():
             print(f"Daily Wrap-up: Background scheduler loop error: {loop_err}")
             
         await asyncio.sleep(300)  # Sweep every 5 minutes
+
+
+async def run_background_screener_digest_scheduler():
+    """
+    Asynchronous loop that sweeps every 5 minutes.
+    Dispatches the Smart Delta Quant Screener WhatsApp Digest Mon-Fri at the
+    configured IST time (default 08:20 IST) if it hasn't been sent today.
+    """
+    await asyncio.sleep(25)
+    print("Background WhatsApp Screener Delta Digest scheduler started.")
+
+    while True:
+        try:
+            enabled = "true"
+            trigger_time_str = "08:20"
+            last_sent = ""
+
+            with get_db() as conn:
+                cursor = conn.cursor()
+                cursor.execute(
+                    "SELECT key, value FROM alert_settings WHERE key IN ('screener_digest_enabled', 'screener_digest_time', 'screener_digest_last_sent')"
+                )
+                for row in cursor.fetchall():
+                    if row["key"] == "screener_digest_enabled":
+                        enabled = row["value"]
+                    elif row["key"] == "screener_digest_time":
+                        trigger_time_str = row["value"]
+                    elif row["key"] == "screener_digest_last_sent":
+                        last_sent = row["value"]
+
+            if enabled.lower() == "true":
+                from datetime import datetime, timedelta
+                now_ist = datetime.utcnow() + timedelta(hours=5, minutes=30)
+
+                if now_ist.weekday() < 5:
+                    today_str = now_ist.strftime("%Y-%m-%d")
+                    if last_sent != today_str:
+                        t_parts = trigger_time_str.split(":")
+                        target_minutes = int(t_parts[0]) * 60 + int(t_parts[1])
+                        current_minutes = now_ist.hour * 60 + now_ist.minute
+
+                        if target_minutes <= current_minutes <= (target_minutes + 120):
+                            print(f"Screener Digest: Scheduled trigger time reached ({trigger_time_str} IST). Starting dispatch...")
+                            from backend.screener_digest import send_screener_digest
+                            res = await send_screener_digest(update_history=True)
+                            if res.get("status") == "success":
+                                with get_db() as conn:
+                                    cursor = conn.cursor()
+                                    cursor.execute(
+                                        "INSERT OR REPLACE INTO alert_settings (key, value) VALUES ('screener_digest_last_sent', ?)",
+                                        (today_str,),
+                                    )
+                                    conn.commit()
+                                print(f"Screener Digest: Sent {res.get('chunks_sent')} WhatsApp message(s).")
+                            else:
+                                print(f"Screener Digest: Skipped/failed: {res.get('reason') or res.get('message')}")
+        except Exception as loop_err:
+            print(f"Screener Digest: Background scheduler loop error: {loop_err}")
+
+        await asyncio.sleep(300)
 
 
 async def run_background_closing_bell_scheduler():
@@ -2729,6 +2803,7 @@ async def startup_warm_caching():
     asyncio.create_task(run_background_market_movers_updater())
     # 4.5 Fire background WhatsApp daily, pre-market & weekly wrap-up schedulers
     asyncio.create_task(run_background_daily_wrapup_scheduler())
+    asyncio.create_task(run_background_screener_digest_scheduler())
     asyncio.create_task(run_background_tech_digest_scheduler())
     asyncio.create_task(run_background_closing_bell_scheduler())
     asyncio.create_task(run_background_premarket_scheduler())
@@ -8497,6 +8572,57 @@ async def trigger_daily_wrapup(payload: Optional[dict] = None):
         }
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Daily Wrap-up Generation failed: {str(e)}")
+
+
+@app.get("/api/alerts/screener-digest/settings")
+async def get_screener_digest_settings():
+    """Returns Daily Screener Delta Digest schedule settings."""
+    enabled = "true"
+    trigger_time = "08:20"
+    last_sent = ""
+    with get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute(
+            "SELECT key, value FROM alert_settings WHERE key IN ('screener_digest_enabled', 'screener_digest_time', 'screener_digest_last_sent')"
+        )
+        for row in cursor.fetchall():
+            if row["key"] == "screener_digest_enabled":
+                enabled = row["value"]
+            elif row["key"] == "screener_digest_time":
+                trigger_time = row["value"]
+            elif row["key"] == "screener_digest_last_sent":
+                last_sent = row["value"]
+    return {
+        "enabled": enabled.lower() == "true",
+        "time": trigger_time,
+        "last_sent": last_sent,
+    }
+
+
+@app.post("/api/alerts/screener-digest/settings")
+async def save_screener_digest_settings(payload: dict):
+    """Updates Daily Screener Delta Digest schedule settings."""
+    with get_db() as conn:
+        cursor = conn.cursor()
+        if "enabled" in payload:
+            val = "true" if payload["enabled"] else "false"
+            cursor.execute("INSERT OR REPLACE INTO alert_settings (key, value) VALUES ('screener_digest_enabled', ?)", (val,))
+        if "time" in payload:
+            cursor.execute("INSERT OR REPLACE INTO alert_settings (key, value) VALUES ('screener_digest_time', ?)", (str(payload["time"]),))
+        conn.commit()
+    return {"status": "success"}
+
+
+@app.post("/api/alerts/screener-digest/trigger")
+async def trigger_screener_digest(preview_only: bool = False, update_history: bool = True):
+    """Manually generates (and optionally dispatches to WhatsApp) the Screener Delta Digest."""
+    from backend.screener_digest import generate_screener_digest_messages, send_screener_digest
+    try:
+        if preview_only:
+            return generate_screener_digest_messages(update_history=False)
+        return await send_screener_digest(update_history=update_history)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Screener Digest failed: {str(e)}")
 
 
 @app.get("/api/alerts/tech-digest/settings")

@@ -13901,6 +13901,18 @@
 
                 </div>
 
+                <!-- Alerts Sub-Tab Switcher (Responsive Desktop & Mobile) -->
+                <div id="alerts-subtab-bar" class="no-print" style="display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; padding: 6px; background: rgba(15, 23, 42, 0.65); border: 1px solid var(--border-glass); border-radius: 12px;">
+                    <button type="button" class="alerts-subtab-btn active" data-alerts-tab="rules" style="flex: 1 1 180px; padding: 10px 14px; border-radius: 8px; border: 1px solid rgba(59, 130, 246, 0.45); background: rgba(59, 130, 246, 0.16); color: #93c5fd; font-family: 'Outfit', sans-serif; font-size: 13.5px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 8px; transition: all 0.2s;">
+                        <span>🔔 Price & Signal Alerts</span>
+                    </button>
+                    <button type="button" class="alerts-subtab-btn" data-alerts-tab="digests" style="flex: 1 1 180px; padding: 10px 14px; border-radius: 8px; border: 1px solid transparent; background: transparent; color: var(--text-secondary); font-family: 'Outfit', sans-serif; font-size: 13.5px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 8px; transition: all 0.2s;">
+                        <span>🤖 WhatsApp Digests & Schedules</span>
+                        <span style="font-size: 11px; padding: 2px 7px; border-radius: 999px; background: rgba(16, 185, 129, 0.16); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.35);">6 Bots</span>
+                    </button>
+                </div>
+
+                <div id="alerts-panel-rules">
                 <!-- Sonar Sentinel Callout Panel -->
                 <div class="alerts-radar-sentinel-card">
                     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 10px;">
@@ -14192,8 +14204,184 @@
                             </div>
                         </div>
                         
+                    </div>
+                </div> <!-- Closes alerts-grid -->
+
+                <!-- FULL WIDTH ROW: ACTIVE MONITORING LOG -->
+                <div style="margin-top: 25px; width: 100%;">
+                    <!-- Alert Logger -->
+                    <div class="card" style="display: flex; flex-direction: column; width: 100%; box-sizing: border-box;">
+                        <div class="card-header" style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid rgba(255,255,255,0.05); padding-bottom: 10px; margin-bottom: 15px; flex-wrap: wrap; gap: 10px;">
+                            <h3 style="margin: 0;">ACTIVE ALERTS LOG</h3>
+                            <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap; width: auto; justify-content: flex-end;" class="alerts-header-actions">
+                                <!-- Match Telemetry Indicator -->
+                                <span id="alerts-search-telemetry" style="font-size: 13px; font-weight: 600; color: var(--color-primary-light); background: rgba(59, 130, 246, 0.08); padding: 4px 8px; border-radius: 4px; border: 1px solid rgba(59, 130, 246, 0.15); display: none; align-items: center; gap: 4px; transition: all 0.2s ease;">
+                                    <span>🔍</span> <span id="alerts-search-match-count">0</span> matches
+                                </span>
+                                <!-- Search Wrapper -->
+                                <div style="position: relative; display: flex; align-items: center;" class="alerts-search-wrapper">
+                                    <input type="text" id="alerts-log-search" placeholder="Search alerts..." style="background: var(--bg-glass-input); border: 1px solid var(--border-glass); color: var(--text-primary); border-radius: 6px; padding: 5px 30px 5px 10px; font-size: 13.5px; outline: none; width: 180px; height: 28px; transition: all 0.2s ease; box-sizing: border-box; font-family: inherit;">
+                                    <!-- Clear search button -->
+                                    <button id="alerts-search-clear" style="position: absolute; right: 8px; background: none; border: none; color: var(--text-secondary); cursor: pointer; font-size: 14px; padding: 2px; line-height: 1; display: none; outline: none; transition: color 0.15s ease;" title="Clear Search">×</button>
+                                </div>
+                                <button class="btn-secondary" id="clear-filtered-alerts-btn" style="height: 28px; font-size: 13px; padding: 0 10px; display: none; align-items: center; justify-content: center; font-weight: 600; color: #f87171; border-color: rgba(248, 113, 113, 0.35);" title="Delete currently filtered alerts">🗑️ Clear Filtered</button>
+                                <button class="btn-secondary" id="clear-triggered-alerts-btn" style="height: 28px; font-size: 13px; padding: 0 10px; display: inline-flex; align-items: center; justify-content: center; font-weight: 600; color: #fbbf24; border-color: rgba(251, 191, 36, 0.35);" title="Delete all triggered alert logs (keeps active/armed alerts)">🧹 Clear Triggered</button>
+                                <button class="btn-secondary" id="scan-alerts-btn" style="height: 28px; font-size: 13.5px; padding: 0 12px; display: inline-flex; align-items: center; justify-content: center; font-weight: 600;">Run Scanning Sweep</button>
+                            </div>
+                        </div>
+                        
+                        <!-- Visual Analytics & Telemetry HUD Row -->
+                        <div id="alerts-synthesis-telemetry-row" class="no-print">
+                            <!-- Left: Alerts Analytics Chart -->
+                            <div style="background: rgba(0,0,0,0.12); border: 1px solid var(--border-glass); border-radius: 8px; padding: 15px; display: flex; flex-direction: column; box-sizing: border-box;">
+                                <span style="font-size: 13px; color: var(--color-primary); font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; display: block; margin-bottom: 10px;">📊 Alert Distribution Metrics</span>
+                                <div style="flex: 1; min-height: 140px; display: flex; align-items: center; justify-content: center; position: relative;">
+                                    <canvas id="alerts-analytics-chart" style="max-height: 140px; width: 100%;"></canvas>
+                                    <div id="alerts-analytics-chart-empty" style="position: absolute; text-align: center; color: var(--text-muted); font-size: 13.5px; font-weight: 600;">
+                                        No active alerts configured for distribution analysis.
+                                    </div>
+                                </div>
+                            </div>
+                            
+                            <!-- Right: Live Sentinel Diagnostics HUD -->
+                            <div id="alerts-sentinel-hud" style="background: rgba(16, 185, 129, 0.01); border: 1px dashed rgba(16, 185, 129, 0.2); border-radius: 8px; padding: 15px; display: flex; flex-direction: column; min-height: 140px; justify-content: center; box-sizing: border-box; transition: all 0.3s ease;">
+                                <div id="alerts-sentinel-hud-idle" style="text-align: center; color: var(--text-muted);">
+                                    <span style="font-size: 24px; display: block; margin-bottom: 6px;">📡</span>
+                                    <span style="font-size: 13px; font-weight: 600;">Click any Radar target dot to deploy asset telemetry diagnostics.</span>
+                                </div>
+                                <div id="alerts-sentinel-hud-active" style="display: none; flex-direction: column; gap: 8px; font-size: 13.5px; height: 100%;">
+                                    <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border-glass); padding-bottom: 6px;">
+                                        <strong style="color: var(--color-primary); font-size: 13px; font-family: 'Outfit', sans-serif;" id="sentinel-ticker">N/A</strong>
+                                        <span style="font-size: 12.5px; padding: 2px 6px; border-radius: 4px; font-weight: 700; text-transform: uppercase;" id="sentinel-status">Active</span>
+                                    </div>
+                                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px; line-height: 1.4;">
+                                        <div><span style="color: var(--text-secondary);">Last Close:</span> <span id="sentinel-price" style="font-weight: 700; color: var(--text-primary);">₹—</span></div>
+                                        <div><span style="color: var(--text-secondary);">RSI-14:</span> <span id="sentinel-rsi" style="font-weight: 700; color: var(--text-primary);">—</span></div>
+                                        <div><span style="color: var(--text-secondary);">Condition:</span> <span id="sentinel-condition" style="font-weight: 700; color: var(--text-primary);">—</span></div>
+                                        <div><span style="color: var(--text-secondary);">Target:</span> <span id="sentinel-target" style="font-weight: 700; color: var(--text-primary);">—</span></div>
+                                    </div>
+                                    <div style="margin-top: 4px; padding: 8px; background: rgba(0,0,0,0.25); border: 1px solid var(--border-glass); border-radius: 6px; font-size: 13px; color: var(--text-secondary); line-height: 1.4; flex-grow: 1; min-height: 36px; display: flex; align-items: center;" id="sentinel-context">
+                                        No telemetry loaded.
+                                    </div>
+                                    <div style="display: flex; gap: 6px; margin-top: 6px;">
+                                        <button type="button" class="btn-primary" id="sentinel-force-evaluate-btn" style="font-size: 13px; padding: 4px 6px; height: 26px; font-weight: 600; cursor: pointer;">⚡ Force Check</button>
+                                        <button type="button" class="btn-secondary" id="sentinel-ai-summary-btn" style="flex: 1; font-size: 13px; padding: 4px 6px; height: 26px; font-weight: 600; background: rgba(59,130,246,0.1); border: 1px solid rgba(59,130,246,0.3); color: #3b82f6; cursor: pointer; transition: all 0.2s;" onmouseenter="this.style.background='rgba(59,130,246,0.18)'" onmouseleave="this.style.background='rgba(59,130,246,0.1)'">🧠 AI Audit</button>
+                                        <button type="button" class="btn-secondary" id="sentinel-chart-view-btn" style="font-size: 13px; padding: 4px 6px; height: 26px; font-weight: 600; border: 1px solid var(--border-glass); background: rgba(255,255,255,0.02); cursor: pointer;">📈 Chart</button>
+                                    </div>
+                                    <div id="sentinel-ai-summary-box" style="display: none; margin-top: 4px; padding: 8px; background: rgba(59, 130, 246, 0.04); border: 1px dashed rgba(59, 130, 246, 0.25); border-radius: 6px; font-size: 13px; color: var(--text-secondary); line-height: 1.45;">
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <div class="table-scroll" style="overflow-x: auto; overflow-y: auto; width: 100%;">
+                            <table class="data-table" style="width: 100%;">
+                                <thead>
+                                    <tr>
+                                        <th id="alerts-th-symbol" style="cursor: pointer; user-select: none;">📁 Stock<span class="sort-indicator" style="opacity: 0.3; font-size: 13px;"></span></th>
+                                        <th id="alerts-th-condition" style="cursor: pointer; user-select: none;">⚙️ Condition<span class="sort-indicator" style="opacity: 0.3; font-size: 13px;"></span></th>
+                                        <th id="alerts-th-value" style="cursor: pointer; user-select: none;">🎯 Target<span class="sort-indicator" style="opacity: 0.3; font-size: 13px;"></span></th>
+                                        <th id="alerts-th-status" style="cursor: pointer; user-select: none;">📊 Status<span class="sort-indicator" style="opacity: 0.3; font-size: 13px;"></span></th>
+                                        <th id="alerts-th-triggered" class="rs-hide-mobile" style="cursor: pointer; user-select: none;">🕒 Triggered At<span class="sort-indicator" style="opacity: 0.3; font-size: 13px;"></span></th>
+                                        <th>🛠️ Action</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="alerts-table-body">
+                                    <tr>
+                                        <td colspan="6" class="center-text text-muted">No alert rules configured. Create one on the left.</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <!-- Smart Pagination Controls for Active Alerts -->
+                        <div id="alerts-log-pagination" class="no-print" style="display: none; justify-content: space-between; align-items: center; margin-top: 15px; padding: 10px 15px; background: rgba(255,255,255,0.02); border: 1px solid var(--border-glass); border-radius: 8px;">
+                            <button class="btn-secondary" id="alerts-log-prev-btn" style="font-size: 13px; padding: 4px 12px; height: auto;" disabled>◀ Prev</button>
+                            
+                            <div style="display: flex; align-items: center; gap: 15px;">
+                                <span id="alerts-log-page-info" style="font-size: 13.5px; font-weight: 600; color: var(--text-secondary);">Page 1 of 1</span>
+                                
+                                <div style="display: flex; align-items: center; gap: 6px; border-left: 1px solid var(--border-glass); padding-left: 15px;">
+                                    <span style="font-size: 13px; color: var(--text-secondary);">Records per page:</span>
+                                    <select id="alerts-log-pagesize-select" style="background: var(--bg-glass-input); border: 1px solid var(--border-glass); color: var(--text-primary); border-radius: 4px; padding: 2px 8px; font-size: 13px; cursor: pointer; outline: none; height: 24px;">
+                                        <option value="5">5</option>
+                                        <option value="10" selected>10</option>
+                                        <option value="20">20</option>
+                                        <option value="50">50</option>
+                                    </select>
+                                </div>
+                            </div>
+
+                            <button class="btn-secondary" id="alerts-log-next-btn" style="font-size: 13px; padding: 4px 12px; height: auto;" disabled>Next ▶</button>
+                        </div>
+                    </div>
+                </div>
+                </div> <!-- Closes #alerts-panel-rules -->
+
+                <div id="alerts-panel-digests" style="display: none;">
+                    <div id="alerts-digests-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr)); gap: 16px; align-items: start; width: 100%; box-sizing: border-box;">
+                        <!-- Card 0: Daily Screener Delta Digest Card -->
+                        <div class="card" id="whatsapp-screener-digest-card" style="border: 1px solid rgba(168, 85, 247, 0.3); background: rgba(168, 85, 247, 0.03); margin-top: 0;">
+                            <style>
+                                #whatsapp-screener-digest-card .switch-toggle input:checked + .slider-toggle-round {
+                                    background-color: #a855f7 !important;
+                                    border-color: #a855f7 !important;
+                                }
+                            </style>
+                            <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; gap: 8px;">
+                                <div style="display: flex; align-items: center; gap: 8px;">
+                                    <span style="font-size: 18px;">📊</span>
+                                    <div>
+                                        <div style="font-size: 14px; font-weight: 800; color: #c084fc; text-transform: uppercase; letter-spacing: 0.04em;">Screener Strategy & Style Digest</div>
+                                        <div style="font-size: 12px; color: var(--text-muted); margin-top: 1px;">Smart Delta tracking (New Entrants, Exits &amp; Top 5) across Hybrid, Bottom-Up &amp; Top-Down styles.</div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; padding: 8px 12px; background: rgba(255,255,255,0.02); border: 1px solid var(--border-glass); border-radius: 6px;">
+                                <span style="font-size: 13.5px; font-weight: 600; color: var(--text-primary);">Enable Daily Screener Digest (Mon-Fri)</span>
+                                <label class="switch-toggle" style="position: relative; display: inline-block; width: 34px; height: 18px; margin-bottom: 0; flex-shrink: 0;">
+                                    <input type="checkbox" id="screener-digest-enabled" style="opacity: 0; width: 0; height: 0;" checked>
+                                    <span class="slider-toggle-round" style="position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(255,255,255,0.1); transition: .3s; border-radius: 18px; border: 1px solid var(--border-glass);"></span>
+                                </label>
+                            </div>
+
+                            <div style="margin-bottom: 10px;">
+                                <label style="display: block; font-size: 12.5px; font-weight: 600; color: var(--text-secondary); margin-bottom: 4px;">Daily Schedule (IST)</label>
+                                <select id="screener-digest-time" style="width: 100%; font-size: 13.5px; padding: 5px 10px; background: var(--bg-glass-input); border: 1px solid var(--border-glass); border-radius: 6px; color: var(--text-primary); cursor: pointer; outline: none; min-height: 34px; height: 34px; box-sizing: border-box; font-family: inherit;">
+                                    <option value="08:00">08:00 AM IST (Pre-Market)</option>
+                                    <option value="08:20" selected>08:20 AM IST (Recommended Pre-Market)</option>
+                                    <option value="08:45">08:45 AM IST (Before Bell)</option>
+                                    <option value="16:30">04:30 PM IST (Post-Close)</option>
+                                    <option value="19:45">07:45 PM IST (Evening)</option>
+                                </select>
+                            </div>
+
+                            <button type="button" class="btn-primary" id="save-screener-digest-settings-btn" style="width: 100%; height: 32px; font-size: 13.5px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; margin-bottom: 8px; border-radius: 6px; border: 1px solid rgba(168, 85, 247, 0.4); background: #7e22ce; color: #ffffff; cursor: pointer;">
+                                💾 Save Screener Digest Schedule
+                            </button>
+                            <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px;">
+                                <button type="button" class="btn-secondary" id="preview-screener-digest-btn" style="flex: 1 1 130px; height: 30px; font-size: 13px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; border-radius: 4px; border: 1px solid rgba(168, 85, 247, 0.4); background: rgba(168, 85, 247, 0.12); color: #c084fc; cursor: pointer;">
+                                    👁️ Preview Digest
+                                </button>
+                                <button type="button" class="btn-secondary" id="trigger-screener-digest-now-btn" style="flex: 1 1 130px; height: 30px; font-size: 13px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; border-radius: 4px; border: 1px solid rgba(37, 211, 102, 0.4); background: rgba(37, 211, 102, 0.12); color: #16a34a; cursor: pointer;">
+                                    📲 Send Now
+                                </button>
+                            </div>
+                            <div style="font-size: 12.5px; color: var(--text-secondary); text-align: center; margin-bottom: 8px;" id="screener-digest-last-sent-lbl">
+                                Last dispatched: Never
+                            </div>
+                            <div id="screener-digest-preview-container" style="display: none; border-top: 1px solid rgba(255, 255, 255, 0.08); padding-top: 10px; margin-top: 8px;">
+                                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+                                    <span style="font-size: 12px; font-weight: 700; color: #c084fc;">WhatsApp Message Preview</span>
+                                    <button type="button" id="close-screener-digest-preview-btn" style="background: none; border: none; color: var(--text-secondary); cursor: pointer; font-size: 14px; font-weight: bold; padding: 2px;">×</button>
+                                </div>
+                                <pre id="screener-digest-preview-text" style="font-size: 12.5px; font-family: monospace; background: #0f172a; border: 1px solid rgba(168, 85, 247, 0.3); border-radius: 6px; padding: 12px; color: #e9d5ff; white-space: pre-wrap; word-break: break-word; margin: 0; max-height: 240px; overflow-y: auto; text-align: left;"></pre>
+                            </div>
+                        </div>
+
                         <!-- WhatsApp Pre-Market Morning Intelligence Card -->
-                        <div class="card" id="whatsapp-premarket-card" style="margin-top: 15px; border: 1px solid rgba(245, 158, 11, 0.25); background: rgba(245, 158, 11, 0.02);">
+                        <div class="card" id="whatsapp-premarket-card" style="margin-top: 0; border: 1px solid rgba(245, 158, 11, 0.25); background: rgba(245, 158, 11, 0.02);">
                             <style>
                                 #whatsapp-premarket-card .switch-toggle input:checked + .slider-toggle-round {
                                     background-color: #f59e0b !important;
@@ -14283,7 +14471,7 @@
                         </div>
 
                         <!-- WhatsApp Daily Wrap-Up Card -->
-                        <div class="card" id="whatsapp-wrapup-card" style="margin-top: 15px; border: 1px solid rgba(37, 211, 102, 0.15); background: rgba(37, 211, 102, 0.01);">
+                        <div class="card" id="whatsapp-wrapup-card" style="margin-top: 0; border: 1px solid rgba(37, 211, 102, 0.15); background: rgba(37, 211, 102, 0.01);">
                             <style>
                                 .switch-toggle input:checked + .slider-toggle-round {
                                     background-color: #3b82f6 !important;
@@ -14543,7 +14731,7 @@
                         </div>
 
                         <!-- Daily Portfolio & Watchlist Technical Digest Card -->
-                        <div class="card" id="whatsapp-tech-digest-card" style="margin-top: 15px; border: 1px solid rgba(16, 185, 129, 0.28); background: rgba(16, 185, 129, 0.02);">
+                        <div class="card" id="whatsapp-tech-digest-card" style="margin-top: 0; border: 1px solid rgba(16, 185, 129, 0.28); background: rgba(16, 185, 129, 0.02);">
                             <h3 style="display: flex; align-items: center; gap: 8px; margin-bottom: 5px;">
                                 <span>📊 DAILY TECHNICAL DIGEST (PF + WATCHLISTS)</span>
                             </h3>
@@ -14599,7 +14787,7 @@
                         </div>
                         
                         <!-- Weekly Market & Portfolio Retrospective Wrap-up Card -->
-                        <div class="card" id="whatsapp-weekly-wrapup-card" style="margin-top: 15px; border: 1px solid rgba(59, 130, 246, 0.25); background: rgba(59, 130, 246, 0.02);">
+                        <div class="card" id="whatsapp-weekly-wrapup-card" style="margin-top: 0; border: 1px solid rgba(59, 130, 246, 0.25); background: rgba(59, 130, 246, 0.02);">
                             <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px;">
                                 <div style="display: flex; align-items: center; gap: 8px;">
                                     <span style="font-size: 18px;">📅</span>
@@ -14699,7 +14887,7 @@
                         </div>
 
                         <!-- Card 3: 13-Screener Quant Suite & Divergence Radar Wrap-Up Card -->
-                        <div class="card" id="whatsapp-quant-wrapup-card" style="margin-top: 15px; border: 1px solid rgba(56, 189, 248, 0.35); background: rgba(56, 189, 248, 0.02);">
+                        <div class="card" id="whatsapp-quant-wrapup-card" style="margin-top: 0; border: 1px solid rgba(56, 189, 248, 0.35); background: rgba(56, 189, 248, 0.02);">
                             <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px;">
                                 <div style="display: flex; align-items: center; gap: 8px;">
                                     <span style="font-size: 18px;">🛡️</span>
@@ -14732,116 +14920,7 @@
                                 Last dispatched: Ready for On-Demand Trigger
                             </div>
                         </div>
-                    </div>
-                </div> <!-- Closes alerts-grid -->
 
-                <!-- FULL WIDTH ROW: ACTIVE MONITORING LOG -->
-                <div style="margin-top: 25px; width: 100%;">
-                    <!-- Alert Logger -->
-                    <div class="card" style="display: flex; flex-direction: column; width: 100%; box-sizing: border-box;">
-                        <div class="card-header" style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid rgba(255,255,255,0.05); padding-bottom: 10px; margin-bottom: 15px; flex-wrap: wrap; gap: 10px;">
-                            <h3 style="margin: 0;">ACTIVE ALERTS LOG</h3>
-                            <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap; width: auto; justify-content: flex-end;" class="alerts-header-actions">
-                                <!-- Match Telemetry Indicator -->
-                                <span id="alerts-search-telemetry" style="font-size: 13px; font-weight: 600; color: var(--color-primary-light); background: rgba(59, 130, 246, 0.08); padding: 4px 8px; border-radius: 4px; border: 1px solid rgba(59, 130, 246, 0.15); display: none; align-items: center; gap: 4px; transition: all 0.2s ease;">
-                                    <span>🔍</span> <span id="alerts-search-match-count">0</span> matches
-                                </span>
-                                <!-- Search Wrapper -->
-                                <div style="position: relative; display: flex; align-items: center;" class="alerts-search-wrapper">
-                                    <input type="text" id="alerts-log-search" placeholder="Search alerts..." style="background: var(--bg-glass-input); border: 1px solid var(--border-glass); color: var(--text-primary); border-radius: 6px; padding: 5px 30px 5px 10px; font-size: 13.5px; outline: none; width: 180px; height: 28px; transition: all 0.2s ease; box-sizing: border-box; font-family: inherit;">
-                                    <!-- Clear search button -->
-                                    <button id="alerts-search-clear" style="position: absolute; right: 8px; background: none; border: none; color: var(--text-secondary); cursor: pointer; font-size: 14px; padding: 2px; line-height: 1; display: none; outline: none; transition: color 0.15s ease;" title="Clear Search">×</button>
-                                </div>
-                                <button class="btn-secondary" id="clear-filtered-alerts-btn" style="height: 28px; font-size: 13px; padding: 0 10px; display: none; align-items: center; justify-content: center; font-weight: 600; color: #f87171; border-color: rgba(248, 113, 113, 0.35);" title="Delete currently filtered alerts">🗑️ Clear Filtered</button>
-                                <button class="btn-secondary" id="clear-triggered-alerts-btn" style="height: 28px; font-size: 13px; padding: 0 10px; display: inline-flex; align-items: center; justify-content: center; font-weight: 600; color: #fbbf24; border-color: rgba(251, 191, 36, 0.35);" title="Delete all triggered alert logs (keeps active/armed alerts)">🧹 Clear Triggered</button>
-                                <button class="btn-secondary" id="scan-alerts-btn" style="height: 28px; font-size: 13.5px; padding: 0 12px; display: inline-flex; align-items: center; justify-content: center; font-weight: 600;">Run Scanning Sweep</button>
-                            </div>
-                        </div>
-                        
-                        <!-- Visual Analytics & Telemetry HUD Row -->
-                        <div id="alerts-synthesis-telemetry-row" class="no-print">
-                            <!-- Left: Alerts Analytics Chart -->
-                            <div style="background: rgba(0,0,0,0.12); border: 1px solid var(--border-glass); border-radius: 8px; padding: 15px; display: flex; flex-direction: column; box-sizing: border-box;">
-                                <span style="font-size: 13px; color: var(--color-primary); font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; display: block; margin-bottom: 10px;">📊 Alert Distribution Metrics</span>
-                                <div style="flex: 1; min-height: 140px; display: flex; align-items: center; justify-content: center; position: relative;">
-                                    <canvas id="alerts-analytics-chart" style="max-height: 140px; width: 100%;"></canvas>
-                                    <div id="alerts-analytics-chart-empty" style="position: absolute; text-align: center; color: var(--text-muted); font-size: 13.5px; font-weight: 600;">
-                                        No active alerts configured for distribution analysis.
-                                    </div>
-                                </div>
-                            </div>
-                            
-                            <!-- Right: Live Sentinel Diagnostics HUD -->
-                            <div id="alerts-sentinel-hud" style="background: rgba(16, 185, 129, 0.01); border: 1px dashed rgba(16, 185, 129, 0.2); border-radius: 8px; padding: 15px; display: flex; flex-direction: column; min-height: 140px; justify-content: center; box-sizing: border-box; transition: all 0.3s ease;">
-                                <div id="alerts-sentinel-hud-idle" style="text-align: center; color: var(--text-muted);">
-                                    <span style="font-size: 24px; display: block; margin-bottom: 6px;">📡</span>
-                                    <span style="font-size: 13px; font-weight: 600;">Click any Radar target dot to deploy asset telemetry diagnostics.</span>
-                                </div>
-                                <div id="alerts-sentinel-hud-active" style="display: none; flex-direction: column; gap: 8px; font-size: 13.5px; height: 100%;">
-                                    <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border-glass); padding-bottom: 6px;">
-                                        <strong style="color: var(--color-primary); font-size: 13px; font-family: 'Outfit', sans-serif;" id="sentinel-ticker">N/A</strong>
-                                        <span style="font-size: 12.5px; padding: 2px 6px; border-radius: 4px; font-weight: 700; text-transform: uppercase;" id="sentinel-status">Active</span>
-                                    </div>
-                                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px; line-height: 1.4;">
-                                        <div><span style="color: var(--text-secondary);">Last Close:</span> <span id="sentinel-price" style="font-weight: 700; color: var(--text-primary);">₹—</span></div>
-                                        <div><span style="color: var(--text-secondary);">RSI-14:</span> <span id="sentinel-rsi" style="font-weight: 700; color: var(--text-primary);">—</span></div>
-                                        <div><span style="color: var(--text-secondary);">Condition:</span> <span id="sentinel-condition" style="font-weight: 700; color: var(--text-primary);">—</span></div>
-                                        <div><span style="color: var(--text-secondary);">Target:</span> <span id="sentinel-target" style="font-weight: 700; color: var(--text-primary);">—</span></div>
-                                    </div>
-                                    <div style="margin-top: 4px; padding: 8px; background: rgba(0,0,0,0.25); border: 1px solid var(--border-glass); border-radius: 6px; font-size: 13px; color: var(--text-secondary); line-height: 1.4; flex-grow: 1; min-height: 36px; display: flex; align-items: center;" id="sentinel-context">
-                                        No telemetry loaded.
-                                    </div>
-                                    <div style="display: flex; gap: 6px; margin-top: 6px;">
-                                        <button type="button" class="btn-primary" id="sentinel-force-evaluate-btn" style="font-size: 13px; padding: 4px 6px; height: 26px; font-weight: 600; cursor: pointer;">⚡ Force Check</button>
-                                        <button type="button" class="btn-secondary" id="sentinel-ai-summary-btn" style="flex: 1; font-size: 13px; padding: 4px 6px; height: 26px; font-weight: 600; background: rgba(59,130,246,0.1); border: 1px solid rgba(59,130,246,0.3); color: #3b82f6; cursor: pointer; transition: all 0.2s;" onmouseenter="this.style.background='rgba(59,130,246,0.18)'" onmouseleave="this.style.background='rgba(59,130,246,0.1)'">🧠 AI Audit</button>
-                                        <button type="button" class="btn-secondary" id="sentinel-chart-view-btn" style="font-size: 13px; padding: 4px 6px; height: 26px; font-weight: 600; border: 1px solid var(--border-glass); background: rgba(255,255,255,0.02); cursor: pointer;">📈 Chart</button>
-                                    </div>
-                                    <div id="sentinel-ai-summary-box" style="display: none; margin-top: 4px; padding: 8px; background: rgba(59, 130, 246, 0.04); border: 1px dashed rgba(59, 130, 246, 0.25); border-radius: 6px; font-size: 13px; color: var(--text-secondary); line-height: 1.45;">
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                        
-                        <div class="table-scroll" style="overflow-x: auto; overflow-y: auto; width: 100%;">
-                            <table class="data-table" style="width: 100%;">
-                                <thead>
-                                    <tr>
-                                        <th id="alerts-th-symbol" style="cursor: pointer; user-select: none;">📁 Stock<span class="sort-indicator" style="opacity: 0.3; font-size: 13px;"></span></th>
-                                        <th id="alerts-th-condition" style="cursor: pointer; user-select: none;">⚙️ Condition<span class="sort-indicator" style="opacity: 0.3; font-size: 13px;"></span></th>
-                                        <th id="alerts-th-value" style="cursor: pointer; user-select: none;">🎯 Target<span class="sort-indicator" style="opacity: 0.3; font-size: 13px;"></span></th>
-                                        <th id="alerts-th-status" style="cursor: pointer; user-select: none;">📊 Status<span class="sort-indicator" style="opacity: 0.3; font-size: 13px;"></span></th>
-                                        <th id="alerts-th-triggered" class="rs-hide-mobile" style="cursor: pointer; user-select: none;">🕒 Triggered At<span class="sort-indicator" style="opacity: 0.3; font-size: 13px;"></span></th>
-                                        <th>🛠️ Action</th>
-                                    </tr>
-                                </thead>
-                                <tbody id="alerts-table-body">
-                                    <tr>
-                                        <td colspan="6" class="center-text text-muted">No alert rules configured. Create one on the left.</td>
-                                    </tr>
-                                </tbody>
-                            </table>
-                        </div>
-
-                        <!-- Smart Pagination Controls for Active Alerts -->
-                        <div id="alerts-log-pagination" class="no-print" style="display: none; justify-content: space-between; align-items: center; margin-top: 15px; padding: 10px 15px; background: rgba(255,255,255,0.02); border: 1px solid var(--border-glass); border-radius: 8px;">
-                            <button class="btn-secondary" id="alerts-log-prev-btn" style="font-size: 13px; padding: 4px 12px; height: auto;" disabled>◀ Prev</button>
-                            
-                            <div style="display: flex; align-items: center; gap: 15px;">
-                                <span id="alerts-log-page-info" style="font-size: 13.5px; font-weight: 600; color: var(--text-secondary);">Page 1 of 1</span>
-                                
-                                <div style="display: flex; align-items: center; gap: 6px; border-left: 1px solid var(--border-glass); padding-left: 15px;">
-                                    <span style="font-size: 13px; color: var(--text-secondary);">Records per page:</span>
-                                    <select id="alerts-log-pagesize-select" style="background: var(--bg-glass-input); border: 1px solid var(--border-glass); color: var(--text-primary); border-radius: 4px; padding: 2px 8px; font-size: 13px; cursor: pointer; outline: none; height: 24px;">
-                                        <option value="5">5</option>
-                                        <option value="10" selected>10</option>
-                                        <option value="20">20</option>
-                                        <option value="50">50</option>
-                                    </select>
-                                </div>
-                            </div>
-
-                            <button class="btn-secondary" id="alerts-log-next-btn" style="font-size: 13px; padding: 4px 12px; height: auto;" disabled>Next ▶</button>
-                        </div>
                     </div>
                 </div>
             </section>

@@ -12568,6 +12568,9 @@ function setupAlertCenter() {
     fetchWhatsAppSettings();
     fetchDailyWrapupSettings();
     setupDailyWrapupListeners();
+    setupAlertsSubtabSwitcher();
+    fetchScreenerDigestSettings();
+    setupScreenerDigestListeners();
     fetchTechDigestSettings();
     setupTechDigestListeners();
     fetchPremarketSettings();
@@ -13627,6 +13630,182 @@ function setupTechDigestListeners() {
         closeBtn.dataset.bound = 'true';
         closeBtn.addEventListener('click', () => {
             const pc = document.getElementById('tech-digest-preview-container');
+            if (pc) pc.style.display = 'none';
+        });
+    }
+}
+
+function setupAlertsSubtabSwitcher() {
+    const bar = document.getElementById('alerts-subtab-bar');
+    const rulesPanel = document.getElementById('alerts-panel-rules');
+    const digestsPanel = document.getElementById('alerts-panel-digests');
+    if (!bar || !rulesPanel || !digestsPanel) return;
+
+    const activateTab = (tabKey) => {
+        const showDigests = tabKey === 'digests';
+        rulesPanel.style.display = showDigests ? 'none' : 'block';
+        digestsPanel.style.display = showDigests ? 'block' : 'none';
+        bar.querySelectorAll('.alerts-subtab-btn').forEach(btn => {
+            const isMatch = btn.getAttribute('data-alerts-tab') === tabKey;
+            btn.classList.toggle('active', isMatch);
+            if (isMatch) {
+                btn.style.background = 'rgba(59, 130, 246, 0.16)';
+                btn.style.borderColor = 'rgba(59, 130, 246, 0.45)';
+                btn.style.color = '#93c5fd';
+            } else {
+                btn.style.background = 'transparent';
+                btn.style.borderColor = 'transparent';
+                btn.style.color = 'var(--text-secondary)';
+            }
+        });
+        try {
+            localStorage.setItem('alerts_active_subtab', tabKey);
+        } catch (e) {}
+    };
+
+    bar.querySelectorAll('.alerts-subtab-btn').forEach(btn => {
+        if (!btn.dataset.bound) {
+            btn.dataset.bound = 'true';
+            btn.addEventListener('click', () => {
+                activateTab(btn.getAttribute('data-alerts-tab') || 'rules');
+            });
+        }
+    });
+
+    try {
+        const saved = localStorage.getItem('alerts_active_subtab');
+        if (saved === 'digests' || saved === 'rules') {
+            activateTab(saved);
+        }
+    } catch (e) {}
+}
+
+function applyScreenerDigestDataToUI(data) {
+    if (!data) return;
+    const enabledToggle = document.getElementById('screener-digest-enabled');
+    const timeSelect = document.getElementById('screener-digest-time');
+    const lastSentLbl = document.getElementById('screener-digest-last-sent-lbl');
+    if (enabledToggle && data.enabled !== undefined) enabledToggle.checked = !!data.enabled;
+    if (timeSelect && data.time) timeSelect.value = data.time;
+    if (lastSentLbl && data.last_sent !== undefined) {
+        lastSentLbl.textContent = data.last_sent ? `Last dispatched: ${data.last_sent}` : 'Last dispatched: Never';
+    }
+}
+
+async function saveScreenerDigestSettingsAuto(showFeedback = false) {
+    const enabled = document.getElementById('screener-digest-enabled')?.checked;
+    const time = document.getElementById('screener-digest-time')?.value;
+    const payload = { enabled, time };
+    try {
+        localStorage.setItem('screener_digest_settings_cache', JSON.stringify(payload));
+    } catch (e) {}
+    try {
+        const response = await fetch('/api/alerts/screener-digest/settings', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+        });
+        if (response.ok && showFeedback) {
+            showToast('Screener Digest schedule saved.', 'success');
+        }
+    } catch (err) {
+        console.error('Save screener digest error:', err);
+    }
+}
+
+async function fetchScreenerDigestSettings() {
+    try {
+        const cached = localStorage.getItem('screener_digest_settings_cache');
+        if (cached) applyScreenerDigestDataToUI(JSON.parse(cached));
+    } catch (e) {}
+    try {
+        const response = await fetch('/api/alerts/screener-digest/settings');
+        if (!response.ok) return;
+        const data = await response.json();
+        applyScreenerDigestDataToUI(data);
+        try {
+            localStorage.setItem('screener_digest_settings_cache', JSON.stringify(data));
+        } catch (e) {}
+    } catch (err) {
+        console.error('Failed to fetch screener digest settings:', err);
+    }
+}
+
+function setupScreenerDigestListeners() {
+    ['screener-digest-enabled', 'screener-digest-time'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el && !el.dataset.autoBound) {
+            el.dataset.autoBound = 'true';
+            el.addEventListener('change', () => saveScreenerDigestSettingsAuto(false));
+        }
+    });
+
+    const saveBtn = document.getElementById('save-screener-digest-settings-btn');
+    if (saveBtn && !saveBtn.dataset.bound) {
+        saveBtn.dataset.bound = 'true';
+        saveBtn.addEventListener('click', () => saveScreenerDigestSettingsAuto(true));
+    }
+
+    const previewBtn = document.getElementById('preview-screener-digest-btn');
+    if (previewBtn && !previewBtn.dataset.bound) {
+        previewBtn.dataset.bound = 'true';
+        previewBtn.addEventListener('click', async () => {
+            previewBtn.disabled = true;
+            const orig = previewBtn.textContent;
+            previewBtn.textContent = '⌛ Generating...';
+            try {
+                const res = await fetch('/api/alerts/screener-digest/trigger?preview_only=true', { method: 'POST' });
+                const data = await res.json();
+                const container = document.getElementById('screener-digest-preview-container');
+                const pre = document.getElementById('screener-digest-preview-text');
+                if (container && pre) {
+                    pre.textContent = (data.messages && data.messages.length > 0)
+                        ? data.messages.join('\n\n────────────────────────\n\n')
+                        : (data.reason || 'No preview available.');
+                    container.style.display = 'block';
+                }
+                showToast(data.status === 'success' ? 'Screener Digest preview ready.' : (data.reason || 'Skipped.'), 'info');
+            } catch (err) {
+                console.error('Screener Digest preview error:', err);
+                showToast('Failed to preview Screener Digest.', 'error');
+            } finally {
+                previewBtn.disabled = false;
+                previewBtn.textContent = orig;
+            }
+        });
+    }
+
+    const triggerBtn = document.getElementById('trigger-screener-digest-now-btn');
+    if (triggerBtn && !triggerBtn.dataset.bound) {
+        triggerBtn.dataset.bound = 'true';
+        triggerBtn.addEventListener('click', async () => {
+            triggerBtn.disabled = true;
+            const orig = triggerBtn.textContent;
+            triggerBtn.textContent = '⌛ Sending...';
+            try {
+                const res = await fetch('/api/alerts/screener-digest/trigger?preview_only=false', { method: 'POST' });
+                const data = await res.json();
+                if (res.ok && data.status === 'success') {
+                    showToast(`Screener Digest sent (${data.chunks_sent} WhatsApp msg)!`, 'success');
+                    await fetchScreenerDigestSettings();
+                } else {
+                    showToast(data.message || data.reason || data.detail || 'WhatsApp dispatch failed.', 'error');
+                }
+            } catch (err) {
+                console.error('Screener Digest trigger error:', err);
+                showToast('Failed to dispatch Screener Digest.', 'error');
+            } finally {
+                triggerBtn.disabled = false;
+                triggerBtn.textContent = orig;
+            }
+        });
+    }
+
+    const closeBtn = document.getElementById('close-screener-digest-preview-btn');
+    if (closeBtn && !closeBtn.dataset.bound) {
+        closeBtn.dataset.bound = 'true';
+        closeBtn.addEventListener('click', () => {
+            const pc = document.getElementById('screener-digest-preview-container');
             if (pc) pc.style.display = 'none';
         });
     }
