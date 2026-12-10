@@ -1729,7 +1729,9 @@ let watchlistsList = [];
 let activeWatchlistId = null;
 let activeWatchlistBatchData = null;
 let activeScreenerResults = [];
+let activeScreenerAllResults = [];
 let activeScreenerStyle = 'all';
+let activeScreenerStyleFilter = 'all';
 let screenerSortCol = 'score';
 let screenerSortAsc = false;
 let activeScreenerScoreChart = null;
@@ -3460,6 +3462,10 @@ function sortScreenerResults() {
                 valA = (a.cap_type || '').toLowerCase();
                 valB = (b.cap_type || '').toLowerCase();
                 break;
+            case 'style':
+                valA = getScreenerMatchedStylesText(a).toLowerCase();
+                valB = getScreenerMatchedStylesText(b).toLowerCase();
+                break;
             case 'action':
                 valA = (a.action || '').toLowerCase();
                 valB = (b.action || '').toLowerCase();
@@ -3502,7 +3508,9 @@ async function runAIScreener() {
             item.rank = index + 1;
         });
 
+        activeScreenerAllResults = results;
         activeScreenerResults = results;
+        activeScreenerStyleFilter = 'all';
         activeScreenerPage = 1;
         screenerSortCol = 'score';
         screenerSortAsc = false;
@@ -3518,6 +3526,7 @@ async function runAIScreener() {
             }
         });
 
+        renderScreenerStyleFilterBar(activeScreenerAllResults);
         renderScreenerResults(results, true);
         setScreenerBtnLoading(false, results.length);
     } catch (e) {
@@ -3526,6 +3535,96 @@ async function runAIScreener() {
     }
 }
 window.runAIScreener = runAIScreener;
+
+function getScreenerMatchedStyles(item) {
+    if (Array.isArray(item && item.matched_styles)) {
+        return item.matched_styles;
+    }
+    if (item && item.style_tag && item.style_tag !== 'Standard') {
+        return [item.style_tag];
+    }
+    return [];
+}
+
+function getScreenerMatchedStylesText(item) {
+    const styles = getScreenerMatchedStyles(item);
+    return styles.length > 0 ? styles.join(' + ') : 'Core';
+}
+
+function renderScreenerStyleBadges(item) {
+    const styles = getScreenerMatchedStyles(item);
+    const badgeDefs = {
+        'Growth': { icon: '🚀', color: '#60a5fa', bg: 'rgba(59, 130, 246, 0.14)', border: 'rgba(59, 130, 246, 0.35)' },
+        'Value': { icon: '💎', color: '#34d399', bg: 'rgba(16, 185, 129, 0.14)', border: 'rgba(16, 185, 129, 0.35)' },
+        'Contra': { icon: '🔄', color: '#fbbf24', bg: 'rgba(245, 158, 11, 0.14)', border: 'rgba(245, 158, 11, 0.35)' }
+    };
+    if (styles.length === 0) {
+        return '<span style="display:inline-flex;align-items:center;gap:3px;font-size:10px;font-weight:700;padding:2px 7px;border-radius:5px;color:var(--text-secondary);background:rgba(148,163,184,0.12);border:1px solid rgba(148,163,184,0.28);white-space:nowrap;">Core</span>';
+    }
+    return '<div style="display:flex;flex-wrap:wrap;gap:4px;">' + styles.map(st => {
+        const cfg = badgeDefs[st] || { icon: '•', color: 'var(--text-primary)', bg: 'rgba(255,255,255,0.06)', border: 'var(--border-glass)' };
+        return `<span style="display:inline-flex;align-items:center;gap:3px;font-size:10px;font-weight:700;padding:2px 7px;border-radius:5px;color:${cfg.color};background:${cfg.bg};border:1px solid ${cfg.border};white-space:nowrap;">${cfg.icon} ${st}</span>`;
+    }).join('') + '</div>';
+}
+
+function renderScreenerStyleFilterBar(allResults) {
+    const bar = document.getElementById('screener-style-filter-bar');
+    if (!bar) return;
+    if (!allResults || allResults.length === 0) {
+        bar.style.display = 'none';
+        bar.innerHTML = '';
+        return;
+    }
+
+    const counts = { all: allResults.length, Growth: 0, Value: 0, Contra: 0, Core: 0 };
+    allResults.forEach(item => {
+        const styles = getScreenerMatchedStyles(item);
+        if (styles.length === 0) {
+            counts.Core += 1;
+        } else {
+            styles.forEach(s => {
+                if (counts[s] !== undefined) counts[s] += 1;
+            });
+        }
+    });
+
+    const chipDefs = [
+        { key: 'all', label: `All (${counts.all})`, color: '#e2e8f0', bg: 'rgba(59,130,246,0.2)', border: 'rgba(59,130,246,0.55)' },
+        { key: 'Growth', label: `🚀 Growth (${counts.Growth})`, color: '#60a5fa', bg: 'rgba(59,130,246,0.18)', border: 'rgba(59,130,246,0.5)' },
+        { key: 'Value', label: `💎 Value (${counts.Value})`, color: '#34d399', bg: 'rgba(16,185,129,0.18)', border: 'rgba(16,185,129,0.5)' },
+        { key: 'Contra', label: `🔄 Contra (${counts.Contra})`, color: '#fbbf24', bg: 'rgba(245,158,11,0.18)', border: 'rgba(245,158,11,0.5)' },
+        { key: 'Core', label: `Core Only (${counts.Core})`, color: '#94a3b8', bg: 'rgba(148,163,184,0.18)', border: 'rgba(148,163,184,0.45)' }
+    ];
+
+    bar.style.display = 'flex';
+    bar.innerHTML = `<span style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--text-muted);margin-right:4px;">Filter by Style:</span>` +
+        chipDefs.map(ch => {
+            const isActive = activeScreenerStyleFilter === ch.key;
+            const styleStr = isActive
+                ? `background:${ch.bg};color:${ch.color};border:1px solid ${ch.border};box-shadow:0 0 0 1px ${ch.border};`
+                : `background:rgba(255,255,255,0.03);color:var(--text-secondary);border:1px solid var(--border-glass);`;
+            return `<button type="button" class="screener-style-chip" data-style-filter="${ch.key}" style="cursor:pointer;font-size:11.5px;font-weight:700;padding:5px 10px;border-radius:999px;transition:all 0.15s ease;${styleStr}">${ch.label}</button>`;
+        }).join('');
+
+    bar.querySelectorAll('.screener-style-chip').forEach(btn => {
+        btn.addEventListener('click', () => {
+            activeScreenerStyleFilter = btn.getAttribute('data-style-filter') || 'all';
+            activeScreenerPage = 1;
+            const filtered = activeScreenerStyleFilter === 'all'
+                ? [...activeScreenerAllResults]
+                : activeScreenerAllResults.filter(item => {
+                    const styles = getScreenerMatchedStyles(item);
+                    return activeScreenerStyleFilter === 'Core' ? styles.length === 0 : styles.includes(activeScreenerStyleFilter);
+                });
+            activeScreenerResults = filtered;
+            renderScreenerStyleFilterBar(activeScreenerAllResults);
+            sortScreenerResults();
+            if (filtered.length === 0) {
+                renderScreenerResults([], true);
+            }
+        });
+    });
+}
 
 function renderScreenerResults(results, isSorted = false) {
     const tbody = document.getElementById('screener-results-body');
@@ -3564,7 +3663,7 @@ function renderScreenerResults(results, isSorted = false) {
     const activeChipsContainer = document.getElementById('screener-active-chips');
 
     if (results.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="10" class="center-text text-muted">No matching assets found. Try adjusting selection strategy.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="11" class="center-text text-muted">No matching assets found. Try adjusting selection strategy or style filter.</td></tr>';
         if (pagContainer) pagContainer.style.display = 'none';
         if (telemetryBlock) telemetryBlock.style.display = 'none';
         if (activeChipsContainer) activeChipsContainer.style.display = 'none';
@@ -3648,6 +3747,7 @@ function renderScreenerResults(results, isSorted = false) {
             <td data-label="Fundamental Score">${renderSubscoreGauge(item.fundamental_score, 30)}</td>
             <td data-label="Valuation Score">${renderSubscoreGauge(item.valuation_score, 25)}</td>
             <td data-label="Technical Score">${renderSubscoreGauge(item.technical_score, 25)}</td>
+            <td data-label="Style">${renderScreenerStyleBadges(item)}</td>
             <td data-label="AI Recommendation"><span class="badge-rec ${recClass}" style="font-size: 9.5px; padding: 3px 8px; font-weight: 700; border-radius: 5px; letter-spacing:0.04em;">${item.action}</span></td>
         `;
 
@@ -21526,9 +21626,9 @@ function setupCSVExports() {
                 showToast("No screener results to copy.", "warning");
                 return;
             }
-            let text = "Rank\tSymbol\tCompany Name\tSector\tSegment\tAI Score\tAction\n";
+            let text = "Rank\tSymbol\tCompany Name\tSector\tSegment\tAI Score\tStyle\tAction\n";
             activeScreenerResults.forEach((item, idx) => {
-                text += `${idx + 1}\t${item.symbol}\t${item.company_name || item.symbol}\t${item.sector}\t${(item.cap_type || 'all').toUpperCase()}\t${item.score}/100\t${item.action}\n`;
+                text += `${idx + 1}\t${item.symbol}\t${item.company_name || item.symbol}\t${item.sector}\t${(item.cap_type || 'all').toUpperCase()}\t${item.score}/100\t${getScreenerMatchedStylesText(item)}\t${item.action}\n`;
             });
             navigator.clipboard.writeText(text).then(() => {
                 showToast("Successfully copied screener results to clipboard!", "success");

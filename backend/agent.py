@@ -835,17 +835,14 @@ def run_ai_stock_screener(strategy: str, universe: str = "all", horizon: str = "
                     if not (price_val >= sma_50 and 45.0 <= rsi_val <= 70.0 and adx_val >= 20.0):
                         gates_passed = False
             
-            # ============================================================
-            # LAYER 2: Investment Style Overlay Gates
-            # ============================================================
-            if gates_passed and style != "all":
-                if style == "value":
+            def _passes_style_overlay(target_style: str) -> bool:
+                if target_style == "value":
                     pe_val = clean_float(f.get("pe_ratio", 20.0))
                     # Guard against negative/zero P/E (loss-making companies) passing as Value
                     if pe_val <= 0:
                         pe_val = 999.0
                     mos_val = clean_float(dcf.get("margin_of_safety", 0.0))
-                    
+
                     import numpy as np
                     median_pe = clean_float(p.get("pe_bands", {}).get("median_pe", 0.0))
                     peers_pe = []
@@ -859,32 +856,34 @@ def run_ai_stock_screener(strategy: str, universe: str = "all", horizon: str = "
                     sector_pe = float(np.median(peers_pe)) if peers_pe else 25.0
                     if math.isnan(sector_pe) or sector_pe <= 0:
                         sector_pe = 25.0
-                        
+
                     pe_under_absolute = pe_val <= 22.0
                     pe_under_median = (median_pe > 0.0) and (pe_val <= median_pe * 1.1)
                     pe_under_peer = (sector_pe > 0.0) and (pe_val <= sector_pe * 1.1)
                     pe_passed = (pe_under_absolute or pe_under_median or pe_under_peer) and (pe_val <= 28.0)
                     mos_ok = mos_val >= -25.0
-                    
+
                     val_bal_ok = True if is_lending_fin else (cfo_to_pat >= 0.8 and current_ratio >= 1.2 and altman_z >= 1.81)
-                    if (not pe_passed or not mos_ok or roe < 12.0 or peg_ratio > 1.5 or 
-                        not val_bal_ok or promoter_pledge > 10.0 or piotroski < 4):
-                        gates_passed = False
-                        
-                elif style == "growth":
+                    return not (
+                        not pe_passed or not mos_ok or roe < 12.0 or peg_ratio > 1.5 or
+                        not val_bal_ok or promoter_pledge > 10.0 or piotroski < 4
+                    )
+
+                if target_style == "growth":
                     no_dilution_passed = True
                     for detail in eq.get("piotroski_details", []):
                         if "dilution" in detail.get("test", "").lower():
                             no_dilution_passed = detail.get("passed", True)
                             break
-                            
+
                     growth_bal_ok = True if is_lending_fin else (roce >= 18.0 and cfo_to_pat >= 0.7 and debt_eq <= 1.0)
-                    if (eps_growth_3y < 15.0 or roe < 18.0 or rev_growth_3y < 12.0 or 
-                        net_margin < 10.0 or not growth_bal_ok or promoter_holding < 25.0 or
-                        not no_dilution_passed or inst_holding < 10.0):
-                        gates_passed = False
-                        
-                elif style == "contra":
+                    return not (
+                        eps_growth_3y < 15.0 or roe < 18.0 or rev_growth_3y < 12.0 or
+                        net_margin < 7.0 or not growth_bal_ok or promoter_holding < 25.0 or
+                        not no_dilution_passed or inst_holding < 10.0
+                    )
+
+                if target_style == "contra":
                     rsi_val = clean_float(t.get("rsi", 50.0))
                     price = clean_float(f.get("current_price", 100.0))
                     sma200 = clean_float(t.get("sma_200", price))
@@ -899,8 +898,16 @@ def run_ai_stock_screener(strategy: str, universe: str = "all", horizon: str = "
                     solvency_ok = (debt_eq <= 0.5 and altman_z >= 1.81)
                     governance_ok = (promoter_holding >= 30.0 and promoter_pledge <= 20.0)
                     turnaround_ok = (piotroski >= 4 and inst_holding >= 10.0)
-                    if not (oversold_entry and quality_ok and solvency_ok and governance_ok and turnaround_ok):
-                        gates_passed = False
+                    return oversold_entry and quality_ok and solvency_ok and governance_ok and turnaround_ok
+
+                return True
+
+            # ============================================================
+            # LAYER 2: Investment Style Overlay Gates
+            # ============================================================
+            if gates_passed and style != "all":
+                if not _passes_style_overlay(style):
+                    gates_passed = False
                     
             if not gates_passed:
                 if not (target_symbol or target_sector):
@@ -941,6 +948,11 @@ def run_ai_stock_screener(strategy: str, universe: str = "all", horizon: str = "
             
             style_labels = {"all": "Standard", "value": "Value", "growth": "Growth", "contra": "Contra"}
             
+            matched_styles = [
+                lbl for key, lbl in (("value", "Value"), ("growth", "Growth"), ("contra", "Contra"))
+                if _passes_style_overlay(key)
+            ]
+
             results.append({
                 "symbol": symbol,
                 "base": p.get("base_symbol", symbol.split('.')[0]),
@@ -958,6 +970,7 @@ def run_ai_stock_screener(strategy: str, universe: str = "all", horizon: str = "
                 "technical_score": f"{round(sm['technical_score'])}/25",
                 "action": action_badge,
                 "style_tag": style_labels.get(style, "Standard"),
+                "matched_styles": matched_styles,
                 "piotroski_score": piotroski,
                 "altman_z_score": round(altman_z, 2),
                 "altman_zone": altman_zone
@@ -1987,7 +2000,7 @@ def run_single_stock_audit(symbol: str, horizon: str = "Long-term (3+ years)", r
                     gates.append({"name": "ROE >= 18.0%", "passed": roe >= 18.0, "details": f"Actual ROE: {roe:.1f}%"})
                     gates.append({"name": "ROCE >= 18.0%", "passed": roce >= 18.0, "details": f"Actual ROCE: {roce:.1f}%"})
                     gates.append({"name": "3Y Revenue CAGR >= 12.0%", "passed": rev_growth_3y >= 12.0, "details": f"Actual CAGR: {rev_growth_3y:.1f}%"})
-                    gates.append({"name": "Net Margin >= 10.0%", "passed": net_margin >= 10.0, "details": f"Actual Margin: {net_margin:.1f}%"})
+                    gates.append({"name": "Net Margin >= 7.0%", "passed": net_margin >= 7.0, "details": f"Actual Margin: {net_margin:.1f}%"})
                     gates.append({"name": "CFO to PAT >= 0.7", "passed": cfo_to_pat >= 0.7, "details": f"Actual Ratio: {cfo_to_pat:.2f}"})
                     gates.append({"name": "Debt-to-Equity <= 1.5", "passed": debt_eq <= 1.5, "details": f"Actual D/E: {debt_eq:.2f}"})
                     gates.append({"name": "Promoter Holding >= 35.0%", "passed": promoter_holding >= 35.0, "details": f"Actual Holding: {promoter_holding:.1f}%"})
