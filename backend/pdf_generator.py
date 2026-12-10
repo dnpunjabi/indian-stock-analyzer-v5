@@ -3774,6 +3774,7 @@ def _extract_dossier_intelligence(clean_sym: str) -> dict:
     upside_pot = max(bull_pct, 5.0)
     rr_ratio = round(upside_pot / max(downside_risk, 1.0), 2)
     rr_verdict = "FAVORABLE ASYMMETRIC BIAS" if rr_ratio >= 2.0 else ("BALANCED RISK-REWARD" if rr_ratio >= 1.2 else "ASYMMETRIC DOWNSIDE RISK")
+    rr_verdict = "FAVORABLE ASYMMETRIC BIAS" if rr_ratio >= 2.0 else ("BALANCED RISK-REWARD" if rr_ratio >= 1.2 else "ASYMMETRIC DOWNSIDE RISK")
 
     # Health & Score Metrics
     eq_data = prof.get("earnings_quality", {})
@@ -4035,16 +4036,17 @@ def _extract_dossier_intelligence(clean_sym: str) -> dict:
             "pe": pe_val,
             "mcap": mcap_val,
             "roce": roce_val,
-            "sales_3y": cagr_sales,
+            "sales_3y": cagr_pat,
             "de": de_val,
             "is_target": True
         })
     else:
-        # Move target to top position (institutional standard)
+        # Move target to top position (institutional standard) and align 3Y Profit with audited PAT CAGR
         tgt_idx = next(i for i, pr in enumerate(peer_rows) if pr["is_target"])
         if tgt_idx > 0:
             tgt_row = peer_rows.pop(tgt_idx)
             peer_rows.insert(0, tgt_row)
+        peer_rows[0]["sales_3y"] = cagr_pat
 
     # Strict deduplication: ensure target or any peer is never duplicated
     dedup_peers = []
@@ -4092,6 +4094,7 @@ def _extract_dossier_intelligence(clean_sym: str) -> dict:
     downside_risk = abs(bear_pct)
     upside_pot = max(bull_pct, 5.0)
     rr_ratio = round(upside_pot / max(downside_risk, 1.0), 2)
+    rr_verdict = "FAVORABLE ASYMMETRIC BIAS" if rr_ratio >= 2.0 else ("BALANCED RISK-REWARD" if rr_ratio >= 1.2 else "ASYMMETRIC DOWNSIDE RISK")
     dp_roe = round(dp_npm * dp_at * dp_em, 1)
 
     return {
@@ -5069,7 +5072,7 @@ def generate_stock_research_dossier_pdf(
         val_text = (
             f"<b>Valuation Stance: FULLY VALUED / TACTICAL HOLD.</b> Trading at +{prem_to_dcf:.1f}% premium to Base DCF Fair Value (Rs. {base_dcf_target:,.0f}) "
             f"and upper valuation multiples ({pe_val:.1f}x P/E, {ev_ebitda_val:.1f}x EV/EBITDA, {pb_narrative}). "
-            f"Base Case 5Y Target (Rs. {fwd_5y_nom:,.0f} at {term_pe:.0f}x PE) delivers +{fwd_5y_cagr:.1f}% nominal CAGR (+{fwd_5y_cagr + 0.7:.1f}% with dividends), "
+            f"Base Case 5Y Target (Rs. {fwd_5y_nom:,.0f} at {term_pe:.0f}x PE) delivers {fwd_5y_cagr:+.1f}% nominal CAGR ({fwd_5y_cagr + 0.7:+.1f}% with dividends), "
             f"which trails the required {wacc:.1f}% Cost of Equity hurdle due to {pe_val:.1f}x to {term_pe:.0f}x multiple drag. "
             f"Fresh institutional accumulation is restricted to the Institutional Value Buy Zone below Rs. {bear_dcf_floor:,.0f} [See Section 8: 5Y DCF Bridge]."
         )
