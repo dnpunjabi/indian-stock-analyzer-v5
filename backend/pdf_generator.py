@@ -73,6 +73,9 @@ def _sanitize_pdf_text(text: Any) -> str:
         ("\u201d", '"'),
         ("\u2026", "..."),
         ("\u00a0", " "),
+        ("\u2014", "-"),
+        ("\u2013", "-"),
+        ("\u2192", "->"),
         ("\u2605", "[ATH]"),
         ("\u26a1", "[TEST]"),
         ("\u29d7", "[BASE]"),
@@ -4331,6 +4334,263 @@ def _build_dcf_sensitivity_table(
     return tbl
 
 
+def _pdf_safe_xml(val: Any) -> str:
+    """Sanitizes text for ReportLab Helvetica and escapes XML entities."""
+    txt = _sanitize_pdf_text(val)
+    return txt.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def _append_reverse_dcf_section(
+    story: list,
+    clean_sym: str,
+    cmp_val: float,
+    base_eps: float,
+    pe_val: float,
+    med_5y: float,
+    wacc: float,
+    c_pat_f: float,
+    cfo_pat: float,
+    sec_header_style: ParagraphStyle,
+    body_style: ParagraphStyle,
+    meta_style: ParagraphStyle,
+    th_style: ParagraphStyle,
+    td_style: ParagraphStyle,
+    td_num: ParagraphStyle,
+    total_width: int = 520,
+) -> float:
+    """Appends the full 5-Year Reverse DCF & Expectations Engine + DCF relationship commentary."""
+    rev_exp = {}
+    try:
+        from backend.valuation_expectations import generate_valuation_expectations, solve_implied_eps_growth
+        rev_exp = generate_valuation_expectations(clean_sym) or {}
+        disc_r = max(wacc / 100.0, 0.08)
+        implied_g_flat = float(rev_exp.get("implied_5y_growth_pct") or solve_implied_eps_growth(cmp_val, base_eps, discount_rate=disc_r, exit_pe=max(pe_val, 5.0), years=5))
+        implied_g_med = solve_implied_eps_growth(cmp_val, base_eps, discount_rate=disc_r, exit_pe=max(med_5y, 5.0), years=5)
+    except Exception:
+        implied_g_flat = 15.0
+        implied_g_med = 15.0
+
+    if not (rev_exp and rev_exp.get("scenarios")):
+        exp_gap = implied_g_flat - c_pat_f
+        gap_col, gap_lbl = ("#b91c1c", "Priced for Acceleration") if exp_gap > 3.0 else (("#15803d", "Conservative / Margin of Safety") if exp_gap < -3.0 else ("#0284c7", "Aligned w/ History"))
+        w1, w2, w3 = 122, 118, 125
+        w4 = total_width - (w1 + w2 + w3)
+        rev_dcf_strip = [[
+            Paragraph("<b>REVERSE DCF (MARKET-IMPLIED):</b>", ParagraphStyle('RDL', parent=meta_style, fontSize=5.8, leading=7.2, textColor=colors.HexColor("#0f172a"))),
+            Paragraph(f"<b>Flat {pe_val:.1f}x P/E:</b> {implied_g_flat:.1f}% 5Y CAGR", ParagraphStyle('RD1', parent=meta_style, fontSize=5.8, leading=7.2)),
+            Paragraph(f"<b>5Y Med {med_5y:.1f}x P/E:</b> {implied_g_med:.1f}% 5Y CAGR", ParagraphStyle('RD2', parent=meta_style, fontSize=5.8, leading=7.2)),
+            Paragraph(f"<b>vs. Hist {c_pat_f:.1f}%:</b> <font color='{gap_col}'><b>{exp_gap:+.1f}% ({gap_lbl})</b></font>", ParagraphStyle('RD3', parent=meta_style, fontSize=5.8, leading=7.2)),
+        ]]
+        t_rev_dcf = Table(rev_dcf_strip, colWidths=[w1, w2, w3, w4])
+        t_rev_dcf.setStyle(TableStyle([
+            ('BACKGROUND', (0,0), (-1,-1), colors.HexColor("#f1f5f9")),
+            ('BOX', (0,0), (-1,-1), 0.5, colors.HexColor("#cbd5e1")),
+            ('LINEBEFORE', (1,0), (-1,-1), 0.4, colors.HexColor("#cbd5e1")),
+            ('TOPPADDING', (0,0), (-1,-1), 1.2),
+            ('BOTTOMPADDING', (0,0), (-1,-1), 1.2),
+            ('LEFTPADDING', (0,0), (-1,-1), 4),
+            ('RIGHTPADDING', (0,0), (-1,-1), 4),
+            ('VALIGN', (0,0), (-1,-1), 'MIDDLE'),
+        ]))
+        story.append(t_rev_dcf)
+        story.append(Spacer(1, 1.0))
+        return implied_g_flat
+
+    cash_r = rev_exp.get("cash_realization") or {}
+    cash_pct_r = _safe_float(cash_r.get("ratio_pct"), cfo_pat * 100.0)
+    cum_pat_r = _safe_float(cash_r.get("cumulative_pat_cr"), 0.0)
+    cum_cfo_r = _safe_float(cash_r.get("cumulative_cfo_cr"), 0.0)
+    cash_period_r = str(cash_r.get("period_label") or "5Y Window")
+    hist_g_r = _safe_float(rev_exp.get("historical_5y_growth_pct"), c_pat_f)
+    dual_h = rev_exp.get("dual_growth_hurdles") or {}
+    derated_g_r = _safe_float(dual_h.get("derated_multiple_cagr"), implied_g_med)
+    scens = rev_exp.get("scenarios") or {}
+    lay = rev_exp.get("layman_summary") or {}
+    walk = lay.get("walkthrough") or {}
+    fmt_md = str(rev_exp.get("formatted_markdown") or "")
+
+    # Extract Valuation Verdict and Long-Term Allocation Thesis from formatted_markdown
+    val_verdict_txt = ""
+    m_vv = re.search(r"Valuation Verdict:\s*(.+?)(?:\n|$)", fmt_md)
+    if m_vv:
+        val_verdict_txt = m_vv.group(1).strip()
+    thesis_txt = ""
+    m_th = re.search(r"LONG-TERM ALLOCATION THESIS\*?:\s*\n+(.+?)(?:\n\n|\Z)", fmt_md, re.DOTALL)
+    if m_th:
+        thesis_txt = " ".join(m_th.group(1).strip().splitlines())
+
+    story.append(Paragraph("<b>5-YEAR REVERSE DCF &amp; EXPECTATIONS ENGINE (STANDARD DCF vs. RETURN ROADMAP)</b>", sec_header_style))
+    story.append(Spacer(1, 1.0))
+
+    # 1. Plain-English Summary (2x2 Mini-Cards matching Desktop/Mobile Investor Memo)
+    mini_st = ParagraphStyle('RDM', parent=body_style, fontSize=5.6, leading=6.9, textColor=colors.HexColor("#1e293b"))
+    hw = total_width // 2
+    hw2 = total_width - hw
+    layman_grid = [
+        [
+            Paragraph(f"<b>PLAIN-ENGLISH VERDICT:</b> {_pdf_safe_xml(lay.get('headline', ''))} <i>({_pdf_safe_xml(lay.get('verdict_badge', ''))})</i>", ParagraphStyle('RDH', parent=meta_style, fontSize=5.8, leading=7.0, textColor=colors.HexColor("#065f46"))),
+            ""
+        ],
+        [
+            Paragraph(f"<b>CASH QUALITY:</b><br/>{_pdf_safe_xml(lay.get('cash_quality', ''))}", mini_st),
+            Paragraph(f"<b>GROWTH HURDLE:</b><br/>{_pdf_safe_xml(lay.get('growth_hurdle', ''))}", mini_st),
+        ],
+        [
+            Paragraph(f"<b>5Y RETURN OUTLOOK:</b><br/>{_pdf_safe_xml(lay.get('return_outlook', ''))}", mini_st),
+            Paragraph(f"<b>BOTTOM LINE VERDICT:</b><br/>{_pdf_safe_xml(lay.get('takeaway', ''))}", mini_st),
+        ],
+    ]
+    t_layman = Table(layman_grid, colWidths=[hw, hw2])
+    t_layman.setStyle(TableStyle([
+        ('SPAN', (0,0), (1,0)),
+        ('BACKGROUND', (0,0), (-1,0), colors.HexColor("#d1fae5")),
+        ('BACKGROUND', (0,1), (-1,-1), colors.HexColor("#f0fdf4")),
+        ('BOX', (0,0), (-1,-1), 0.5, colors.HexColor("#6ee7b7")),
+        ('INNERGRID', (0,1), (-1,-1), 0.35, colors.HexColor("#a7f3d0")),
+        ('TOPPADDING', (0,0), (-1,-1), 1.8),
+        ('BOTTOMPADDING', (0,0), (-1,-1), 1.8),
+        ('LEFTPADDING', (0,0), (-1,-1), 4),
+        ('RIGHTPADDING', (0,0), (-1,-1), 4),
+        ('VALIGN', (0,0), (-1,-1), 'TOP'),
+    ]))
+    story.append(t_layman)
+    story.append(Spacer(1, 1.2))
+
+    # 2. 5Y Earnings Integrity + Reverse DCF KPIs + Valuation Verdict
+    kw1 = int(total_width * 0.34)
+    kw2 = int(total_width * 0.36)
+    kw3 = total_width - kw1 - kw2
+    pat_cfo_note = f" (PAT Rs. {cum_pat_r:,.0f} Cr vs CFO Rs. {cum_cfo_r:,.0f} Cr)" if (cum_pat_r > 0 and cum_cfo_r > 0) else ""
+    kpi_rd = [[
+        Paragraph(f"<b>5Y CASH REALIZATION ({_pdf_safe_xml(cash_period_r)}):</b> <font color='#0f766e'><b>{cash_pct_r:.1f}%</b></font>{pat_cfo_note}", ParagraphStyle('RDK1', parent=meta_style, fontSize=5.6, leading=6.8)),
+        Paragraph(f"<b>IMPLIED 5Y EPS HURDLE:</b> <font color='#0369a1'><b>{implied_g_flat:+.1f}%/yr</b></font> (Flat) | <b>{derated_g_r:+.1f}%/yr</b> (Derated)", ParagraphStyle('RDK2', parent=meta_style, fontSize=5.6, leading=6.8)),
+        Paragraph(f"<b>5Y HISTORICAL COMPOUNDING:</b> <font color='#b45309'><b>{hist_g_r:+.1f}%/yr</b></font> delivered", ParagraphStyle('RDK3', parent=meta_style, fontSize=5.6, leading=6.8)),
+    ]]
+    if val_verdict_txt:
+        kpi_rd.append([Paragraph(f"<b>WHAT THE MARKET IS PRICING IN:</b> {_pdf_safe_xml(val_verdict_txt)}", mini_st), "", ""])
+    t_rd_kpi = Table(kpi_rd, colWidths=[kw1, kw2, kw3])
+    kpi_styles = [
+        ('BACKGROUND', (0,0), (-1,0), colors.HexColor("#f1f5f9")),
+        ('BOX', (0,0), (-1,-1), 0.5, colors.HexColor("#cbd5e1")),
+        ('LINEBEFORE', (1,0), (-1,0), 0.4, colors.HexColor("#cbd5e1")),
+        ('TOPPADDING', (0,0), (-1,-1), 1.5),
+        ('BOTTOMPADDING', (0,0), (-1,-1), 1.5),
+        ('LEFTPADDING', (0,0), (-1,-1), 4),
+        ('RIGHTPADDING', (0,0), (-1,-1), 4),
+    ]
+    if val_verdict_txt:
+        kpi_styles.extend([
+            ('SPAN', (0,1), (2,1)),
+            ('BACKGROUND', (0,1), (-1,1), colors.HexColor("#f8fafc")),
+            ('LINEABOVE', (0,1), (-1,1), 0.35, colors.HexColor("#cbd5e1")),
+        ])
+    t_rd_kpi.setStyle(TableStyle(kpi_styles))
+    story.append(t_rd_kpi)
+
+    # 3. Bear / Base / Bull 5Y Return Roadmap Table
+    sw1 = int(total_width * 0.21)
+    sw2 = int(total_width * 0.18)
+    sw3 = int(total_width * 0.18)
+    sw4 = int(total_width * 0.22)
+    sw5 = total_width - sw1 - sw2 - sw3 - sw4
+    rd_rows = [[
+        Paragraph("INVESTMENT SCENARIO", th_style),
+        Paragraph("5Y EPS GROWTH", th_style),
+        Paragraph("EXIT P/E MULTIPLE", th_style),
+        Paragraph("5Y PROJECTED PRICE", th_style),
+        Paragraph("EXPECTED 5Y CAGR", th_style),
+    ]]
+    for s_key, s_lbl in (("bear", "Bear Case"), ("base", "Base Case"), ("bull", "Bull Case")):
+        sd = scens.get(s_key) or {}
+        g_s = _safe_float(sd.get("growth_pct"), 0.0)
+        pe_s = _safe_float(sd.get("exit_pe"), pe_val)
+        px_s = _safe_float(sd.get("future_price"), cmp_val)
+        cagr_s = _safe_float(sd.get("cagr_pct"), 0.0)
+        c_col = "#15803d" if cagr_s >= 12.0 else ("#0284c7" if cagr_s >= 0 else "#b91c1c")
+        rd_rows.append([
+            Paragraph(f"<b>{s_lbl}</b>", td_style),
+            Paragraph(f"{g_s:+.1f}%/yr", td_num),
+            Paragraph(f"{pe_s:.1f}x", td_num),
+            Paragraph(f"<b>Rs. {px_s:,.0f}</b>", td_num),
+            Paragraph(f"<font color='{c_col}'><b>{cagr_s:+.1f}% p.a.</b></font>", td_num),
+        ])
+    t_rd_scen = Table(rd_rows, colWidths=[sw1, sw2, sw3, sw4, sw5])
+    t_rd_scen.setStyle(TableStyle([
+        ('BACKGROUND', (0,0), (-1,0), colors.HexColor("#1e293b")),
+        ('GRID', (0,0), (-1,-1), 0.35, colors.HexColor("#cbd5e1")),
+        ('ROWBACKGROUNDS', (0,1), (-1,-1), [colors.white, colors.HexColor("#f8fafc")]),
+        ('TOPPADDING', (0,0), (-1,-1), 1.3),
+        ('BOTTOMPADDING', (0,0), (-1,-1), 1.3),
+        ('LEFTPADDING', (0,0), (-1,-1), 4),
+        ('RIGHTPADDING', (0,0), (-1,-1), 4),
+        ('VALIGN', (0,0), (-1,-1), 'MIDDLE'),
+    ]))
+    story.append(t_rd_scen)
+
+    # 4. Step-by-Step Return Math & Standard DCF Cross-Check
+    rd_guide_html = (
+        f"<b>STEP-BY-STEP RETURN MATH &amp; STANDARD DCF CROSS-CHECK:</b><br/>"
+        f"• {_pdf_safe_xml(walk.get('today_and_cash', lay.get('cash_quality', '')))}<br/>"
+        f"• {_pdf_safe_xml(walk.get('implied_vs_hist', ''))}<br/>"
+        f"• {_pdf_safe_xml(walk.get('base_math', ''))}<br/>"
+        f"• {_pdf_safe_xml(walk.get('bear_bull_math', ''))}<br/>"
+        f"• <font color='#065f46'><b>Standard DCF vs. Reverse DCF Relationship: {_pdf_safe_xml(walk.get('dcf_cross_check', ''))}</b></font>"
+    )
+    t_rd_guide = Table([[Paragraph(rd_guide_html, ParagraphStyle('RDG', parent=body_style, fontSize=5.7, leading=7.0))]], colWidths=[total_width])
+    t_rd_guide.setStyle(TableStyle([
+        ('BACKGROUND', (0,0), (-1,-1), colors.HexColor("#ecfdf5")),
+        ('BOX', (0,0), (-1,-1), 0.5, colors.HexColor("#6ee7b7")),
+        ('TOPPADDING', (0,0), (-1,-1), 1.8),
+        ('BOTTOMPADDING', (0,0), (-1,-1), 1.8),
+        ('LEFTPADDING', (0,0), (-1,-1), 5),
+        ('RIGHTPADDING', (0,0), (-1,-1), 5),
+    ]))
+    story.append(t_rd_guide)
+
+    # 5. Long-Term Capital Allocation Thesis + 3-Column Beginner's Guide
+    if thesis_txt:
+        t_thesis = Table([[Paragraph(f"<b>LONG-TERM CAPITAL ALLOCATION THESIS:</b> {_pdf_safe_xml(thesis_txt)}", mini_st)]], colWidths=[total_width])
+        t_thesis.setStyle(TableStyle([
+            ('BACKGROUND', (0,0), (-1,-1), colors.HexColor("#f5f3ff")),
+            ('BOX', (0,0), (-1,-1), 0.45, colors.HexColor("#c4b5fd")),
+            ('TOPPADDING', (0,0), (-1,-1), 1.8),
+            ('BOTTOMPADDING', (0,0), (-1,-1), 1.8),
+            ('LEFTPADDING', (0,0), (-1,-1), 5),
+            ('RIGHTPADDING', (0,0), (-1,-1), 5),
+        ]))
+        story.append(t_thesis)
+
+    gw = total_width // 3
+    gw3 = total_width - (2 * gw)
+    guide_grid = [
+        [
+            Paragraph("<b>HOW TO READ REVERSE DCF (BEGINNER'S GUIDE):</b> <i>Instead of guessing a price target, it asks: \"What annual profit growth is today's share price already assuming?\"</i>", ParagraphStyle('RDGH', parent=meta_style, fontSize=5.5, leading=6.7, textColor=colors.HexColor("#0f766e"))),
+            "", ""
+        ],
+        [
+            Paragraph("<b>1. Cash Realization (CFO/PAT):</b> How much of Rs. 100 profit turns into real cash. 80%+ is strong; &lt;60% signals cash tied in working capital (N/A for Banks/NBFCs).", mini_st),
+            Paragraph("<b>2. Implied vs. Historical Growth:</b> If Implied Growth (market demand) &gt; Historical Growth (delivered), expectations are demanding.", mini_st),
+            Paragraph("<b>3. Exit Multiple &amp; 5Y CAGR:</b> Base Case assumes zero P/E expansion. Compare 5Y CAGR against a ~12% equity hurdle and check Bear Case downside.", mini_st),
+        ],
+    ]
+    t_beg = Table(guide_grid, colWidths=[gw, gw, gw3])
+    t_beg.setStyle(TableStyle([
+        ('SPAN', (0,0), (2,0)),
+        ('BACKGROUND', (0,0), (-1,0), colors.HexColor("#ecfeff")),
+        ('BACKGROUND', (0,1), (-1,1), colors.HexColor("#f8fafc")),
+        ('BOX', (0,0), (-1,-1), 0.4, colors.HexColor("#a5f3fc")),
+        ('INNERGRID', (0,1), (-1,1), 0.35, colors.HexColor("#cbd5e1")),
+        ('TOPPADDING', (0,0), (-1,-1), 1.5),
+        ('BOTTOMPADDING', (0,0), (-1,-1), 1.5),
+        ('LEFTPADDING', (0,0), (-1,-1), 4),
+        ('RIGHTPADDING', (0,0), (-1,-1), 4),
+        ('VALIGN', (0,0), (-1,-1), 'TOP'),
+    ]))
+    story.append(t_beg)
+    story.append(Spacer(1, 1.5))
+    return implied_g_flat
+
+
 def generate_stock_research_dossier_pdf(
     symbol: str,
     output_path: Optional[str] = None,
@@ -6053,43 +6313,13 @@ def generate_stock_research_dossier_pdf(
     story.append(t_val_top)
     story.append(Spacer(1, 1.5))
 
-    # Reverse DCF: Market-Implied 5Y Earnings Growth Strip
-    try:
-        from backend.valuation_expectations import solve_implied_eps_growth
-        disc_r = max(wacc / 100.0, 0.08)
-        implied_g_flat = solve_implied_eps_growth(cmp_val, base_eps, discount_rate=disc_r, exit_pe=max(pe_val, 5.0), years=5)
-        implied_g_med = solve_implied_eps_growth(cmp_val, base_eps, discount_rate=disc_r, exit_pe=max(med_5y, 5.0), years=5)
-    except Exception:
-        implied_g_flat = 15.0
-        implied_g_med = 15.0
-
-    exp_gap = implied_g_flat - c_pat_f
-    if exp_gap > 3.0:
-        gap_col, gap_lbl = "#b91c1c", "Priced for Acceleration"
-    elif exp_gap < -3.0:
-        gap_col, gap_lbl = "#15803d", "Conservative / Margin of Safety"
-    else:
-        gap_col, gap_lbl = "#0284c7", "Aligned w/ History"
-
-    rev_dcf_strip = [[
-        Paragraph("<b>REVERSE DCF (MARKET-IMPLIED):</b>", ParagraphStyle('RDL', parent=meta_style, fontSize=5.8, leading=7.2, textColor=colors.HexColor("#0f172a"))),
-        Paragraph(f"<b>Flat {pe_val:.1f}x P/E:</b> {implied_g_flat:.1f}% 5Y CAGR", ParagraphStyle('RD1', parent=meta_style, fontSize=5.8, leading=7.2)),
-        Paragraph(f"<b>5Y Med {med_5y:.1f}x P/E:</b> {implied_g_med:.1f}% 5Y CAGR", ParagraphStyle('RD2', parent=meta_style, fontSize=5.8, leading=7.2)),
-        Paragraph(f"<b>vs. Hist {c_pat_f:.1f}%:</b> <font color='{gap_col}'><b>{exp_gap:+.1f}% ({gap_lbl})</b></font>", ParagraphStyle('RD3', parent=meta_style, fontSize=5.8, leading=7.2)),
-    ]]
-    t_rev_dcf = Table(rev_dcf_strip, colWidths=[122, 118, 125, 155])
-    t_rev_dcf.setStyle(TableStyle([
-        ('BACKGROUND', (0,0), (-1,-1), colors.HexColor("#f1f5f9")),
-        ('BOX', (0,0), (-1,-1), 0.5, colors.HexColor("#cbd5e1")),
-        ('LINEBEFORE', (1,0), (-1,-1), 0.4, colors.HexColor("#cbd5e1")),
-        ('TOPPADDING', (0,0), (-1,-1), 1.2),
-        ('BOTTOMPADDING', (0,0), (-1,-1), 1.2),
-        ('LEFTPADDING', (0,0), (-1,-1), 4),
-        ('RIGHTPADDING', (0,0), (-1,-1), 4),
-        ('VALIGN', (0,0), (-1,-1), 'MIDDLE'),
-    ]))
-    story.append(t_rev_dcf)
-    story.append(Spacer(1, 1.0))
+    # Reverse DCF: Full 5-Year Expectations Engine & DCF Relationship Block
+    implied_g_flat = _append_reverse_dcf_section(
+        story=story, clean_sym=clean_sym, cmp_val=cmp_val, base_eps=base_eps,
+        pe_val=pe_val, med_5y=med_5y, wacc=wacc, c_pat_f=c_pat_f, cfo_pat=cfo_pat,
+        sec_header_style=sec_header_style, body_style=body_style, meta_style=meta_style,
+        th_style=th_style, td_style=td_style, td_num=td_num, total_width=520,
+    )
 
     story.append(Paragraph("<b>INTRINSIC VALUATION: TRIPARTITE 5-YEAR DCF MODEL &amp; CASH FLOW SCHEDULE</b>", sec_header_style))
     story.append(Spacer(1, 1.5))
@@ -7001,27 +7231,37 @@ def generate_stock_tearsheet_pdf(
     fwd_3y_ts = round(base_eps * ((1.0 + proj_cagr_ts)**3) * pe_3y_ts)
     fwd_5y_ts = round(base_eps * ((1.0 + proj_cagr_ts)**5) * term_pe_ts)
     fwd_5y_pv_ts = round(fwd_5y_ts / ((1.0 + wacc / 100.0)**5))
+    rev_exp_ts = {}
     try:
-        from backend.valuation_expectations import solve_implied_eps_growth
-        comp_hurdle_ts = solve_implied_eps_growth(cmp_val, base_eps, discount_rate=max(wacc / 100.0, 0.08), exit_pe=term_pe_ts, years=5)
+        from backend.valuation_expectations import generate_valuation_expectations, solve_implied_eps_growth
+        rev_exp_ts = generate_valuation_expectations(clean_sym) or {}
+        comp_hurdle_ts = float(rev_exp_ts.get("implied_5y_growth_pct") or solve_implied_eps_growth(cmp_val, base_eps, discount_rate=max(wacc / 100.0, 0.08), exit_pe=term_pe_ts, years=5))
     except Exception:
         comp_hurdle_ts = 16.0
+
+    base_sc_ts = (rev_exp_ts.get("scenarios") or {}).get("base") or {}
+    base_cagr_ts = _safe_float(base_sc_ts.get("cagr_pct"), proj_cagr_ts * 100.0)
+    cash_pct_ts = _safe_float((rev_exp_ts.get("cash_realization") or {}).get("ratio_pct"), cfo_pat * 100.0)
+    rev_cell_html = (
+        f"Implied: <b>{comp_hurdle_ts:+.1f}%/yr</b> | Base 5Y: <b>{base_cagr_ts:+.1f}% p.a.</b> | Cash: <b>{cash_pct_ts:.0f}%</b>"
+        if rev_exp_ts else f"Requires <b>{comp_hurdle_ts:+.1f}%/yr</b> EPS CAGR"
+    )
 
     fwd_strip = [
         [
             Paragraph(f"1Y TARGET (@ {pe_1y_ts:.0f}x PE)", th_st),
             Paragraph(f"3Y TARGET (@ {pe_3y_ts:.0f}x PE)", th_st),
             Paragraph(f"5Y TARGET (@ {term_pe_ts:.0f}x PE)", th_st),
-            Paragraph("REVERSE DCF HURDLE (5Y)", th_st)
+            Paragraph("REVERSE DCF HURDLE &amp; 5Y CAGR", th_st)
         ],
         [
             Paragraph(f"<b>Rs. {fwd_1y_ts:,.0f}</b> ({((fwd_1y_ts-cmp_val)/cmp_val*100):+.1f}%)", td_num),
             Paragraph(f"<b>Rs. {fwd_3y_ts:,.0f}</b> ({((fwd_3y_ts-cmp_val)/cmp_val*100):+.1f}%)", td_num),
             Paragraph(f"<b>Rs. {fwd_5y_ts:,.0f}</b> ({((fwd_5y_ts-cmp_val)/cmp_val*100):+.1f}% | PV: Rs. {fwd_5y_pv_ts:,.0f})", td_num),
-            Paragraph(f"Requires <b>{comp_hurdle_ts:+.1f}%/yr</b> EPS CAGR", td_num)
+            Paragraph(rev_cell_html, td_num)
         ]
     ]
-    t_fwd_ts = Table(fwd_strip, colWidths=[115, 115, 165, 135])
+    t_fwd_ts = Table(fwd_strip, colWidths=[105, 105, 150, 170])
     t_fwd_ts.setStyle(TableStyle([
         ('BACKGROUND', (0,0), (-1,0), colors.HexColor("#1e293b")),
         ('GRID', (0,0), (-1,-1), 0.4, colors.HexColor("#cbd5e1")),
@@ -7032,7 +7272,14 @@ def generate_stock_tearsheet_pdf(
         ('VALIGN', (0,0), (-1,-1), 'MIDDLE'),
     ]))
     story.append(t_fwd_ts)
-    story.append(Spacer(1, 2))
+    story.append(Spacer(1, 1.5))
+
+    _append_reverse_dcf_section(
+        story=story, clean_sym=clean_sym, cmp_val=cmp_val, base_eps=base_eps,
+        pe_val=pe_val, med_5y=med_5y, wacc=wacc, c_pat_f=cagr_pat, cfo_pat=cfo_pat,
+        sec_header_style=sec_st, body_style=meta_st, meta_style=meta_st,
+        th_style=th_st, td_style=meta_st, td_num=td_num, total_width=530,
+    )
 
     # 3d. 6-Pillar Quant Factor Scorecard Strip
     def _sc_fmt(val: float) -> str:
