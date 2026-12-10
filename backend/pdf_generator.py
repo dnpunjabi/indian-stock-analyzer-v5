@@ -5,7 +5,7 @@ import math
 import time
 import sqlite3
 import json
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Dict, Any, List, Optional, Tuple
 
 import numpy as np
@@ -3748,6 +3748,7 @@ def _extract_dossier_intelligence(clean_sym: str) -> dict:
     start_fcf = _inst_dcf["start_fcf"]
     maint_capex = _inst_dcf["maint_capex"]
     fcf_proj = _inst_dcf["fcf_proj"]
+    pv_proj = _inst_dcf.get("pv_proj") or [round(fcf / ((1.0 + wacc / 100.0) ** (i + 1)), 2) for i, fcf in enumerate(fcf_proj)]
     pv_5y = _inst_dcf["pv_5y"]
     term_op = _inst_dcf["term_op"]
     net_cash_dcf = _inst_dcf["net_cash_dcf"]
@@ -3827,6 +3828,7 @@ def _extract_dossier_intelligence(clean_sym: str) -> dict:
     rsi_pts = min(max((rsi_val - 50.0) * 0.2, -5.0), 5.0)
     m_score = round(min(max(ma_pts + alpha_pts + rsi_pts, 40.0), 96.0), 1)
 
+    c_sales_f = cagr_sales.real if isinstance(cagr_sales, complex) else float(cagr_sales)
     c_pat_sc = cagr_pat.real if isinstance(cagr_pat, complex) else float(cagr_pat)
     g_blend = 0.55 * c_sales_f + 0.45 * c_pat_sc
     g_score = round(min(max(55.0 + g_blend * 1.4, 40.0), 96.0), 1)
@@ -5740,7 +5742,7 @@ def generate_stock_research_dossier_pdf(
             story.append(Spacer(1, 3))
 
     # Dynamic Statistical Anomaly Detector for Exceptional One-Off Items
-    q_other_vals = [float(v) for v in q_rows.get("Other Income", [])[-8:]] if "Other Income" in q_rows else []
+    q_other_vals = [_safe_float(v, 0.0) for v in q_rows.get("Other Income", [])[-8:]] if "Other Income" in q_rows else []
     one_off_pat_note = ""
     if len(q_other_vals) >= 4 and len(q_pat_plot) == len(q_other_vals):
         sorted_oth = sorted(q_other_vals)
