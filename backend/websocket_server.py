@@ -945,3 +945,62 @@ async def websocket_live_ticks(websocket: WebSocket):
     except Exception as e:
         logger.error(f"WebSocket endpoint error: {e}")
         await connection_manager.disconnect(websocket)
+
+
+def seed_tick_store_from_db(db_path: str) -> int:
+    """Pre-seeds in-memory tick_store from SQLite cached_profiles for instant client CMP."""
+    seeded = 0
+    if not db_path or not os.path.exists(db_path):
+        return 0
+    try:
+        conn = sqlite3.connect(db_path)
+        conn.row_factory = sqlite3.Row
+        cur = conn.cursor()
+        cur.execute("SELECT symbol, profile_json FROM cached_profiles")
+        for row in cur.fetchall():
+            sym = (row["symbol"] or "").strip().upper()
+            if not sym:
+                continue
+            try:
+                p = json.loads(row["profile_json"] or "{}")
+            except Exception:
+                continue
+            f = p.get("fundamentals") or {}
+            t = p.get("technicals") or {}
+            price = f.get("current_price") or t.get("current_price") or 0
+            try:
+                price = float(price)
+            except Exception:
+                price = 0.0
+            if price <= 0:
+                continue
+            chg_pct = float(t.get("price_change_pct") or t.get("chg_1d") or 0.0)
+            prev_close = float(f.get("previous_close") or 0.0)
+            chg = round(price - prev_close, 2) if prev_close > 0 else round(price * (chg_pct / 100.0), 2)
+            tick = {
+                "price": round(price, 2),
+                "change": chg,
+                "change_pct": round(chg_pct, 2),
+                "high": float(t.get("daily_high") or f.get("day_high") or price),
+                "low": float(t.get("daily_low") or f.get("day_low") or price),
+                "volume": int(t.get("volume") or f.get("volume") or 0),
+                "source": "cache_seed",
+                "timestamp": time.time(),
+            }
+            if not tick_store.get(sym):
+                tick_store.update(sym, tick)
+                seeded += 1
+            base_sym = sym.replace(".NS", "").replace(".BO", "")
+            if base_sym and not tick_store.get(base_sym):
+                tick_store.update(base_sym, tick)
+        conn.close()
+    except Exception as e:
+        logger.warning(f"seed_tick_store_from_db error: {e}")
+    return seeded
+
+
+def ensure_broadcast_loop_running():
+    """Starts the background _broadcast_loop if not already running."""
+    global _broadcast_loop_task
+    if _broadcast_loop_task is None or _broadcast_loop_task.done():
+        _broadcast_loop_task = asyncio.create_task(_broadcast_loop())
