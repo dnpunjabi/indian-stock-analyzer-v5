@@ -20,4 +20,5 @@ cloudscraper>=1.2.71
 curl_cffi>=0.7.0
 matplotlib>=3.8.0
 reportlab>=5.0.0
+mcp>=2.0.0
 
