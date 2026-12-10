@@ -4335,9 +4335,8 @@ def _build_dcf_sensitivity_table(
 
 
 def _pdf_safe_xml(val: Any) -> str:
-    """Sanitizes text for ReportLab Helvetica and escapes XML entities."""
-    txt = _sanitize_pdf_text(val)
-    return txt.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    """Sanitizes text for ReportLab Helvetica (already XML-escaped by _sanitize_pdf_text)."""
+    return _sanitize_pdf_text(val)
 
 
 def _append_reverse_dcf_section(
@@ -4357,6 +4356,7 @@ def _append_reverse_dcf_section(
     td_style: ParagraphStyle,
     td_num: ParagraphStyle,
     total_width: int = 520,
+    dcf_base_target: float = 0.0,
 ) -> float:
     """Appends the full 5-Year Reverse DCF & Expectations Engine + DCF relationship commentary."""
     rev_exp = {}
@@ -4397,10 +4397,13 @@ def _append_reverse_dcf_section(
         return implied_g_flat
 
     cash_r = rev_exp.get("cash_realization") or {}
-    cash_pct_r = _safe_float(cash_r.get("ratio_pct"), cfo_pat * 100.0)
+    cash_pct_r = _safe_float(
+        cash_r.get("conversion_ratio_pct") if cash_r.get("conversion_ratio_pct") is not None else cash_r.get("ratio_pct"),
+        cfo_pat * 100.0
+    )
     cum_pat_r = _safe_float(cash_r.get("cumulative_pat_cr"), 0.0)
     cum_cfo_r = _safe_float(cash_r.get("cumulative_cfo_cr"), 0.0)
-    cash_period_r = str(cash_r.get("period_label") or "5Y Window")
+    cash_period_r = str(cash_r.get("audit_period_label") or cash_r.get("period_label") or "5Y Window")
     hist_g_r = _safe_float(rev_exp.get("historical_5y_growth_pct"), c_pat_f)
     dual_h = rev_exp.get("dual_growth_hurdles") or {}
     derated_g_r = _safe_float(dual_h.get("derated_multiple_cagr"), implied_g_med)
@@ -4527,6 +4530,28 @@ def _append_reverse_dcf_section(
     ]))
     story.append(t_rd_scen)
 
+    dcf_cross_txt = str(walk.get("dcf_cross_check") or "")
+    if dcf_base_target > 0 and cmp_val > 0:
+        base_sc = scens.get("base") or {}
+        base_cagr = _safe_float(base_sc.get("cagr_pct"), 0.0)
+        dcf_mos_live = ((dcf_base_target - cmp_val) / dcf_base_target) * 100.0
+        if dcf_base_target < cmp_val and base_cagr < 10.0:
+            dcf_cross_txt = (
+                f"Both models give the same warning: Standard DCF (Free Cash Flow & EV/EBITDA) says Rs. {cmp_val:,.0f} is above fair value "
+                f"(Rs. {dcf_base_target:,.0f}, {dcf_mos_live:+.1f}% MoS), and Reverse DCF (EPS x Exit P/E) shows why - at {pe_val:.1f}x P/E, "
+                f"even {_safe_float(base_sc.get('growth_pct'), 0.0):.1f}%/yr growth only gives {base_cagr:+.1f}% p.a."
+            )
+        elif dcf_base_target > cmp_val and base_cagr >= 12.0:
+            dcf_cross_txt = (
+                f"Both models align positively: Standard DCF (Free Cash Flow & EV/EBITDA) sees value at Rs. {dcf_base_target:,.0f} "
+                f"({dcf_mos_live:+.1f}% MoS vs Rs. {cmp_val:,.0f}), and Reverse DCF (EPS x Exit P/E) projects {base_cagr:+.1f}% p.a. over 5 years."
+            )
+        else:
+            dcf_cross_txt = (
+                f"Standard DCF (Free Cash Flow & EV/EBITDA) estimates today's fair value at Rs. {dcf_base_target:,.0f} "
+                f"({dcf_mos_live:+.1f}% MoS vs Rs. {cmp_val:,.0f}), while Reverse DCF (EPS x Exit P/E) projects {base_cagr:+.1f}% p.a. over 5 years."
+            )
+
     # 4. Step-by-Step Return Math & Standard DCF Cross-Check
     rd_guide_html = (
         f"<b>STEP-BY-STEP RETURN MATH &amp; STANDARD DCF CROSS-CHECK:</b><br/>"
@@ -4534,7 +4559,7 @@ def _append_reverse_dcf_section(
         f"• {_pdf_safe_xml(walk.get('implied_vs_hist', ''))}<br/>"
         f"• {_pdf_safe_xml(walk.get('base_math', ''))}<br/>"
         f"• {_pdf_safe_xml(walk.get('bear_bull_math', ''))}<br/>"
-        f"• <font color='#065f46'><b>Standard DCF vs. Reverse DCF Relationship: {_pdf_safe_xml(walk.get('dcf_cross_check', ''))}</b></font>"
+        f"• <font color='#065f46'><b>Standard DCF vs. Reverse DCF Relationship: {_pdf_safe_xml(dcf_cross_txt)}</b></font>"
     )
     t_rd_guide = Table([[Paragraph(rd_guide_html, ParagraphStyle('RDG', parent=body_style, fontSize=5.7, leading=7.0))]], colWidths=[total_width])
     t_rd_guide.setStyle(TableStyle([
@@ -6319,6 +6344,7 @@ def generate_stock_research_dossier_pdf(
         pe_val=pe_val, med_5y=med_5y, wacc=wacc, c_pat_f=c_pat_f, cfo_pat=cfo_pat,
         sec_header_style=sec_header_style, body_style=body_style, meta_style=meta_style,
         th_style=th_style, td_style=td_style, td_num=td_num, total_width=520,
+        dcf_base_target=base_target,
     )
 
     story.append(Paragraph("<b>INTRINSIC VALUATION: TRIPARTITE 5-YEAR DCF MODEL &amp; CASH FLOW SCHEDULE</b>", sec_header_style))
@@ -6529,7 +6555,7 @@ def generate_stock_research_dossier_pdf(
 
     sens_html = (
         "<b>DUAL-TERMINAL DCF EXPECTATIONS INVESTING NARRATIVE:</b><br/>"
-        f"• <b>What is Priced into Current CMP (Rs. {cmp_val:,.0f} | {pe_val:.1f}x P/E):</b> Market pricing implies steady-state earnings compounding of <b>{implied_g_flat:+.1f}%/yr</b> with zero multiple de-rating. Base Case compounding (normalizing to {term_pe:.0f}x) delivers a 5Y target of <b>Rs. {fwd_5y:,.0f}</b> (PV: Rs. {fwd_5y_pv:,.0f}; 38x–40x Bull: <b>Rs. {bull_target_low:,.0f}–{bull_target_high:,.0f}</b>).<br/>"
+        f"• <b>What is Priced into Current CMP (Rs. {cmp_val:,.0f} | {pe_val:.1f}x P/E):</b> Market pricing implies steady-state earnings compounding of <b>{implied_g_flat:+.1f}%/yr</b> with zero multiple de-rating. Base Case compounding (normalizing to {term_pe:.0f}x) delivers a 5Y target of <b>Rs. {fwd_5y:,.0f}</b> (PV: Rs. {fwd_5y_pv:,.0f}; {bull_low_mult:.0f}x–{bull_high_mult:.0f}x {exit_metric_p6} DCF Bull: <b>Rs. {bull_target_low:,.0f}–{bull_target_high:,.0f}</b>).<br/>"
         f"• <b>Multiple Compression Defense Hurdle:</b> If multiples compress toward peer median ({term_pe:.0f}x P/E), the business requires an annual EPS CAGR of <b>{comp_hurdle:+.1f}%/yr</b> over 5 years just to defend current CMP.<br/>"
         f"• <b>Institutional Margin of Safety &amp; Valuation Anchor:</b> The {bear_exit_mult:.0f}x DCF Exit Floor (<b>Rs. {dcf_targets.get('bear', dcf_targets[28.0]):,.0f}</b>) and 200 SMA (<b>Rs. {sma200:,.0f}</b>) represent primary structural accumulation corridors for multi-year capital allocators."
     )
@@ -7279,6 +7305,7 @@ def generate_stock_tearsheet_pdf(
         pe_val=pe_val, med_5y=med_5y, wacc=wacc, c_pat_f=cagr_pat, cfo_pat=cfo_pat,
         sec_header_style=sec_st, body_style=meta_st, meta_style=meta_st,
         th_style=th_st, td_style=meta_st, td_num=td_num, total_width=530,
+        dcf_base_target=base_target,
     )
 
     # 3d. 6-Pillar Quant Factor Scorecard Strip

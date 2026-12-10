@@ -608,9 +608,9 @@ def generate_valuation_expectations(
             mos_badge = "🔴 LOW MARGIN OF SAFETY (Priced for Perfection)"
             mos_color = "#f87171"
             prot_note = (
-                f"rich multiple ({pe_current:.1f}x P/E) leaves little valuation cushion"
+                "the rich multiple leaves little valuation cushion"
                 if (cfo_ratio >= 80.0 and de <= 0.6)
-                else f"at {pe_current:.1f}x P/E without sufficient balance sheet or cash conversion protection"
+                else "the stock lacks sufficient balance sheet or cash conversion protection"
             )
             mos_verdict = (
                 f"Elevated valuation risk. At {pe_current:.1f}x P/E, {prot_note}; "
