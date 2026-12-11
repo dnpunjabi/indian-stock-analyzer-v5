@@ -272,5 +272,274 @@ def get_portfolio_and_watchlist() -> Dict[str, Any]:
         }
 
 
+@mcp.tool()
+def get_full_dossier_context(symbol: str) -> Dict[str, Any]:
+    """
+    Returns the complete Institutional Dossier context for a stock in one call:
+    fundamentals, technicals, Tripartite DCF valuation, Reverse DCF & Expectations,
+    and Stage 1-4 / 11-Screener qualification summary.
+    """
+    with contextlib.redirect_stdout(sys.stderr):
+        profile = get_stock_profile_summary(symbol)
+        reverse_dcf = get_reverse_dcf(symbol)
+        screeners = get_11_screener_status(symbol)
+
+        qualified_screeners = []
+        if isinstance(screeners.get("screener_status"), dict):
+            qualified_screeners = [
+                k for k, v in screeners["screener_status"].items()
+                if isinstance(v, dict) and v.get("qualified")
+            ]
+
+        return {
+            "symbol": profile.get("symbol") or reverse_dcf.get("symbol") or _resolve_symbol(symbol),
+            "profile": profile,
+            "reverse_dcf": reverse_dcf,
+            "stage_and_screeners": {
+                "stage": screeners.get("stage"),
+                "stage_label": screeners.get("stage_label"),
+                "qualified_screeners": qualified_screeners,
+                "metrics": screeners.get("metrics"),
+                "canslim": screeners.get("canslim"),
+                "error": screeners.get("error"),
+            },
+        }
+
+
+@mcp.tool()
+def get_vsa_and_delivery_audit(symbol: str) -> Dict[str, Any]:
+    """
+    Returns Price-Volume Dynamics & Volume Spread Analysis (VSA) audit for a stock:
+    VSA pattern diagnosis, deliverable volume Z-score, Point of Control (POC),
+    bulk/block deals, corporate actions, and recent 5-day price-volume bars.
+    """
+    with contextlib.redirect_stdout(sys.stderr):
+        import asyncio
+        from backend.main import get_stock_volume_dynamics
+
+        resolved = _resolve_symbol(symbol)
+        try:
+            res = asyncio.run(get_stock_volume_dynamics(symbol=resolved, generate_ai=False))
+        except Exception as e:
+            return {"error": f"Volume dynamics audit failed for {symbol} ({resolved}): {e}"}
+
+        bars = res.get("candlesticks") or []
+        vprofile = res.get("volume_profile") or []
+        return {
+            "symbol": res.get("symbol", resolved),
+            "vsa_diagnose": res.get("vsa_diagnose"),
+            "poc_price": res.get("poc_price"),
+            "ai_summary": res.get("ai_summary"),
+            "bulk_deals": (res.get("bulk_deals") or [])[:10],
+            "corporate_actions": res.get("corporate_actions") or [],
+            "recent_5d_bars": bars[-5:] if bars else [],
+            "volume_profile": vprofile,
+        }
+
+
+@mcp.tool()
+def audit_portfolio_health() -> Dict[str, Any]:
+    """
+    Performs a single-call batch health audit across all active portfolio holdings:
+    aggregates position size, P&L %, Standard DCF MoS, Reverse DCF verdict & implied
+    growth, Piotroski/Altman-Z quality, and flags valuation or balance-sheet risks.
+    """
+    with contextlib.redirect_stdout(sys.stderr):
+        from backend.agent import get_db
+        from backend.daily_wrapup import fetch_portfolio_summary
+        from backend.valuation_expectations import generate_valuation_expectations
+
+        portfolio = fetch_portfolio_summary() or {}
+        if not portfolio.get("active"):
+            return {"active": False, "holdings": [], "risk_flags": []}
+
+        # Aggregate duplicate lots by symbol
+        agg: Dict[str, Dict[str, Any]] = {}
+        for h in (portfolio.get("enriched_holdings") or []):
+            sym = h.get("symbol")
+            if not sym:
+                continue
+            if sym not in agg:
+                agg[sym] = {
+                    "symbol": sym,
+                    "name": h.get("name") or sym,
+                    "qty": 0.0,
+                    "cost": 0.0,
+                    "value": 0.0,
+                    "day_change_pct": h.get("day_change_pct") or 0.0,
+                }
+            agg[sym]["qty"] += float(h.get("qty") or 0.0)
+            agg[sym]["cost"] += float(h.get("cost") or 0.0)
+            agg[sym]["value"] += float(h.get("value") or 0.0)
+
+        total_val = float(portfolio.get("total_value") or 0.0)
+        audited_holdings: List[Dict[str, Any]] = []
+        risk_flags: List[Dict[str, Any]] = []
+
+        with get_db() as conn:
+            cur = conn.cursor()
+            for sym, pos in sorted(agg.items(), key=lambda kv: kv[1]["value"], reverse=True):
+                qty = pos["qty"]
+                cost = pos["cost"]
+                val = pos["value"]
+                weight_pct = round((val / total_val) * 100.0, 2) if total_val > 0 else 0.0
+                pnl_pct = round(((val - cost) / cost) * 100.0, 2) if cost > 0 else None
+
+                # Cached profile lookup (fast, no network)
+                cur.execute("SELECT profile_json FROM cached_profiles WHERE symbol = ? LIMIT 1", (sym,))
+                row = cur.fetchone()
+                p = json.loads(row["profile_json"]) if row and row["profile_json"] else {}
+                f = p.get("fundamentals") or {}
+                eq = p.get("earnings_quality") or {}
+                dcf = p.get("dcf_model") or {}
+                sm = p.get("score_metrics") or {}
+
+                # Reverse DCF lookup (uses expectations_cache when available)
+                rev_summary: Dict[str, Any] = {}
+                try:
+                    rev = generate_valuation_expectations(sym) or {}
+                    mos_obj = rev.get("margin_of_safety") or {}
+                    base_scen = (rev.get("scenarios") or {}).get("base") or {}
+                    rev_summary = {
+                        "verdict": mos_obj.get("label") or mos_obj.get("status"),
+                        "implied_5y_growth_pct": rev.get("implied_5y_growth_pct"),
+                        "historical_5y_growth_pct": rev.get("historical_5y_growth_pct"),
+                        "cash_realization_pct": (rev.get("cash_realization") or {}).get("cfo_pat_ratio_pct"),
+                        "base_5y_cagr_pct": base_scen.get("cagr_pct"),
+                    }
+                except Exception:
+                    pass
+
+                piotroski = eq.get("piotroski_score")
+                altman_z = eq.get("altman_z_score")
+                dcf_mos = dcf.get("margin_of_safety")
+                pe = f.get("pe_ratio")
+
+                flags = []
+                if altman_z is not None and altman_z < 1.81:
+                    flags.append(f"Low Altman-Z ({altman_z:.2f})")
+                if piotroski is not None and piotroski < 4:
+                    flags.append(f"Weak Piotroski ({piotroski}/9)")
+                if dcf_mos is not None and dcf_mos < -20:
+                    flags.append(f"Overvalued vs DCF ({dcf_mos:.1f}% MoS)")
+                if pe is not None and pe > 60:
+                    flags.append(f"Rich P/E ({pe:.1f}x)")
+
+                if flags:
+                    risk_flags.append({"symbol": sym, "weight_pct": weight_pct, "flags": flags})
+
+                audited_holdings.append({
+                    "symbol": sym,
+                    "name": pos["name"],
+                    "weight_pct": weight_pct,
+                    "value": round(val, 2),
+                    "pnl_pct": pnl_pct,
+                    "day_change_pct": round(pos["day_change_pct"], 2),
+                    "pe_ratio": pe,
+                    "roce": f.get("roce"),
+                    "dcf_mos_pct": dcf_mos,
+                    "piotroski_score": piotroski,
+                    "altman_z_score": altman_z,
+                    "apex_score": sm.get("total_score"),
+                    "apex_action": sm.get("action"),
+                    "reverse_dcf": rev_summary,
+                    "flags": flags,
+                })
+
+        return {
+            "total_value": round(total_val, 2),
+            "total_invested": round(float(portfolio.get("total_cost") or 0.0), 2),
+            "total_pnl_pct": round(float(portfolio.get("total_return_pct") or 0.0), 2),
+            "unique_holdings": len(audited_holdings),
+            "risk_flags_count": len(risk_flags),
+            "risk_flags": risk_flags,
+            "holdings": audited_holdings,
+        }
+
+
+@mcp.tool()
+def get_alerts_summary() -> Dict[str, Any]:
+    """
+    Returns a read-only summary of all active and triggered ApexQuant alerts
+    stored in SQLite.
+    """
+    with contextlib.redirect_stdout(sys.stderr):
+        from backend.agent import get_db
+
+        with get_db() as conn:
+            cur = conn.cursor()
+            cur.execute(
+                "SELECT id, ticker, condition_type, operator, value, status, triggered, trigger_date, ai_context "
+                "FROM alerts ORDER BY triggered DESC, id DESC"
+            )
+            rows = [dict(r) for r in cur.fetchall()]
+
+        active = [r for r in rows if not r.get("triggered")]
+        triggered = [r for r in rows if r.get("triggered")]
+        return {
+            "total_alerts": len(rows),
+            "active_count": len(active),
+            "triggered_count": len(triggered),
+            "triggered_alerts": triggered[:25],
+            "active_alerts": active[:50],
+        }
+
+
+# ---------------------------------------------------------------------------
+# Option 2: Native MCP Resources & Prompts
+# ---------------------------------------------------------------------------
+
+@mcp.resource("apexquant://portfolio")
+def resource_portfolio() -> str:
+    """Live JSON snapshot of current ApexQuant Portfolio holdings and Watchlist."""
+    return json.dumps(get_portfolio_and_watchlist(), indent=2, default=str)
+
+
+@mcp.resource("apexquant://alerts")
+def resource_alerts() -> str:
+    """Live JSON snapshot of active and triggered ApexQuant alerts."""
+    return json.dumps(get_alerts_summary(), indent=2, default=str)
+
+
+@mcp.prompt()
+def morning_market_briefing() -> str:
+    """Generates a daily morning portfolio, alerts, and top quant screener briefing."""
+    return (
+        "Run `audit_portfolio_health`, `get_alerts_summary`, and "
+        "`run_quant_screener(strategy='hybrid', style='all', limit=10)` using ApexQuant. "
+        "Synthesize a crisp morning briefing with: "
+        "(1) Portfolio P&L, top/bottom daily movers, and any risk flags; "
+        "(2) Triggered alerts needing attention today; and "
+        "(3) Top 5 qualifying Hybrid Quant Screener ideas grouped by style."
+    )
+
+
+@mcp.prompt()
+def stock_deep_dive(symbol: str) -> str:
+    """Produces an institutional buy/hold/wait research memo for an Indian stock."""
+    return (
+        f"Run `get_full_dossier_context(symbol='{symbol}')` and "
+        f"`get_vsa_and_delivery_audit(symbol='{symbol}')` using ApexQuant. "
+        f"Produce a structured institutional research memo for {symbol} covering: "
+        "(1) Fundamental Quality & Balance Sheet (ROCE, D/E, Piotroski, Altman-Z); "
+        "(2) Standard DCF vs. 5-Year Reverse DCF Expectations & Bear/Base/Bull CAGR; "
+        "(3) Stage 1-4 Cycle & 11-Screener Technical Qualification; "
+        "(4) Volume Spread Analysis (VSA), Delivery Z-Score, and Point of Control (POC); and "
+        "(5) Clear Actionable Verdict (Accumulate / Hold / Wait for Pullback) with key price levels."
+    )
+
+
+@mcp.prompt()
+def portfolio_rebalance_check() -> str:
+    """Audits portfolio holdings for overvaluation, weak quality, and rotation candidates."""
+    return (
+        "Run `audit_portfolio_health()` and `run_quant_screener(strategy='bottom_up', style='all', limit=10)` "
+        "using ApexQuant. Identify: "
+        "(1) Overweight or richly valued holdings with negative DCF Margin of Safety or low Base 5Y CAGR; "
+        "(2) Any holdings with Piotroski/Altman-Z risk flags; and "
+        "(3) High-conviction rotation or accumulation candidates from the Bottom-Up screener."
+    )
+
+
 if __name__ == "__main__":
     mcp.run()
