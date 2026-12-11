@@ -1028,17 +1028,64 @@ def get_sector_radar(limit_per_sector: int = 5) -> Dict[str, Any]:
     """
     with contextlib.redirect_stdout(sys.stderr):
         from backend.agent import get_db
-        from backend.main import fetch_enriched_sector_regime, update_sector_regime_stats
+        from backend.main import fetch_enriched_sector_regime
 
         capped = max(1, min(int(limit_per_sector or 5), 25))
         try:
             with get_db() as conn:
                 rows = fetch_enriched_sector_regime(conn) or []
+                source = "sector_regime_stats"
 
-            if not rows:
-                update_sector_regime_stats()
-                with get_db() as conn:
-                    rows = fetch_enriched_sector_regime(conn) or []
+                # Fast (<1s) SQLite fallback from cached_profiles so MCP never times out
+                # running a 500-stock Yahoo Finance sweep synchronously.
+                if not rows:
+                    source = "cached_profiles_fallback"
+                    cur = conn.cursor()
+                    cur.execute(
+                        """
+                        SELECT s.symbol, s.company_name, s.sector, s.cap_type, p.profile_json
+                        FROM screener_universe s
+                        JOIN cached_profiles p ON s.symbol = p.symbol
+                        WHERE s.symbol NOT LIKE '%DUMMY%'
+                        """
+                    )
+                    by_sector: Dict[str, List[Dict[str, Any]]] = {}
+                    for r in cur.fetchall():
+                        try:
+                            prof = json.loads(r["profile_json"] or "{}")
+                        except Exception:
+                            continue
+                        tech = prof.get("technicals") or {}
+                        sm = prof.get("score_metrics") or {}
+                        sec_name = r["sector"] or prof.get("sector") or "General Equities"
+                        by_sector.setdefault(sec_name, []).append({
+                            "symbol": r["symbol"],
+                            "company_name": r["company_name"] or prof.get("company_name") or r["symbol"],
+                            "cap_type": r["cap_type"] or "N/A",
+                            "return_1d": round(float(tech.get("price_change_pct") or 0.0), 2),
+                            "return_1m": round(float(tech.get("chg_1m") or 0.0), 2),
+                            "return_3m": round(float(tech.get("chg_3m") or 0.0), 2),
+                            "return_6m": round(float(tech.get("chg_6m") or 0.0), 2),
+                            "return_1y": round(float(tech.get("chg_1y") or 0.0), 2),
+                            "apex_score": sm.get("final_score"),
+                        })
+
+                    for sec_name, st_list in by_sector.items():
+                        n = len(st_list)
+                        if n == 0:
+                            continue
+                        st_sorted = sorted(st_list, key=lambda x: x["return_1m"], reverse=True)
+                        rows.append({
+                            "sector": sec_name,
+                            "stock_count": n,
+                            "return_1d": round(sum(x["return_1d"] for x in st_list) / n, 2),
+                            "return_1m": round(sum(x["return_1m"] for x in st_list) / n, 2),
+                            "return_3m": round(sum(x["return_3m"] for x in st_list) / n, 2),
+                            "return_6m": round(sum(x["return_6m"] for x in st_list) / n, 2),
+                            "return_1y": round(sum(x["return_1y"] for x in st_list) / n, 2),
+                            "stocks": st_sorted,
+                        })
+                    rows.sort(key=lambda x: x.get("return_1m", 0.0), reverse=True)
 
             sectors_out = []
             for sec in rows:
@@ -1048,7 +1095,7 @@ def get_sector_radar(limit_per_sector: int = 5) -> Dict[str, Any]:
                         if isinstance(s_copy.get(key), list):
                             s_copy[key] = s_copy[key][:capped]
                     sectors_out.append(s_copy)
-            return {"count": len(sectors_out), "sectors": sectors_out}
+            return {"source": source, "count": len(sectors_out), "sectors": sectors_out}
         except Exception as e:
             return {"error": f"Sector radar failed: {e}"}
 
