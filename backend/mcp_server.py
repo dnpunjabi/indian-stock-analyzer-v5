@@ -1130,12 +1130,25 @@ def get_smart_money_fii_dii(
             if not isinstance(payload, dict):
                 return {"data": payload}
 
-            stocks = payload.get("stocks") or payload.get("opportunities") or payload.get("results") or []
+            stocks = (
+                payload.get("items")
+                or payload.get("stocks")
+                or payload.get("opportunities")
+                or payload.get("results")
+                or []
+            )
             opp_f = (opportunity_filter or "ALL").strip().upper()
             if opp_f != "ALL" and isinstance(stocks, list):
                 stocks = [
                     s for s in stocks
-                    if opp_f in str(s.get("opportunity") or s.get("opportunity_label") or s.get("tag") or "").upper()
+                    if opp_f in str(
+                        s.get("stage")
+                        or s.get("stage_label")
+                        or s.get("opportunity")
+                        or s.get("opportunity_label")
+                        or s.get("tag")
+                        or ""
+                    ).upper()
                 ]
 
             return {
@@ -1143,7 +1156,12 @@ def get_smart_money_fii_dii(
                 "min_delta": float(min_delta),
                 "opportunity_filter": opp_f,
                 "synced_at": payload.get("synced_at"),
-                "summary": payload.get("summary") or payload.get("counts"),
+                "summary": payload.get("summary") or payload.get("counts") or {
+                    "total": payload.get("total"),
+                    "early_count": payload.get("early_count"),
+                    "breakout_count": payload.get("breakout_count"),
+                    "extended_count": payload.get("extended_count"),
+                },
                 "total_matching": len(stocks) if isinstance(stocks, list) else 0,
                 "returned": len(stocks[:capped]) if isinstance(stocks, list) else 0,
                 "stocks": stocks[:capped] if isinstance(stocks, list) else stocks,
