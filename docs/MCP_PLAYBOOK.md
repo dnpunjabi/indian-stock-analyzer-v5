@@ -212,3 +212,54 @@ Type `/` in Antigravity chat to trigger any of these 10 built-in workflows:
     - *"Delete alert `79961c75`."*
 34. **`trigger_whatsapp_digest(digest_type='screener', preview_only=True)`** / **`get_mcp_audit_log(limit=20)`**
     - *"Preview the `screener` WhatsApp digest (`preview_only=True`) and show recent `get_mcp_audit_log` entries."*
+
+---
+
+## 4. Verified Battle-Tested Prompts (Exact Prompts Tested Live)
+
+### Portfolio, Watchlist & Health Audit
+- *"Use ApexQuant to show my complete portfolio summary (total invested, current value, overall P&L %, daily change) and list all holdings with quantity, avg price, CMP, and P&L %."*
+- *"Use ApexQuant to list all stocks currently in my watchlist along with their sector, added price, and added date."*
+- *"Run ApexQuant's `audit_portfolio_health` and highlight any holdings with risk flags or negative DCF margin of safety."*
+- *"Using ApexQuant, fetch my portfolio holdings, then check the Reverse DCF and 11-screener status for my top 3 largest holdings by value, and tell me which ones look stretched vs undervalued."*
+- *"Run `get_portfolio_tax_and_swaps` and `get_returns_and_drawdown` for `POLYCAB`."*
+
+### Reverse DCF, Stock Profile, Dossier & Financials
+- *"Use ApexQuant to run a Reverse DCF for `POLYCAB` and summarize its implied 5Y EPS growth, historical growth, CFO/PAT cash realization, and Bear/Base/Bull 5Y CAGR."*
+- *"Compare the Reverse DCF expectations and margin of safety verdict of `BOSCHLTD` vs `FINCABLES` using ApexQuant."*
+- *"Use ApexQuant to fetch the full stock profile summary for `BOSCHLTD` — include valuation multiples, ROCE/ROE, debt/equity, technical stage/RSI/moving averages, and shareholding pattern."*
+- *"Fetch the ApexQuant stock profile summary for `MCX` and `BSE` and compare their fundamentals and technical scores."*
+- *"Use ApexQuant to run `get_full_dossier_context` and `get_vsa_and_delivery_audit` for `POLYCAB` and give me a buy/hold/wait memo."*
+- *"For `FINCABLES`, combine ApexQuant's stock profile summary, Reverse DCF, and 11-screener status into a concise buy/hold/wait thesis."*
+- *"Fetch `POLYCAB` quarterly results and annual profit & loss from `get_stock_financials_screener`."*
+- *"Use ApexQuant compare_stocks_battleground to compare `POLYCAB,KEI,FINCABLES`."*
+
+### Quant Screener, 11-Screener Suite, Rule Scan & NL Rule Scanner
+- **Bottom-Up + Growth:** *"Use ApexQuant's quant screener with `strategy='bottom_up'` and `style='growth'` (limit 10) and show the qualifying stocks with their qualifying style and key metrics."*
+- **Hybrid + Value:** *"Run ApexQuant's quant screener with `strategy='hybrid'` and `style='value'` (limit 10) and list the top matches."*
+- **Top-Down + Contra:** *"Run ApexQuant's quant screener with `strategy='top_down'` and `style='contra'` (limit 10) and explain why the top stocks qualified."*
+- **All Styles Check:** *"Run ApexQuant's quant screener with `strategy='hybrid'` and `style='all'` (limit 15) and group the results by their qualified investment style."*
+- **Watchlist-to-Buy Funnel:** *"Pull my ApexQuant watchlist, run the `hybrid` + `all` quant screener, and tell me which of my watchlist stocks currently qualify in the screener."*
+- *"Use ApexQuant to check the 11-screener quant status and CANSLIM diagnostics for `POLYCAB`."*
+- *"Check ApexQuant's 11-screener status for `APLAPOLLO` and `FINCABLES` and highlight which technical setups (VCP, Stage 2, Pocket Pivot, etc.) are active."*
+- *"Run ApexQuant `run_11_quant_screener` with `screener='multi_confluence'` and `screener='vcp'`."*
+- *"Run ApexQuant `run_rule_scan` for `POLYCAB`, plus show top Strong Buy stocks from the universe."*
+- *"Use ApexQuant `run_nl_rule_scanner` with prompt `'Scan for mid-cap stocks with RSI below 35'`."*
+- *"Use ApexQuant `run_nl_rule_scanner` with `condition_type='COMBO_VALUE_REVERSAL'`, `operator='<'`, `value='35'`, `universe='all'`."*
+- *"Show my saved screens using `get_saved_custom_screens`."*
+
+### Smart Money, Technicals, Sectors, Movers, IPOs, Events & TradePsych
+- *"Use ApexQuant `get_smart_money_fii_dii` (`mode='fii'`, `opportunity_filter='EARLY'`) to show the top 10 early FII buying opportunities."*
+- *"Use ApexQuant `get_smart_money_and_divergence` (window=10) and `run_technical_scans` to find today's strongest setups."*
+- *"Use ApexQuant `get_sector_radar` to show the top performing sectors and their leading stocks."*
+- *"Show today's `get_market_movers` and upcoming/recent IPOs from `get_ipo_tracker`."*
+- *"Use ApexQuant `get_events_and_earnings` for the next 30 days and check `POLYCAB` catalysts with `get_stock_catalysts_and_news`."*
+- *"Run `check_trade_psychology` for buying `POLYCAB` (`swing`) and `get_confluence_story_and_setups` for top 5 setups."*
+
+### Alerts, WhatsApp Digests & Audit Log
+- *"Show my ApexQuant `get_alerts_summary` for all triggered and active alerts."*
+- *"Use ApexQuant to preview the `screener` WhatsApp digest (`preview_only=True`)."*
+- *"Use ApexQuant to create a price alert for `POLYCAB` when `PRICE <= 7000`."*
+- *"Delete the test alert `79961c75` using `delete_price_alert`."*
+- *"Show the recent `get_mcp_audit_log` entries from ApexQuant."*
+
