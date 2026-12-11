@@ -23825,6 +23825,28 @@ async def get_fii_buying_opportunities(
         raise HTTPException(status_code=500, detail=f"Failed to compute FII buying opportunities: {str(e)}")
 
 
+class CopilotChatRequest(BaseModel):
+    message: str
+    history: List[dict] = []
+    active_symbol: Optional[str] = None
+
+
+@app.post("/api/copilot/chat")
+async def copilot_chat_endpoint(data: CopilotChatRequest):
+    """Runs ApexQuant AI Copilot (Gemini Function Calling + 35 deterministic tools)."""
+    from backend.copilot_engine import run_copilot_chat
+    try:
+        return await asyncio.to_thread(
+            run_copilot_chat,
+            data.message,
+            data.history,
+            data.active_symbol,
+        )
+    except Exception as e:
+        logger.error(f"Copilot chat error: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Copilot error: {str(e)}")
+
+
 static_dir = os.path.join(os.path.dirname(__file__), "static")
 os.makedirs(static_dir, exist_ok=True)
 
