@@ -7,15 +7,29 @@
   const STORAGE_KEY = "aq_copilot_messages_v1";
 
   const CATEGORIES = [
+    { id: "slash", label: "⚡ Slash (10)" },
     { id: "morning", label: "Morning (6)" },
     { id: "ideas", label: "Idea Hunter (10)" },
     { id: "deepdive", label: "Deep Dive (8)" },
     { id: "compare", label: "Compare & Sectors (6)" },
     { id: "tax", label: "Portfolio & Tax (6)" },
     { id: "actions", label: "Actions & PDF (4)" },
+    { id: "single", label: "🔧 Single-Tool (35)" },
   ];
 
   const TEMPLATES = {
+    slash: [
+      { slash: "/morning_market_briefing", title: "/morning_market_briefing", desc: "Portfolio P&L, triggered alerts & top 5 Hybrid screener ideas", prompt: "Run audit_portfolio_health, get_alerts_summary, and run_quant_screener(strategy='hybrid', style='all', limit=10) for today's morning briefing." },
+      { slash: "/stock_deep_dive", title: "/stock_deep_dive", desc: "Institutional deep-dive memo for {SYM} (Dossier + VSA + Delivery)", prompt: "Run get_full_dossier_context(symbol='{SYM}') and get_vsa_and_delivery_audit(symbol='{SYM}') and produce a structured buy/hold/wait research memo." },
+      { slash: "/portfolio_rebalance_check", title: "/portfolio_rebalance_check", desc: "Audit overvaluation, quality flags & Bottom-Up rotation ideas", prompt: "Run audit_portfolio_health() and run_quant_screener(strategy='bottom_up', style='all', limit=10) to flag overvalued/weak holdings and rotation candidates." },
+      { slash: "/idea_hunter", title: "/idea_hunter", desc: "Sector leaders + Multi-Confluence + Early FII Smart Money", prompt: "Run get_sector_radar(limit_per_sector=3), run_quant_screener(strategy='hybrid', style='all', limit=15), run_11_quant_screener(screener='multi_confluence', limit=10), and get_smart_money_fii_dii(mode='fii', opportunity_filter='EARLY', limit=15)." },
+      { slash: "/pre_trade_sanity_check", title: "/pre_trade_sanity_check", desc: "TradePsych + 11-Screeners + Reverse DCF + VSA for {SYM}", prompt: "Run check_trade_psychology(symbol='{SYM}', action='BUY', horizon='swing'), get_11_screener_status(symbol='{SYM}'), get_reverse_dcf(symbol='{SYM}'), and get_vsa_and_delivery_audit(symbol='{SYM}')." },
+      { slash: "/compare_rivals", title: "/compare_rivals", desc: "Head-to-head Battleground + Reverse DCF + 5Y CAGR vs peers", prompt: "Run compare_stocks_battleground(symbols='{SYM},KEI,FINCABLES') and check get_reverse_dcf and get_returns_and_drawdown for each." },
+      { slash: "/tax_and_events_review", title: "/tax_and_events_review", desc: "STCG/LTCG tax harvesting, Fuzzy Swaps, 30D events & alerts", prompt: "Run get_portfolio_tax_and_swaps(include_transactions=False), get_events_and_earnings(days=30), and get_alerts_summary()." },
+      { slash: "/smart_money_breakouts", title: "/smart_money_breakouts", desc: "FII/DII accumulation overlapping with VCP & Confluence setups", prompt: "Run get_smart_money_fii_dii(mode='both', opportunity_filter='ALL', limit=25), run_11_quant_screener(screener='vcp', limit=15), and get_confluence_story_and_setups(limit=5)." },
+      { slash: "/oversold_quality_hunt", title: "/oversold_quality_hunt", desc: "Oversold RSI < 35 scan + Contra screener + Reverse DCF check", prompt: "Run run_nl_rule_scanner(condition_type='RSI', operator='<', value='35', universe='all', limit=15) and run_quant_screener(strategy='bottom_up', style='contra', limit=15), then check get_reverse_dcf on top 3." },
+      { slash: "/ipo_and_movers_pulse", title: "/ipo_and_movers_pulse", desc: "Upcoming/recent IPOs, today's market movers & leading sectors", prompt: "Run get_ipo_tracker(include_upcoming=True, limit=15), get_market_movers(), and get_sector_radar(limit_per_sector=3)." },
+    ],
     morning: [
       { title: "Morning Command Briefing", desc: "Portfolio P&L, risk flags, triggered alerts, 14D events & market breadth", prompt: "Run audit_portfolio_health, get_alerts_summary, get_events_and_earnings(days=14), and get_market_movers to give me today's portfolio P&L, risk flags, triggered alerts, and market breadth." },
       { title: "WhatsApp Digest Preview", desc: "Preview daily screener & wrap-up digests and flag portfolio stocks", prompt: "Preview today's screener and wrapup WhatsApp digests (preview_only=True) and cross-check any portfolio/watchlist stocks against get_11_screener_status." },
@@ -68,6 +82,43 @@
       { title: "Add Stock to Watchlist", desc: "Check Stage 1-4 status for {SYM} and add to watchlist", prompt: "Check Stage 1-4 status for {SYM} and add it to my watchlist using add_to_watchlist." },
       { title: "Audit MCP Log & Cleanup", desc: "Review recent MCP actions and list active/triggered alerts", prompt: "Show recent get_mcp_audit_log entries and list all active/triggered alerts via get_alerts_summary." },
     ],
+    single: [
+      { slash: "/reverse_dcf", title: "Reverse DCF (get_reverse_dcf)", desc: "Implied 5Y EPS growth, CFO/PAT & Bear/Base/Bull CAGR for {SYM}", prompt: "Run get_reverse_dcf for {SYM} and summarize implied growth, cash realization, and Bear/Base/Bull 5Y CAGR." },
+      { slash: "/profile", title: "Stock Profile (get_stock_profile_summary)", desc: "Fundamentals, Standard DCF, Altman-Z, Piotroski & shareholding for {SYM}", prompt: "Fetch get_stock_profile_summary for {SYM} including valuation, ROCE/ROE, debt, technicals, and shareholding." },
+      { slash: "/dossier", title: "Full Dossier Context (get_full_dossier_context)", desc: "Combined Profile + DCF + Reverse DCF + Stage 1-4 for {SYM}", prompt: "Fetch get_full_dossier_context for {SYM} and summarize all sections concisely." },
+      { slash: "/financials", title: "Screener.in Financials (get_stock_financials_screener)", desc: "Quarterly, Annual P&L, Balance Sheet, Cash Flow & Ratios for {SYM}", prompt: "Fetch get_stock_financials_screener(symbol='{SYM}', section='all', live_refresh=True) and summarize P&L, Balance Sheet, and Cash Flow trends." },
+      { slash: "/pdf", title: "Generate Dossier PDF (generate_stock_dossier_pdf)", desc: "Generate 6-page Institutional Dossier or 1-page Tear Sheet for {SYM}", prompt: "Run generate_stock_dossier_pdf(symbol='{SYM}', format='full') and return the file details." },
+      { slash: "/quant_screener", title: "Quant Screener (run_quant_screener)", desc: "Hybrid / Bottom-Up / Top-Down + Value / Growth / Contra scan", prompt: "Run run_quant_screener(strategy='hybrid', style='all', limit=15) and group results by matched investment style." },
+      { slash: "/11_screener", title: "11-Screener Status (get_11_screener_status)", desc: "Stage 1-4, 30W MA slope, VCP, Pocket Pivot & CANSLIM for {SYM}", prompt: "Check get_11_screener_status for {SYM} and list all active/failed screeners and pivot/SL levels." },
+      { slash: "/11_universe", title: "11-Screener Universe (run_11_quant_screener)", desc: "Multi-Confluence Leaderboard, VCP, Stage 2, HTF, 3WT, EP, PP", prompt: "Run run_11_quant_screener(screener='multi_confluence', limit=20) and show the top qualifying stocks." },
+      { slash: "/rule_scan", title: "Fuzzy Rule Scan (run_rule_scan)", desc: "Fuzzy Logic rating & triggered rules for {SYM} or Strong Buy list", prompt: "Run run_rule_scan(symbol='{SYM}') and also show top 10 Strong Buy stocks from run_rule_scan(rating_class='Strong Buy', limit=10)." },
+      { slash: "/nl_scan", title: "NL Rule Scanner (run_nl_rule_scanner)", desc: "Plain-English AI scan across Nifty 500 (RSI, PE, Volume, 52W)", prompt: "Run run_nl_rule_scanner(prompt='Scan for mid-cap stocks with RSI below 35', limit=15)." },
+      { slash: "/custom_screens", title: "Custom Screens (get_saved_custom_screens)", desc: "List your saved Custom Screens Builder rules", prompt: "Show all saved screens from get_saved_custom_screens()." },
+      { slash: "/external_screens", title: "Screener.in Screens (get_external_screener_screens)", desc: "List or preview your saved Screener.in screens", prompt: "Fetch my saved Screener.in screens using get_external_screener_screens()." },
+      { slash: "/tech_scans", title: "Technical Scans (run_technical_scans)", desc: "52W High breakouts, Volume/Delivery shockers, Golden Cross", prompt: "Run run_technical_scans(limit_per_category=10) and summarize the strongest setups." },
+      { slash: "/confluence", title: "Confluence Storyteller (get_confluence_story_and_setups)", desc: "Top multi-screener setups or memo for {SYM}", prompt: "Run get_confluence_story_and_setups(limit=5) and summarize the top 5 setups with pivot/SL/target." },
+      { slash: "/fii_dii", title: "Smart Money FII/DII (get_smart_money_fii_dii)", desc: "NSE 500 QoQ FII, DII, Combined or Both buying radar", prompt: "Run get_smart_money_fii_dii(mode='fii', opportunity_filter='EARLY', limit=15) and list top early opportunities." },
+      { slash: "/divergence", title: "Index Divergence Radar (get_smart_money_and_divergence)", desc: "Relative divergence vs Nifty 50 + VCP/CANSLIM leaders", prompt: "Run get_smart_money_and_divergence(window=10, limit=15)." },
+      { slash: "/vsa", title: "VSA & Delivery Audit (get_vsa_and_delivery_audit)", desc: "Volume Spread Analysis, Delivery Z-score, POC & bulk deals for {SYM}", prompt: "Run get_vsa_and_delivery_audit for {SYM} and summarize VSA pattern, POC, and delivery Z-score." },
+      { slash: "/movers", title: "Market Movers (get_market_movers)", desc: "Today's top gainers, losers, indices & breadth", prompt: "Fetch today's market movers, indices, and breadth via get_market_movers()." },
+      { slash: "/sector_radar", title: "Sector Radar (get_sector_radar)", desc: "Sector 1D/1M/3M/1Y rankings & leading constituent stocks", prompt: "Run get_sector_radar(limit_per_sector=5) and rank the strongest and weakest sectors." },
+      { slash: "/ipo", title: "IPO Tracker (get_ipo_tracker)", desc: "Upcoming/bidding-open IPOs & 12-month post-listing tracker", prompt: "Run get_ipo_tracker(include_upcoming=True, limit=15) and highlight top GMP & buy-signal IPOs." },
+      { slash: "/battleground", title: "Battleground Compare (compare_stocks_battleground)", desc: "Side-by-side peer comparison for {SYM} vs rivals", prompt: "Run compare_stocks_battleground(symbols='{SYM},KEI,FINCABLES')." },
+      { slash: "/events", title: "Events & Earnings (get_events_and_earnings)", desc: "30-day splits, dividends, buybacks & earnings calendar", prompt: "Run get_events_and_earnings(days=30) and summarize upcoming corporate actions & earnings." },
+      { slash: "/catalysts", title: "Catalysts & News (get_stock_catalysts_and_news)", desc: "30-day material catalysts & sentiment score for {SYM}", prompt: "Run get_stock_catalysts_and_news for {SYM}." },
+      { slash: "/returns", title: "Returns & Drawdown (get_returns_and_drawdown)", desc: "1Y RS vs Nifty 50, 5Y max drawdown & CAGR for {SYM}", prompt: "Run get_returns_and_drawdown(symbol='{SYM}', period='5y')." },
+      { slash: "/trade_psych", title: "TradePsych (check_trade_psychology)", desc: "Pre-trade behavioral & FOMO sanity check for {SYM}", prompt: "Run check_trade_psychology(symbol='{SYM}', action='BUY', horizon='swing')." },
+      { slash: "/portfolio", title: "Portfolio & Watchlist (get_portfolio_and_watchlist)", desc: "Holdings P&L summary and tracked watchlist items", prompt: "Run get_portfolio_and_watchlist() and summarize my portfolio P&L and watchlist." },
+      { slash: "/health", title: "Portfolio Health Audit (audit_portfolio_health)", desc: "Weights, DCF MoS, Piotroski/Altman-Z & risk flags across holdings", prompt: "Run audit_portfolio_health() and highlight all risk flags and overvalued positions." },
+      { slash: "/tax_swaps", title: "Tax & Fuzzy Swaps (get_portfolio_tax_and_swaps)", desc: "STCG/LTCG liability, tax-loss harvesting & rotation swaps", prompt: "Run get_portfolio_tax_and_swaps(include_transactions=False)." },
+      { slash: "/alerts", title: "Alerts Summary (get_alerts_summary)", desc: "List all active and triggered price/technical alerts", prompt: "Run get_alerts_summary() and list active and triggered alerts." },
+      { slash: "/add_watch", title: "Add to Watchlist (add_to_watchlist)", desc: "Add {SYM} to your ApexQuant Watchlist", prompt: "Add {SYM} to my ApexQuant watchlist using add_to_watchlist(symbol='{SYM}')." },
+      { slash: "/rem_watch", title: "Remove from Watchlist (remove_from_watchlist)", desc: "Remove {SYM} from your ApexQuant Watchlist", prompt: "Remove {SYM} from my ApexQuant watchlist using remove_from_watchlist(symbol='{SYM}')." },
+      { slash: "/add_alert", title: "Create Price Alert (create_price_alert)", desc: "Create a price/RSI/SMA alert for {SYM}", prompt: "Check current price of {SYM} via get_stock_profile_summary and create a price alert 5% below CMP using create_price_alert." },
+      { slash: "/del_alert", title: "Delete Alert (delete_price_alert)", desc: "Delete an alert by its ID from SQLite", prompt: "List my alerts via get_alerts_summary() and ask me which alert_id to delete with delete_price_alert." },
+      { slash: "/whatsapp", title: "WhatsApp Digest (trigger_whatsapp_digest)", desc: "Preview Screener Delta or Daily Wrap-up digest safely", prompt: "Preview today's screener WhatsApp digest using trigger_whatsapp_digest(digest_type='screener', preview_only=True)." },
+      { slash: "/audit_log", title: "MCP Audit Log (get_mcp_audit_log)", desc: "Inspect recent MCP tool calls and write actions", prompt: "Show the last 20 entries from get_mcp_audit_log(limit=20)." },
+    ],
   };
 
   const DEFAULT_WELCOME = [
@@ -97,6 +148,7 @@
 
   const state = {
     activeCat: "morning",
+    tplQuery: "",
     templatesCollapsed: false,
     drawerOpen: false,
     loading: false,
@@ -200,17 +252,29 @@
       (c) => `<button type="button" class="aq-cp-cat-btn ${c.id === state.activeCat ? "active" : ""}" onclick="window.aqCopilotSelectCat('${c.id}')">${escHtml(c.label)}</button>`
     ).join("");
 
-    const list = TEMPLATES[state.activeCat] || [];
-    const chipsHtml = list
-      .map((t) => {
-        const pText = t.prompt.replace(/\{SYM\}/g, sym);
-        const dText = (t.desc || pText).replace(/\{SYM\}/g, sym);
-        return `<button type="button" class="aq-cp-tpl-card" onclick="window.aqCopilotUseTemplate('${prefix}', this.dataset.prompt)" data-prompt="${escHtml(pText)}">
-          <div class="aq-cp-tpl-title">${escHtml(t.title)}</div>
-          <div class="aq-cp-tpl-sub">${escHtml(dText)}</div>
-        </button>`;
-      })
-      .join("");
+    const q = (state.tplQuery || "").trim().toLowerCase();
+    let list = TEMPLATES[state.activeCat] || [];
+    if (q) {
+      list = [];
+      Object.values(TEMPLATES).forEach((arr) => {
+        arr.forEach((t) => {
+          const hay = `${t.slash || ""} ${t.title} ${t.desc || ""} ${t.prompt}`.toLowerCase();
+          if (hay.includes(q)) list.push(t);
+        });
+      });
+    }
+    const chipsHtml = list.length
+      ? list
+          .map((t) => {
+            const pText = t.prompt.replace(/\{SYM\}/g, sym);
+            const dText = (t.desc || pText).replace(/\{SYM\}/g, sym);
+            return `<button type="button" class="aq-cp-tpl-card" onclick="window.aqCopilotUseTemplate('${prefix}', this.dataset.prompt)" data-prompt="${escHtml(pText)}">
+              <div class="aq-cp-tpl-title">${escHtml(t.title)}</div>
+              <div class="aq-cp-tpl-sub">${escHtml(dText)}</div>
+            </button>`;
+          })
+          .join("")
+      : `<div style="font-size:12px; color:var(--text-secondary,#94a3b8); padding:8px;">No matching templates for "${escHtml(q)}".</div>`;
 
     return { catsHtml, chipsHtml };
   }
@@ -301,15 +365,22 @@
           </div>
         </div>
 
-        ${state.templatesCollapsed ? "" : `<div class="aq-cp-cat-strip">${catsHtml}</div><div class="aq-cp-tpl-grid">${chipsHtml}</div>`}
+        ${state.templatesCollapsed ? "" : `
+          <div class="aq-cp-tpl-toolbar">
+            <div class="aq-cp-cat-strip">${catsHtml}</div>
+            <input type="text" id="${prefix}-tpl-search" class="aq-cp-tpl-search" placeholder="🔍 Search 85+ prompts..." value="${escHtml(state.tplQuery)}" oninput="window.aqCopilotFilterTemplates('${prefix}', this.value)" />
+          </div>
+          <div class="aq-cp-tpl-grid">${chipsHtml}</div>
+        `}
 
         <div id="${prefix}-thread" class="aq-cp-thread">
           ${msgsHtml}
           ${state.loading ? '<div class="aq-cp-msg-row assistant"><div class="aq-cp-bubble assistant loading">⏳ Running ApexQuant tools &amp; synthesizing grounded response...</div></div>' : ""}
         </div>
 
-        <div class="aq-cp-composer">
-          <textarea id="${prefix}-input" rows="2" placeholder="Ask anything about Indian stocks, your portfolio, sectors, IPOs, or tap a template above..." onkeydown="if(event.key==='Enter' && !event.shiftKey){event.preventDefault(); window.aqCopilotSend('${prefix}');}">${escHtml(draftVal)}</textarea>
+        <div class="aq-cp-composer" style="position: relative;">
+          <div id="${prefix}-slash" class="aq-cp-slash-menu" style="display:none;"></div>
+          <textarea id="${prefix}-input" rows="2" placeholder="Type / for Slash Prompts, or ask anything about stocks, portfolio, sectors..." oninput="window.aqCopilotHandleInput('${prefix}', this.value)" onkeydown="window.aqCopilotHandleKey(event, '${prefix}')">${escHtml(draftVal)}</textarea>
           <button type="button" class="aq-cp-send-btn" ${state.loading ? "disabled" : ""} onclick="window.aqCopilotSend('${prefix}')">${state.loading ? "Running..." : "Ask AI"}</button>
         </div>
       </div>
@@ -333,6 +404,89 @@
   window.aqCopilotToggleTemplates = function () {
     state.templatesCollapsed = !state.templatesCollapsed;
     renderAll();
+  };
+
+  window.aqCopilotFilterTemplates = function (prefix, val) {
+    state.tplQuery = String(val || "");
+    renderAll();
+    const el = document.getElementById(`${prefix}-tpl-search`);
+    if (el) {
+      el.focus();
+      el.setSelectionRange(el.value.length, el.value.length);
+    }
+  };
+
+  function getSlashMatches(qLower) {
+    const sym = state.activeSymbol || "POLYCAB";
+    const all = [];
+    Object.entries(TEMPLATES).forEach(([cat, arr]) => {
+      arr.forEach((t) => all.push({ cat, ...t }));
+    });
+    const matches = !qLower
+      ? all.filter((t) => t.cat === "slash")
+      : all.filter((t) => `${t.slash || ""} ${t.title} ${t.desc || ""}`.toLowerCase().includes(qLower));
+    return matches.slice(0, 10).map((t) => ({
+      slash: t.slash || `/${t.title.toLowerCase().replace(/[^a-z0-9]+/g, "_")}`,
+      title: t.title,
+      desc: (t.desc || "").replace(/\{SYM\}/g, sym),
+      prompt: t.prompt.replace(/\{SYM\}/g, sym),
+    }));
+  }
+
+  window.aqCopilotHandleInput = function (prefix, val) {
+    const box = document.getElementById(`${prefix}-slash`);
+    if (!box) return;
+    const trimmed = String(val || "").trimStart();
+    if (!trimmed.startsWith("/")) {
+      box.style.display = "none";
+      box.innerHTML = "";
+      return;
+    }
+    const q = trimmed.slice(1).split(/\s+/)[0].toLowerCase();
+    const matches = getSlashMatches(q);
+    if (!matches.length) {
+      box.style.display = "none";
+      return;
+    }
+    box.innerHTML = matches
+      .map(
+        (m, i) => `<button type="button" class="aq-cp-slash-item ${i === 0 ? "first" : ""}" data-prompt="${escHtml(m.prompt)}" onclick="window.aqCopilotPickSlash('${prefix}', this.dataset.prompt)">
+          <span class="aq-cp-slash-cmd">${escHtml(m.slash)}</span>
+          <span class="aq-cp-slash-desc">${escHtml(m.desc || m.title)}</span>
+        </button>`
+      )
+      .join("");
+    box.style.display = "block";
+  };
+
+  window.aqCopilotPickSlash = function (prefix, promptText) {
+    const box = document.getElementById(`${prefix}-slash`);
+    if (box) box.style.display = "none";
+    const el = document.getElementById(`${prefix}-input`);
+    if (el) {
+      el.value = promptText;
+      el.focus();
+    }
+  };
+
+  window.aqCopilotHandleKey = function (e, prefix) {
+    const box = document.getElementById(`${prefix}-slash`);
+    if (box && box.style.display === "block" && (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey))) {
+      const firstBtn = box.querySelector(".aq-cp-slash-item.first");
+      if (firstBtn) {
+        e.preventDefault();
+        window.aqCopilotPickSlash(prefix, firstBtn.dataset.prompt);
+        return;
+      }
+    }
+    if (e.key === "Escape" && box) {
+      box.style.display = "none";
+      return;
+    }
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      window.aqCopilotSend(prefix);
+    }
   };
 
   window.aqCopilotSetSymbol = function (sym) {
