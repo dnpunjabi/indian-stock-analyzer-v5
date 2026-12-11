@@ -171,74 +171,43 @@ def get_stock_profile_summary(symbol: str) -> Dict[str, Any]:
 @mcp.tool()
 def get_11_screener_status(symbol: str) -> Dict[str, Any]:
     """
-    Returns the 11-Screener Quant Suite / VCP & CANSLIM diagnostics (Weinstein Stage,
-    VCP setup, CANSLIM score, etc.) for a given stock. Reads from SQLite cache first,
-    and falls back to live on-demand calculation if not cached.
+    Returns the full 11-Screener Quant Suite & Stage 1-4 Diagnostic (Weinstein Stage,
+    30-week MA slope, VCP, High-Tight Flag, 3-Weeks Tight, Flat Base, Episodic Pivot,
+    Pocket Pivot, Oliver Kell, Cup with Handle, RS New High, Undercut & Rally) plus
+    cached CANSLIM score if available. Matches /api/screener/stage-diagnostic/{symbol}.
     """
     with contextlib.redirect_stdout(sys.stderr):
         import asyncio
-        from backend.agent import get_db, get_complete_financial_profile
-        from backend.main import fetch_history_df
-        from backend.swing_utils import detect_vcp_pattern, calculate_canslim_score
+        from backend.agent import get_db
+        from backend.main import get_stage_diagnostic
 
         resolved = _resolve_symbol(symbol)
         base_sym = resolved.replace(".NS", "").replace(".BO", "")
-        vcp_data = None
-        canslim_data = None
-        updated_at = None
-        source = "cache"
 
+        diag = asyncio.run(get_stage_diagnostic(resolved))
+        if not isinstance(diag, dict) or diag.get("status") != "success":
+            msg = diag.get("message") if isinstance(diag, dict) else "Unknown error"
+            return {"error": f"11-screener diagnostic failed for {symbol} ({resolved}): {msg}"}
+
+        canslim_data = None
         with get_db() as conn:
             cur = conn.cursor()
             cur.execute(
-                "SELECT symbol, vcp_json, canslim_json, updated_at FROM vcp_screener_cache WHERE symbol = ? OR symbol = ? LIMIT 1",
+                "SELECT canslim_json FROM vcp_screener_cache WHERE symbol = ? OR symbol = ? LIMIT 1",
                 (resolved, base_sym),
             )
             row = cur.fetchone()
-            if row:
-                vcp_data = json.loads(row["vcp_json"] or "{}")
-                canslim_data = json.loads(row["canslim_json"] or "{}")
-                updated_at = row["updated_at"]
-
-        if vcp_data is None:
-            source = "live_on_demand"
-            try:
-                df = asyncio.run(fetch_history_df(resolved, period="6mo", interval="1d"))
-                if df is not None and not df.empty:
-                    vcp_data = detect_vcp_pattern(df)
-                    with get_db() as conn:
-                        canslim_data = calculate_canslim_score(base_sym, db_conn=conn, df=df)
-            except Exception as e:
-                vcp_data = {"error": f"Live calculation failed: {e}"}
-
-        # Also include Weinstein stage & technical summary from profile cache/engine
-        tech_summary = {}
-        try:
-            p = get_complete_financial_profile(resolved) or {}
-            t = p.get("technicals") or {}
-            tech_summary = {
-                "stage": t.get("stage"),
-                "stage_diagnosis": t.get("stage_diagnosis"),
-                "rsi": t.get("rsi"),
-                "adx": t.get("adx"),
-                "sma_20": t.get("sma_20"),
-                "sma_50": t.get("sma_50"),
-                "sma_200": t.get("sma_200"),
-                "relative_volume": t.get("relative_volume"),
-            }
-        except Exception:
-            pass
-
-        if vcp_data is None and not tech_summary:
-            return {"error": f"No 11-screener or CANSLIM diagnostics available for {symbol} ({resolved})."}
+            if row and row["canslim_json"]:
+                canslim_data = json.loads(row["canslim_json"])
 
         return {
-            "symbol": resolved,
-            "source": source,
-            "updated_at": updated_at,
-            "technical_stage": tech_summary,
-            "vcp_and_screeners": vcp_data or {},
-            "canslim": canslim_data or {},
+            "symbol": diag.get("symbol", resolved),
+            "stage": diag.get("stage"),
+            "stage_label": diag.get("stage_label"),
+            "metrics": diag.get("metrics"),
+            "screener_status": diag.get("screener_status"),
+            "screener_audit": diag.get("screener_audit"),
+            "canslim": canslim_data,
         }
 
 
