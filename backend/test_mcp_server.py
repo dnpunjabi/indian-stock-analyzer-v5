@@ -103,6 +103,13 @@ def test_mcp_stdio_discovery_and_prompts():
                     "trigger_whatsapp_digest",
                     "generate_stock_dossier_pdf",
                     "get_mcp_audit_log",
+                    "run_rule_scan",
+                    "compare_stocks_battleground",
+                    "get_ipo_tracker",
+                    "get_smart_money_and_divergence",
+                    "run_technical_scans",
+                    "get_market_movers",
+                    "get_sector_radar",
                 }
                 assert expected_tools.issubset(tools)
 

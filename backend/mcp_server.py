@@ -810,5 +810,245 @@ def get_mcp_audit_log(limit: int = 20) -> Dict[str, Any]:
             return {"error": f"Failed to read MCP audit log: {e}"}
 
 
+def _unwrap_response(res: Any) -> Any:
+    """Unwraps FastAPI JSONResponse to a Python dict/list if needed."""
+    if hasattr(res, "body") and isinstance(res.body, (bytes, bytearray)):
+        try:
+            return json.loads(res.body.decode("utf-8"))
+        except Exception:
+            pass
+    return res
+
+
+# ---------------------------------------------------------------------------
+# Phase 4: Rule Scan, Battleground, IPO, Smart Money, Tech Scans, Movers, Sector Radar
+# ---------------------------------------------------------------------------
+
+@mcp.tool()
+def run_rule_scan(
+    symbol: str = "",
+    min_score: float = -100.0,
+    rating_class: str = "ALL",
+    limit: int = 20,
+) -> Dict[str, Any]:
+    """
+    Runs ApexQuant's Fuzzy Logic Rule Scan engine.
+    - If `symbol` is provided, evaluates that stock against all fuzzy rules.
+    - Otherwise, scans the cached universe (filterable by `min_score` and `rating_class`:
+      'ALL' | 'Strong Buy' | 'Buy' | 'Hold' | 'Avoid').
+    """
+    with contextlib.redirect_stdout(sys.stderr):
+        import asyncio
+        from backend.main import get_fuzzy_evaluation, scan_fuzzy_conviction
+
+        try:
+            if symbol and symbol.strip():
+                resolved = _resolve_symbol(symbol)
+                res = _unwrap_response(asyncio.run(get_fuzzy_evaluation(resolved)))
+                return {"mode": "single_stock", "symbol": resolved, "evaluation": res}
+
+            capped = max(1, min(int(limit or 20), 50))
+            res = _unwrap_response(
+                asyncio.run(scan_fuzzy_conviction(min_score=float(min_score), rating_class=rating_class, limit=capped))
+            )
+            if isinstance(res, dict) and isinstance(res.get("results"), list):
+                res["results"] = res["results"][:capped]
+            elif isinstance(res, list):
+                res = {"count": len(res[:capped]), "results": res[:capped]}
+            return {"mode": "universe_scan", "data": res}
+        except Exception as e:
+            return {"error": f"Rule scan failed: {e}"}
+
+
+@mcp.tool()
+def compare_stocks_battleground(symbols: str) -> Dict[str, Any]:
+    """
+    Compares 2 to 5 Indian stocks head-to-head (Battleground) across fundamentals,
+    valuation, DCF, technicals, and ApexQuant composite scores.
+    Example: symbols='POLYCAB,KEI,FINCABLES'
+    """
+    with contextlib.redirect_stdout(sys.stderr):
+        import asyncio
+        from backend.main import compare_rivals
+
+        raw_list = [s.strip().upper() for s in (symbols or "").split(",") if s.strip()]
+        if len(raw_list) < 2:
+            return {"error": "Provide at least 2 comma-separated stock symbols (e.g., 'POLYCAB,KEI')."}
+        tickers_str = ",".join(raw_list[:5])
+        try:
+            res = _unwrap_response(asyncio.run(compare_rivals(tickers=tickers_str, generate_thesis=False)))
+            return {"tickers": raw_list[:5], "comparison": res}
+        except Exception as e:
+            return {"error": f"Battleground comparison failed: {e}"}
+
+
+@mcp.tool()
+def get_ipo_tracker(
+    symbol: str = "",
+    include_upcoming: bool = True,
+    signal: str = "",
+    limit: int = 20,
+) -> Dict[str, Any]:
+    """
+    Returns ApexQuant's 12-Month IPO Tracker dataset (with quantitative buy/watchlist/
+    overextended scores) and optionally the upcoming/bidding-open IPO pipeline.
+    If `symbol` is provided, returns the matching IPO's detailed record.
+    """
+    with contextlib.redirect_stdout(sys.stderr):
+        from backend.main import get_ipo_tracker_dataset, scrape_upcoming_pipeline
+
+        try:
+            sig = signal.strip().lower() if signal and signal.strip() else None
+            data = get_ipo_tracker_dataset(force_refresh=False, signal_filter=sig) or {}
+            if symbol and symbol.strip():
+                clean = symbol.strip().upper().replace(".NS", "").replace(".BO", "")
+                match = next(
+                    (item for item in (data.get("ipos") or []) if str(item.get("symbol", "")).upper() == clean),
+                    None,
+                )
+                if not match:
+                    return {"error": f"IPO symbol '{clean}' not found in 12-month IPO tracker."}
+                return {"mode": "single_ipo", "ipo": match}
+
+            capped = max(1, min(int(limit or 20), 50))
+            ipos = (data.get("ipos") or [])[:capped]
+            out: Dict[str, Any] = {
+                "summary": data.get("summary") or data.get("kpis"),
+                "total_ipos": len(data.get("ipos") or []),
+                "returned": len(ipos),
+                "ipos": ipos,
+            }
+            if include_upcoming:
+                try:
+                    upcoming = scrape_upcoming_pipeline() or []
+                    out["upcoming_pipeline"] = upcoming[:capped]
+                except Exception as ue:
+                    out["upcoming_error"] = str(ue)
+            return out
+        except Exception as e:
+            return {"error": f"IPO tracker failed: {e}"}
+
+
+@mcp.tool()
+def get_smart_money_and_divergence(window: int = 10, limit: int = 20) -> Dict[str, Any]:
+    """
+    Returns Smart Money & Index Divergence Radar leaders (stocks showing structural
+    higher lows and positive relative strength vs Nifty 50) alongside top VCP & CANSLIM
+    institutional setups.
+    window: 5 | 10 | 20 | 50 | 65 | 0 (0 = 5/5 timeframe confluence)
+    """
+    with contextlib.redirect_stdout(sys.stderr):
+        import asyncio
+        from backend.main import get_index_divergence_radar, get_vcp_canslim_screener
+
+        capped = max(1, min(int(limit or 20), 50))
+        out: Dict[str, Any] = {"window": window}
+        try:
+            div_res = _unwrap_response(asyncio.run(get_index_divergence_radar(window=int(window), force_refresh=False)))
+            if isinstance(div_res, dict):
+                cands = div_res.get("candidates") or div_res.get("stocks") or div_res.get("results") or []
+                out["divergence_radar"] = {
+                    "total": len(cands),
+                    "top": cands[:capped],
+                }
+            else:
+                out["divergence_radar"] = div_res
+        except Exception as e:
+            out["divergence_error"] = str(e)
+
+        try:
+            vcp_res = _unwrap_response(asyncio.run(get_vcp_canslim_screener(force_refresh=False)))
+            if isinstance(vcp_res, dict):
+                vcp_list = vcp_res.get("candidates") or vcp_res.get("stocks") or vcp_res.get("data") or []
+                out["vcp_canslim"] = {
+                    "total": len(vcp_list) if isinstance(vcp_list, list) else None,
+                    "top": vcp_list[:capped] if isinstance(vcp_list, list) else vcp_list,
+                }
+            else:
+                out["vcp_canslim"] = vcp_res
+        except Exception as e:
+            out["vcp_error"] = str(e)
+
+        return out
+
+
+@mcp.tool()
+def run_technical_scans(limit_per_category: int = 15) -> Dict[str, Any]:
+    """
+    Runs ApexQuant's Technical Scans across the cached universe (breakouts,
+    SMA/RSI/volume setups, and stage momentum categories).
+    """
+    with contextlib.redirect_stdout(sys.stderr):
+        import asyncio
+        from backend.main import get_technical_scans
+
+        capped = max(1, min(int(limit_per_category or 15), 50))
+        try:
+            res = _unwrap_response(asyncio.run(get_technical_scans()))
+            if isinstance(res, dict):
+                compact: Dict[str, Any] = {}
+                for k, v in res.items():
+                    if isinstance(v, list):
+                        compact[k] = {"count": len(v), "stocks": v[:capped]}
+                    elif isinstance(v, dict):
+                        sub: Dict[str, Any] = {}
+                        for sk, sv in v.items():
+                            sub[sk] = {"count": len(sv), "stocks": sv[:capped]} if isinstance(sv, list) else sv
+                        compact[k] = sub
+                    else:
+                        compact[k] = v
+                return compact
+            return {"data": res}
+        except Exception as e:
+            return {"error": f"Technical scans failed: {e}"}
+
+
+@mcp.tool()
+def get_market_movers() -> Dict[str, Any]:
+    """
+    Returns today's Indian Market Movers: top gainers, top losers, key index levels,
+    and market breadth stats.
+    """
+    with contextlib.redirect_stdout(sys.stderr):
+        import asyncio
+        from backend.main import get_market_movers as _api_market_movers
+
+        try:
+            res = _unwrap_response(asyncio.run(_api_market_movers()))
+            return res if isinstance(res, dict) else {"data": res}
+        except Exception as e:
+            return {"error": f"Market movers failed: {e}"}
+
+
+@mcp.tool()
+def get_sector_radar(limit_per_sector: int = 5) -> Dict[str, Any]:
+    """
+    Returns ApexQuant's Sector Radar: sector relative-strength performance rankings,
+    regime classification, and top constituent stocks per sector.
+    """
+    with contextlib.redirect_stdout(sys.stderr):
+        import asyncio
+        from backend.main import get_sector_regime_stats
+
+        capped = max(1, min(int(limit_per_sector or 5), 25))
+        try:
+            res = _unwrap_response(asyncio.run(get_sector_regime_stats()))
+            if isinstance(res, dict) and isinstance(res.get("sectors"), list):
+                sectors_out = []
+                for sec in res["sectors"]:
+                    if isinstance(sec, dict):
+                        s_copy = dict(sec)
+                        for key in ("stocks", "constituents", "top_stocks"):
+                            if isinstance(s_copy.get(key), list):
+                                s_copy[key] = s_copy[key][:capped]
+                        sectors_out.append(s_copy)
+                res_copy = dict(res)
+                res_copy["sectors"] = sectors_out
+                return res_copy
+            return res if isinstance(res, dict) else {"data": res}
+        except Exception as e:
+            return {"error": f"Sector radar failed: {e}"}
+
+
 if __name__ == "__main__":
     mcp.run()
