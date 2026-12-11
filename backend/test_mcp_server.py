@@ -122,6 +122,8 @@ def test_mcp_stdio_discovery_and_prompts():
                     "check_trade_psychology",
                     "delete_price_alert",
                     "remove_from_watchlist",
+                    "run_nl_rule_scanner",
+                    "get_saved_custom_screens",
                 }
                 assert expected_tools.issubset(tools)
 

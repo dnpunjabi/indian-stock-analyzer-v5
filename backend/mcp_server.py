@@ -1641,5 +1641,79 @@ def remove_from_watchlist(symbol: str, watchlist_id: int = 1) -> Dict[str, Any]:
             return {"error": f"Failed to remove {resolved} from watchlist: {e}"}
 
 
+@mcp.tool()
+def run_nl_rule_scanner(
+    prompt: str = "",
+    condition_type: str = "",
+    operator: str = "<",
+    value: str = "",
+    universe: str = "all",
+    limit: int = 25,
+) -> Dict[str, Any]:
+    """
+    Runs ApexQuant's Parametric & Natural Language Rule Scanner across the Nifty universe.
+    - Natural Language mode: pass `prompt` (e.g. 'Scan for mid-cap stocks with RSI below 35')
+      and it parses into structured criteria and executes the sweep.
+    - Parametric mode: pass `condition_type` (e.g. 'RSI', 'PE', 'COMBO_BULL_PULLBACK',
+      'COMBO_VALUE_REVERSAL', 'VOL_BREAKOUT'), `operator`, `value`, and `universe` ('all'|'large'|'mid'|'small').
+    """
+    with contextlib.redirect_stdout(sys.stderr):
+        import asyncio
+        from backend.main import ParseNLScanRequest, parse_nl_scan, scan_trigger
+
+        capped = max(1, min(int(limit or 25), 100))
+        parsed_rule = None
+        cond = (condition_type or "").strip()
+        op = (operator or "<").strip()
+        val = str(value or "").strip()
+        univ = (universe or "all").strip().lower()
+
+        try:
+            if prompt and prompt.strip():
+                parsed_rule = _unwrap_response(
+                    asyncio.run(parse_nl_scan(ParseNLScanRequest(prompt=prompt.strip())))
+                )
+                if not isinstance(parsed_rule, dict) or not parsed_rule.get("condition_type"):
+                    return {"error": f"Could not parse natural-language prompt: {parsed_rule}"}
+                cond = str(parsed_rule.get("condition_type") or cond)
+                op = str(parsed_rule.get("operator") or op)
+                val = str(parsed_rule.get("value") if parsed_rule.get("value") is not None else val)
+                univ = str(parsed_rule.get("universe") or univ).lower()
+
+            if not cond:
+                return {"error": "Provide either a natural-language `prompt` or a parametric `condition_type`."}
+
+            res = _unwrap_response(
+                asyncio.run(scan_trigger(condition_type=cond, operator=op, value=val, universe=univ))
+            )
+            if isinstance(res, dict):
+                matches = res.get("matches") or res.get("stocks") or res.get("results") or []
+                return {
+                    "parsed_rule": parsed_rule or {"condition_type": cond, "operator": op, "value": val, "universe": univ},
+                    "total_matches": len(matches) if isinstance(matches, list) else 0,
+                    "returned": len(matches[:capped]) if isinstance(matches, list) else 0,
+                    "matches": matches[:capped] if isinstance(matches, list) else matches,
+                }
+            return {"parsed_rule": parsed_rule, "data": res}
+        except Exception as e:
+            return {"error": f"Rule scanner failed: {e}"}
+
+
+@mcp.tool()
+def get_saved_custom_screens() -> Dict[str, Any]:
+    """
+    Returns all custom screens saved in ApexQuant's Custom Screens Builder (SQLite custom_screens).
+    """
+    with contextlib.redirect_stdout(sys.stderr):
+        import asyncio
+        from backend.main import get_saved_screens
+
+        try:
+            screens = _unwrap_response(asyncio.run(get_saved_screens()))
+            return {"count": len(screens) if isinstance(screens, list) else 0, "screens": screens}
+        except Exception as e:
+            return {"error": f"Failed to load saved custom screens: {e}"}
+
+
 if __name__ == "__main__":
     mcp.run()
