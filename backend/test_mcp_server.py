@@ -110,6 +110,9 @@ def test_mcp_stdio_discovery_and_prompts():
                     "run_technical_scans",
                     "get_market_movers",
                     "get_sector_radar",
+                    "get_smart_money_fii_dii",
+                    "run_11_quant_screener",
+                    "get_stock_financials_screener",
                 }
                 assert expected_tools.issubset(tools)
 
@@ -194,3 +197,37 @@ def test_generate_stock_dossier_pdf(tmp_path, monkeypatch):
     assert res_ts["status"] == "generated"
     assert res_ts["format"] == "tearsheet"
     assert res_ts["filename"] == "POLYCAB_Executive_TearSheet.pdf"
+
+
+def test_smart_money_11screener_and_financials(temp_db, monkeypatch):
+    bad_sm = mcp_srv.get_smart_money_fii_dii(mode="invalid")
+    assert "error" in bad_sm
+
+    bad_11 = mcp_srv.run_11_quant_screener(screener="unknown_scan")
+    assert "error" in bad_11
+
+    with agent_mod.get_db() as conn:
+        conn.execute("CREATE TABLE IF NOT EXISTS cached_profiles (symbol TEXT PRIMARY KEY, profile_json TEXT)")
+        sample_profile = {
+            "company_name": "Polycab India Ltd.",
+            "sector": "Industrials",
+            "industry": "Cables - Electricals",
+            "financial_statements": {
+                "quarterly_results": {"sales": [5000, 5500]},
+                "profit_loss": {"headers": ["Mar 2025"], "rows": []},
+                "balance_sheet": {"headers": ["Mar 2025"], "rows": []},
+                "cash_flow": {"headers": ["Mar 2025"], "rows": []},
+                "ratios": {"headers": ["Mar 2025"], "rows": []},
+            },
+            "shareholding": {"Promoter": 61.44},
+        }
+        conn.execute(
+            "INSERT OR REPLACE INTO cached_profiles (symbol, profile_json) VALUES (?, ?)",
+            ("POLYCAB.NS", json.dumps(sample_profile)),
+        )
+        conn.commit()
+
+    monkeypatch.setattr(mcp_srv, "_resolve_symbol", lambda s: f"{s.strip().upper()}.NS")
+    fin_q = mcp_srv.get_stock_financials_screener("POLYCAB", section="quarterly")
+    assert fin_q["symbol"] == "POLYCAB.NS"
+    assert fin_q["quarterly_results"] == {"sales": [5000, 5500]}

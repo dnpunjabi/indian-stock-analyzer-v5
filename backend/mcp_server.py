@@ -1050,5 +1050,240 @@ def get_sector_radar(limit_per_sector: int = 5) -> Dict[str, Any]:
             return {"error": f"Sector radar failed: {e}"}
 
 
+@mcp.tool()
+def get_smart_money_fii_dii(
+    mode: str = "fii",
+    min_delta: float = 0.5,
+    opportunity_filter: str = "ALL",
+    limit: int = 25,
+) -> Dict[str, Any]:
+    """
+    Returns ApexQuant's Institutional Flow Radar (Smart Money & Early Opportunity):
+    NSE 500 stocks where FIIs, DIIs, or Combined Institutions increased stake by >= min_delta QoQ,
+    ranked by a 0-100 Opportunity Score (EARLY, BREAKOUT, EXTENDED).
+    mode: 'fii' | 'dii' | 'combined' | 'both'
+    opportunity_filter: 'ALL' | 'EARLY' | 'BREAKOUT' | 'EXTENDED'
+    """
+    with contextlib.redirect_stdout(sys.stderr):
+        import asyncio
+        from backend.main import get_fii_buying_opportunities
+
+        m = (mode or "fii").strip().lower()
+        if m not in ("fii", "dii", "combined", "both"):
+            return {"error": f"Invalid mode '{mode}'. Use 'fii', 'dii', 'combined', or 'both'."}
+
+        capped = max(1, min(int(limit or 25), 100))
+        try:
+            payload = _unwrap_response(
+                asyncio.run(get_fii_buying_opportunities(min_delta=float(min_delta), refresh=False, mode=m))
+            )
+            if not isinstance(payload, dict):
+                return {"data": payload}
+
+            stocks = payload.get("stocks") or payload.get("opportunities") or payload.get("results") or []
+            opp_f = (opportunity_filter or "ALL").strip().upper()
+            if opp_f != "ALL" and isinstance(stocks, list):
+                stocks = [
+                    s for s in stocks
+                    if opp_f in str(s.get("opportunity") or s.get("opportunity_label") or s.get("tag") or "").upper()
+                ]
+
+            return {
+                "mode": m,
+                "min_delta": float(min_delta),
+                "opportunity_filter": opp_f,
+                "synced_at": payload.get("synced_at"),
+                "summary": payload.get("summary") or payload.get("counts"),
+                "total_matching": len(stocks) if isinstance(stocks, list) else 0,
+                "returned": len(stocks[:capped]) if isinstance(stocks, list) else 0,
+                "stocks": stocks[:capped] if isinstance(stocks, list) else stocks,
+            }
+        except Exception as e:
+            return {"error": f"Smart Money FII/DII scan failed: {e}"}
+
+
+@mcp.tool()
+def run_11_quant_screener(
+    screener: str = "multi_confluence",
+    limit: int = 25,
+) -> Dict[str, Any]:
+    """
+    Runs any of ApexQuant's 11 Quant Screeners across the Nifty universe or returns
+    the Multi-Confluence Leaderboard (stocks qualifying in multiple screeners).
+    screener options:
+      'multi_confluence' | 'vcp' | 'weinstein_stage2' | 'high_tight_flag' |
+      '3weeks_tight' | 'flat_base' | 'episodic_pivot' | 'pocket_pivot' |
+      'oliver_kell' | 'cup_with_handle' | 'rs_line_new_high' | 'undercut_and_rally'
+    """
+    with contextlib.redirect_stdout(sys.stderr):
+        import asyncio
+        from backend.main import (
+            get_3weeks_tight_screener,
+            get_cup_with_handle_screener,
+            get_episodic_pivot_screener,
+            get_flat_base_screener,
+            get_high_tight_flag_screener,
+            get_multi_confluence_leaderboard,
+            get_oliver_kell_screener,
+            get_pocket_pivot_screener,
+            get_rs_line_new_high_screener,
+            get_undercut_and_rally_screener,
+            get_vcp_canslim_screener,
+            get_weinstein_stage2_screener,
+        )
+
+        key = (screener or "multi_confluence").strip().lower()
+        alias_map = {
+            "multi": "multi_confluence",
+            "multi_confluence": "multi_confluence",
+            "canslim": "vcp",
+            "vcp": "vcp",
+            "stage2": "weinstein_stage2",
+            "weinstein_stage2": "weinstein_stage2",
+            "htf": "high_tight_flag",
+            "high_tight_flag": "high_tight_flag",
+            "3wt": "3weeks_tight",
+            "3weeks_tight": "3weeks_tight",
+            "flat_base": "flat_base",
+            "ep": "episodic_pivot",
+            "episodic_pivot": "episodic_pivot",
+            "pp": "pocket_pivot",
+            "pocket_pivot": "pocket_pivot",
+            "oliver_kell": "oliver_kell",
+            "cup_with_handle": "cup_with_handle",
+            "rs": "rs_line_new_high",
+            "rs_line_new_high": "rs_line_new_high",
+            "uar": "undercut_and_rally",
+            "undercut_and_rally": "undercut_and_rally",
+        }
+        canonical = alias_map.get(key)
+        if not canonical:
+            return {"error": f"Unknown screener '{screener}'. Valid options: {sorted(set(alias_map.values()))}"}
+
+        fn_map = {
+            "multi_confluence": get_multi_confluence_leaderboard,
+            "vcp": get_vcp_canslim_screener,
+            "weinstein_stage2": get_weinstein_stage2_screener,
+            "high_tight_flag": get_high_tight_flag_screener,
+            "3weeks_tight": get_3weeks_tight_screener,
+            "flat_base": get_flat_base_screener,
+            "episodic_pivot": get_episodic_pivot_screener,
+            "pocket_pivot": get_pocket_pivot_screener,
+            "oliver_kell": get_oliver_kell_screener,
+            "cup_with_handle": get_cup_with_handle_screener,
+            "rs_line_new_high": get_rs_line_new_high_screener,
+            "undercut_and_rally": get_undercut_and_rally_screener,
+        }
+        capped = max(1, min(int(limit or 25), 100))
+        try:
+            res = _unwrap_response(asyncio.run(fn_map[canonical](force_refresh=False)))
+            if isinstance(res, dict):
+                items = (
+                    res.get("leaderboard")
+                    or res.get("candidates")
+                    or res.get("stocks")
+                    or res.get("results")
+                    or res.get("data")
+                )
+                if isinstance(items, list):
+                    return {
+                        "screener": canonical,
+                        "total_qualified": len(items),
+                        "returned": len(items[:capped]),
+                        "stocks": items[:capped],
+                        "meta": {k: v for k, v in res.items() if not isinstance(v, list)},
+                    }
+            return {"screener": canonical, "data": res}
+        except Exception as e:
+            return {"error": f"11-quant screener '{canonical}' failed: {e}"}
+
+
+@mcp.tool()
+def get_stock_financials_screener(
+    symbol: str,
+    section: str = "all",
+    live_refresh: bool = False,
+) -> Dict[str, Any]:
+    """
+    Returns detailed Screener.in financial statements for an Indian stock:
+    Quarterly Results, Annual Profit & Loss, Balance Sheet, Cash Flow, Ratios,
+    Shareholding, and Peers. Uses cached SQLite profile first unless live_refresh=True.
+    section: 'all' | 'quarterly' | 'profit_loss' | 'balance_sheet' | 'cash_flow' | 'ratios' | 'shareholding'
+    """
+    with contextlib.redirect_stdout(sys.stderr):
+        from backend.agent import get_db
+        from backend.financial_utils import fetch_screener_data
+
+        resolved = _resolve_symbol(symbol)
+        base_sym = resolved.replace(".NS", "").replace(".BO", "")
+        sec = (section or "all").strip().lower()
+
+        p: Dict[str, Any] = {}
+        if not live_refresh:
+            with get_db() as conn:
+                cur = conn.cursor()
+                cur.execute(
+                    "SELECT profile_json FROM cached_profiles WHERE symbol = ? OR symbol = ? LIMIT 1",
+                    (resolved, f"{base_sym}.NS"),
+                )
+                row = cur.fetchone()
+                if row and row["profile_json"]:
+                    p = json.loads(row["profile_json"])
+
+        fs = p.get("financial_statements") or {}
+        if live_refresh or not fs:
+            try:
+                live = fetch_screener_data(resolved) or {}
+                if live:
+                    fs = {
+                        "quarterly_results": live.get("quarterly_results") or fs.get("quarterly_results"),
+                        "profit_loss": live.get("profit_loss") or fs.get("profit_loss"),
+                        "balance_sheet": live.get("balance_sheet") or fs.get("balance_sheet"),
+                        "cash_flow": live.get("cash_flow") or fs.get("cash_flow"),
+                        "ratios": live.get("ratios") or fs.get("ratios"),
+                    }
+                    if not p:
+                        p = {
+                            "company_name": live.get("company_name"),
+                            "sector": live.get("sector"),
+                            "industry": live.get("industry"),
+                            "shareholding": live.get("shareholding"),
+                            "peers": live.get("peers"),
+                        }
+            except Exception as e:
+                if not fs and not p:
+                    return {"error": f"Failed to fetch Screener.in financials for {symbol} ({resolved}): {e}"}
+
+        section_map = {
+            "quarterly": {"quarterly_results": fs.get("quarterly_results") or p.get("quarterly_results")},
+            "profit_loss": {"profit_loss": fs.get("profit_loss")},
+            "balance_sheet": {"balance_sheet": fs.get("balance_sheet")},
+            "cash_flow": {"cash_flow": fs.get("cash_flow")},
+            "ratios": {"ratios": fs.get("ratios")},
+            "shareholding": {"shareholding": p.get("shareholding")},
+        }
+        if sec != "all" and sec in section_map:
+            return {
+                "symbol": resolved,
+                "company_name": p.get("company_name"),
+                "section": sec,
+                **section_map[sec],
+            }
+
+        return {
+            "symbol": resolved,
+            "company_name": p.get("company_name"),
+            "sector": p.get("sector"),
+            "industry": p.get("industry"),
+            "quarterly_results": fs.get("quarterly_results") or p.get("quarterly_results"),
+            "profit_loss": fs.get("profit_loss"),
+            "balance_sheet": fs.get("balance_sheet"),
+            "cash_flow": fs.get("cash_flow"),
+            "ratios": fs.get("ratios"),
+            "shareholding": p.get("shareholding"),
+            "peers": p.get("peers"),
+        }
+
+
 if __name__ == "__main__":
     mcp.run()
