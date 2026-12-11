@@ -515,12 +515,14 @@ def morning_market_briefing() -> str:
 
 
 @mcp.prompt()
-def stock_deep_dive(symbol: str) -> str:
+def stock_deep_dive(symbol: str = "") -> str:
     """Produces an institutional buy/hold/wait research memo for an Indian stock."""
+    target = symbol.strip() or "<THE STOCK SYMBOL SPECIFIED BY THE USER (or ask the user if none was provided)>"
     return (
-        f"Run `get_full_dossier_context(symbol='{symbol}')` and "
-        f"`get_vsa_and_delivery_audit(symbol='{symbol}')` using ApexQuant. "
-        f"Produce a structured institutional research memo for {symbol} covering: "
+        f"Run `get_full_dossier_context(symbol='{target}')` and "
+        f"`get_vsa_and_delivery_audit(symbol='{target}')` using ApexQuant "
+        "(using the stock symbol the user provided alongside this prompt, or ask for one if missing). "
+        f"Produce a structured institutional research memo for {target} covering: "
         "(1) Fundamental Quality & Balance Sheet (ROCE, D/E, Piotroski, Altman-Z); "
         "(2) Standard DCF vs. 5-Year Reverse DCF Expectations & Bear/Base/Bull CAGR; "
         "(3) Stage 1-4 Cycle & 11-Screener Technical Qualification; "
