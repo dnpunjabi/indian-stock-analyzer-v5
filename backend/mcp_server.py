@@ -713,6 +713,78 @@ def trigger_whatsapp_digest(digest_type: str = "screener", preview_only: bool = 
 
 
 @mcp.tool()
+def generate_stock_dossier_pdf(
+    symbol: str,
+    format: str = "full",
+    force_refresh: bool = False,
+) -> Dict[str, Any]:
+    """
+    Generates or retrieves the 6-Page Institutional Research Dossier (format='full')
+    or 1-Page Executive Tear Sheet (format='tearsheet') PDF on the server.
+    Uses L1 disk cache (5 min market hours, 4 hours off-hours) unless force_refresh=True.
+    """
+    with contextlib.redirect_stdout(sys.stderr):
+        import os
+        import time
+        from backend.pdf_generator import (
+            _is_nse_market_hours,
+            cleanup_stale_reports,
+            generate_stock_research_dossier_pdf,
+            generate_stock_tearsheet_pdf,
+        )
+
+        resolved = _resolve_symbol(symbol)
+        clean_sym = resolved.replace(".NS", "").replace(".BO", "")
+        fmt = (format or "full").strip().lower()
+        is_tearsheet = fmt in ("tearsheet", "ts", "1page", "summary")
+        canonical_fmt = "tearsheet" if is_tearsheet else "full"
+
+        reports_dir = os.path.join("data", "reports", "stocks")
+        os.makedirs(reports_dir, exist_ok=True)
+        try:
+            cleanup_stale_reports(reports_dir, max_age_secs=86400)
+        except Exception:
+            pass
+
+        suffix = "Executive_TearSheet.pdf" if is_tearsheet else "Institutional_Dossier.pdf"
+        pdf_path = os.path.join(reports_dir, f"{clean_sym}_{suffix}")
+        cache_ttl = 300 if _is_nse_market_hours() else 14400
+
+        needs_gen = bool(force_refresh) or not os.path.exists(pdf_path)
+        if not needs_gen:
+            if (time.time() - os.path.getmtime(pdf_path)) > cache_ttl:
+                needs_gen = True
+
+        status = "cached"
+        try:
+            if needs_gen:
+                status = "generated"
+                if is_tearsheet:
+                    generate_stock_tearsheet_pdf(clean_sym, pdf_path)
+                else:
+                    generate_stock_research_dossier_pdf(clean_sym, pdf_path)
+
+            if not os.path.exists(pdf_path):
+                _audit_log("generate_stock_dossier_pdf", {"symbol": clean_sym, "format": canonical_fmt}, False, "missing_output")
+                return {"error": f"PDF file was not created for {clean_sym}."}
+
+            size_kb = round(os.path.getsize(pdf_path) / 1024.0, 1)
+            _audit_log("generate_stock_dossier_pdf", {"symbol": clean_sym, "format": canonical_fmt}, True, f"{status}:{size_kb}KB")
+            return {
+                "status": status,
+                "symbol": clean_sym,
+                "format": canonical_fmt,
+                "filename": f"{clean_sym}_{suffix}",
+                "pdf_path": os.path.abspath(pdf_path),
+                "file_size_kb": size_kb,
+                "download_path": f"/api/stocks/{clean_sym}/pdf?format={canonical_fmt}&download=true",
+            }
+        except Exception as e:
+            _audit_log("generate_stock_dossier_pdf", {"symbol": clean_sym, "format": canonical_fmt}, False, str(e))
+            return {"error": f"Failed to generate {canonical_fmt} PDF for {clean_sym}: {e}"}
+
+
+@mcp.tool()
 def get_mcp_audit_log(limit: int = 20) -> Dict[str, Any]:
     """
     Returns recent MCP action audit log entries from SQLite (mcp_audit_log).

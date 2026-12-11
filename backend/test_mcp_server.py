@@ -101,6 +101,7 @@ def test_mcp_stdio_discovery_and_prompts():
                     "add_to_watchlist",
                     "create_price_alert",
                     "trigger_whatsapp_digest",
+                    "generate_stock_dossier_pdf",
                     "get_mcp_audit_log",
                 }
                 assert expected_tools.issubset(tools)
@@ -159,3 +160,30 @@ def test_watchlist_alert_and_audit_log(temp_db, monkeypatch):
 def test_trigger_whatsapp_digest_invalid_type():
     res = mcp_srv.trigger_whatsapp_digest(digest_type="invalid_kind", preview_only=True)
     assert "error" in res
+
+
+def test_generate_stock_dossier_pdf(tmp_path, monkeypatch):
+    import backend.pdf_generator as pdf_gen
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(mcp_srv, "_resolve_symbol", lambda s: f"{s.strip().upper()}.NS")
+
+    def _fake_pdf(sym, out_path):
+        Path(out_path).write_bytes(b"%PDF-1.4\n%Mock\n")
+
+    monkeypatch.setattr(pdf_gen, "generate_stock_research_dossier_pdf", _fake_pdf)
+    monkeypatch.setattr(pdf_gen, "generate_stock_tearsheet_pdf", _fake_pdf)
+
+    res_full = mcp_srv.generate_stock_dossier_pdf("POLYCAB", format="full", force_refresh=True)
+    assert res_full["status"] == "generated"
+    assert res_full["symbol"] == "POLYCAB"
+    assert res_full["format"] == "full"
+    assert Path(res_full["pdf_path"]).exists()
+
+    res_cached = mcp_srv.generate_stock_dossier_pdf("POLYCAB", format="full", force_refresh=False)
+    assert res_cached["status"] == "cached"
+
+    res_ts = mcp_srv.generate_stock_dossier_pdf("POLYCAB", format="tearsheet", force_refresh=True)
+    assert res_ts["status"] == "generated"
+    assert res_ts["format"] == "tearsheet"
+    assert res_ts["filename"] == "POLYCAB_Executive_TearSheet.pdf"
