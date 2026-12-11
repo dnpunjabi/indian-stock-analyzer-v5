@@ -171,13 +171,23 @@ def get_stock_profile_summary(symbol: str) -> Dict[str, Any]:
 @mcp.tool()
 def get_11_screener_status(symbol: str) -> Dict[str, Any]:
     """
-    Returns the cached 11-Screener Quant Suite status (Weinstein Stage 2, VCP,
-    Pocket Pivot, Episodic Pivot, Cup & Handle, etc.) for a given stock.
+    Returns the 11-Screener Quant Suite / VCP & CANSLIM diagnostics (Weinstein Stage,
+    VCP setup, CANSLIM score, etc.) for a given stock. Reads from SQLite cache first,
+    and falls back to live on-demand calculation if not cached.
     """
     with contextlib.redirect_stdout(sys.stderr):
-        from backend.agent import get_db
+        import asyncio
+        from backend.agent import get_db, get_complete_financial_profile
+        from backend.main import fetch_history_df
+        from backend.swing_utils import detect_vcp_pattern, calculate_canslim_score
+
         resolved = _resolve_symbol(symbol)
         base_sym = resolved.replace(".NS", "").replace(".BO", "")
+        vcp_data = None
+        canslim_data = None
+        updated_at = None
+        source = "cache"
+
         with get_db() as conn:
             cur = conn.cursor()
             cur.execute(
@@ -185,16 +195,51 @@ def get_11_screener_status(symbol: str) -> Dict[str, Any]:
                 (resolved, base_sym),
             )
             row = cur.fetchone()
-            if not row:
-                return {"error": f"No cached 11-screener diagnostics found for {symbol} ({resolved})."}
-            vcp_data = json.loads(row["vcp_json"] or "{}")
-            canslim_data = json.loads(row["canslim_json"] or "{}")
-            return {
-                "symbol": row["symbol"],
-                "updated_at": row["updated_at"],
-                "vcp_and_screeners": vcp_data,
-                "canslim": canslim_data,
+            if row:
+                vcp_data = json.loads(row["vcp_json"] or "{}")
+                canslim_data = json.loads(row["canslim_json"] or "{}")
+                updated_at = row["updated_at"]
+
+        if vcp_data is None:
+            source = "live_on_demand"
+            try:
+                df = asyncio.run(fetch_history_df(resolved, period="6mo", interval="1d"))
+                if df is not None and not df.empty:
+                    vcp_data = detect_vcp_pattern(df)
+                    with get_db() as conn:
+                        canslim_data = calculate_canslim_score(base_sym, db_conn=conn, df=df)
+            except Exception as e:
+                vcp_data = {"error": f"Live calculation failed: {e}"}
+
+        # Also include Weinstein stage & technical summary from profile cache/engine
+        tech_summary = {}
+        try:
+            p = get_complete_financial_profile(resolved) or {}
+            t = p.get("technicals") or {}
+            tech_summary = {
+                "stage": t.get("stage"),
+                "stage_diagnosis": t.get("stage_diagnosis"),
+                "rsi": t.get("rsi"),
+                "adx": t.get("adx"),
+                "sma_20": t.get("sma_20"),
+                "sma_50": t.get("sma_50"),
+                "sma_200": t.get("sma_200"),
+                "relative_volume": t.get("relative_volume"),
             }
+        except Exception:
+            pass
+
+        if vcp_data is None and not tech_summary:
+            return {"error": f"No 11-screener or CANSLIM diagnostics available for {symbol} ({resolved})."}
+
+        return {
+            "symbol": resolved,
+            "source": source,
+            "updated_at": updated_at,
+            "technical_stage": tech_summary,
+            "vcp_and_screeners": vcp_data or {},
+            "canslim": canslim_data or {},
+        }
 
 
 @mcp.tool()
