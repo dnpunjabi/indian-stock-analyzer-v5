@@ -507,10 +507,139 @@
             type: "bar",
             data: { labels, datasets },
           });
+
+          // 4b. Annual EPS (₹) & OPM (%) Trend
+          const epsRow = findRow(plRows, "eps");
+          const opmRow = findRow(plRows, "opm");
+          if (epsRow || opmRow) {
+            const ds2 = [];
+            if (epsRow) ds2.push({ label: "EPS (₹)", data: lastIdx.map((i) => Number((epsRow.values || [])[i - 1] || 0)), backgroundColor: "#f59e0b", borderRadius: 4 });
+            if (opmRow) ds2.push({ label: "OPM %", data: lastIdx.map((i) => Number((opmRow.values || [])[i - 1] || 0)), backgroundColor: "#06b6d4", borderRadius: 4 });
+            specs.push({
+              title: `💰 ${String(d.symbol || "").replace(/\.(NS|BO)$/i, "")} Annual EPS (₹) & OPM (%)`,
+              type: "bar",
+              data: { labels, datasets: ds2 },
+            });
+          }
+        }
+      }
+
+      // 4c. Quarterly Sales & Net Profit (Last 8 Quarters)
+      if (t.tool === "get_stock_financials_screener" && d.quarterly_results) {
+        const qr = d.quarterly_results;
+        const symShort = String(d.symbol || "").replace(/\.(NS|BO)$/i, "");
+        if (Array.isArray(qr.headers) && Array.isArray(qr.rows)) {
+          const findQr = (kw) => qr.rows.find((r) => String(r.label || "").toLowerCase().includes(kw));
+          const qSales = findQr("sales");
+          const qPat = findQr("net profit");
+          if (qSales && qPat) {
+            const idxs = [];
+            for (let i = 1; i < qr.headers.length; i++) if (qr.headers[i]) idxs.push(i);
+            const lastQ = idxs.slice(-8);
+            specs.push({
+              title: `📅 ${symShort} Quarterly Sales & Net Profit (₹ Cr)`,
+              type: "bar",
+              data: {
+                labels: lastQ.map((i) => qr.headers[i]),
+                datasets: [
+                  { label: "Sales (₹ Cr)", data: lastQ.map((i) => Number((qSales.values || [])[i - 1] || 0)), backgroundColor: "#38bdf8", borderRadius: 4 },
+                  { label: "Net Profit (₹ Cr)", data: lastQ.map((i) => Number((qPat.values || [])[i - 1] || 0)), backgroundColor: "#10b981", borderRadius: 4 },
+                ],
+              },
+            });
+          }
+        } else if (Array.isArray(qr.net_profit) && qr.net_profit.length > 0) {
+          const np = qr.net_profit.slice(-8);
+          const epsQ = Array.isArray(qr.eps) ? qr.eps.slice(-8) : [];
+          const qLabels = np.map((_, i) => `Q-${np.length - 1 - i === 0 ? "Latest" : np.length - 1 - i}`);
+          const dsQ = [{ label: "Net Profit (₹ Cr)", data: np.map(Number), backgroundColor: "#10b981", borderRadius: 4 }];
+          if (epsQ.length === np.length) dsQ.push({ label: "EPS (₹)", data: epsQ.map(Number), backgroundColor: "#f59e0b", borderRadius: 4 });
+          specs.push({
+            title: `📅 ${symShort} Quarterly Net Profit & EPS`,
+            type: "bar",
+            data: { labels: qLabels, datasets: dsQ },
+          });
+        }
+      }
+
+      // 5. 60-Day Volume Profile & POC
+      if (t.tool === "get_vsa_and_delivery_audit" && Array.isArray(d.volume_profile) && d.volume_profile.length > 0) {
+        const poc = Number(d.poc_price || 0);
+        const vp = d.volume_profile;
+        specs.push({
+          title: `📦 ${String(d.symbol || "").replace(/\.(NS|BO)$/i, "")} 60D Volume Profile (POC: ₹${poc.toLocaleString("en-IN")})`,
+          type: "bar",
+          data: {
+            labels: vp.map((v) => `₹${Math.round(Number(v.price || 0))}`),
+            datasets: [{
+              label: "Volume",
+              data: vp.map((v) => Number(v.volume || 0)),
+              backgroundColor: vp.map((v) => (Math.abs(Number(v.price || 0) - poc) < 1 ? "#f59e0b" : "#38bdf8")),
+              borderRadius: 4,
+            }],
+          },
+        });
+      }
+
+      // 6. Smart Money FII / DII Delta & Opportunity Score
+      if (t.tool === "get_smart_money_fii_dii" && Array.isArray(d.stocks) && d.stocks.length > 0) {
+        const topSm = d.stocks.slice(0, 8);
+        specs.push({
+          title: `🏦 Smart Money (${String(d.mode || "FII").toUpperCase()}): QoQ Stake Δ %`,
+          type: "bar",
+          data: {
+            labels: topSm.map((s) => String(s.symbol || "").replace(/\.(NS|BO)$/i, "")),
+            datasets: [{
+              label: "QoQ Stake Δ %",
+              data: topSm.map((s) => Number(s.active_delta || s.fii_delta || s.dii_delta || 0)),
+              backgroundColor: topSm.map((s) => {
+                const st = String(s.stage || "").toUpperCase();
+                return st === "EARLY" ? "#10b981" : (st === "BREAKOUT" ? "#38bdf8" : "#f59e0b");
+              }),
+              borderRadius: 4,
+            }],
+          },
+        });
+      }
+
+      // 7. Shareholding Shift (Prev Qtr vs Current Qtr)
+      const profObj = t.tool === "get_stock_profile_summary" ? d : (t.tool === "get_full_dossier_context" ? d.profile : (t.tool === "get_stock_financials_screener" ? d : null));
+      if (profObj && profObj.shareholding && typeof profObj.shareholding === "object" && profObj.shareholding.Promoter !== undefined) {
+        const sh = profObj.shareholding;
+        const symSh = String(profObj.symbol || d.symbol || "").replace(/\.(NS|BO)$/i, "");
+        specs.push({
+          title: `🏛️ ${symSh} Shareholding Shift (%): Prev vs Current`,
+          type: "bar",
+          data: {
+            labels: ["Promoter", "FIIs", "DIIs", "Public"],
+            datasets: [
+              { label: sh.FIIs_prev_quarter || "Prev Qtr", data: [Number(sh.Promoter_prev || 0), Number(sh.FIIs_prev || 0), Number(sh.DIIs_prev || 0), Number(sh.Public_prev || 0)], backgroundColor: "#64748b", borderRadius: 4 },
+              { label: sh.FIIs_quarter || "Current Qtr", data: [Number(sh.Promoter || 0), Number(sh.FIIs || 0), Number(sh.DIIs || 0), Number(sh.Public || 0)], backgroundColor: "#38bdf8", borderRadius: 4 },
+            ],
+          },
+        });
+      }
+
+      // 8. Battleground Comparison Bars
+      if (t.tool === "compare_stocks_battleground" && d.comparison) {
+        const rows = d.comparison.comparison || d.comparison.stocks || d.comparison.metrics || [];
+        if (Array.isArray(rows) && rows.length >= 2) {
+          specs.push({
+            title: "⚔️ Battleground Comparison: Score, ROCE % & P/E",
+            type: "bar",
+            data: {
+              labels: rows.map((r) => String(r.symbol || r.ticker || "").replace(/\.(NS|BO)$/i, "")),
+              datasets: [
+                { label: "ApexScore", data: rows.map((r) => Number(r.final_score || r.score || 0)), backgroundColor: "#38bdf8", borderRadius: 4 },
+                { label: "ROCE %", data: rows.map((r) => Number(r.roce || r.roce_pct || 0)), backgroundColor: "#10b981", borderRadius: 4 },
+                { label: "P/E (x)", data: rows.map((r) => Number(r.pe || r.pe_ratio || 0)), backgroundColor: "#a855f7", borderRadius: 4 },
+              ],
+            },
+          });
         }
       }
     }
-    return specs.slice(0, 3);
+    return specs.slice(0, 4);
   }
 
   function renderChartsForContainer(prefix) {
