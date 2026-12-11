@@ -1275,60 +1275,71 @@ def get_stock_financials_screener(
     """
     Returns detailed Screener.in financial statements for an Indian stock:
     Quarterly Results, Annual Profit & Loss, Balance Sheet, Cash Flow, Ratios,
-    Shareholding, and Peers. Uses cached SQLite profile first unless live_refresh=True.
+    Shareholding, and Peers. Reads from cached_financial_statements (SQLite)
+    and falls back to scrape_financial_statements if missing or live_refresh=True.
     section: 'all' | 'quarterly' | 'profit_loss' | 'balance_sheet' | 'cash_flow' | 'ratios' | 'shareholding'
     """
     with contextlib.redirect_stdout(sys.stderr):
         from backend.agent import get_db
-        from backend.financial_utils import fetch_screener_data
+        from backend.financial_statements_scraper import scrape_financial_statements
 
         resolved = _resolve_symbol(symbol)
         base_sym = resolved.replace(".NS", "").replace(".BO", "")
         sec = (section or "all").strip().lower()
 
+        fs: Dict[str, Any] = {}
         p: Dict[str, Any] = {}
-        if not live_refresh:
-            with get_db() as conn:
-                cur = conn.cursor()
+
+        with get_db() as conn:
+            cur = conn.cursor()
+            if not live_refresh:
+                try:
+                    cur.execute(
+                        "SELECT data_json FROM cached_financial_statements WHERE symbol = ? AND view = 'consolidated' LIMIT 1",
+                        (base_sym,),
+                    )
+                    fs_row = cur.fetchone()
+                    if fs_row and fs_row["data_json"]:
+                        fs = json.loads(fs_row["data_json"])
+                except Exception:
+                    pass
+
+            try:
                 cur.execute(
                     "SELECT profile_json FROM cached_profiles WHERE symbol = ? OR symbol = ? LIMIT 1",
                     (resolved, f"{base_sym}.NS"),
                 )
-                row = cur.fetchone()
-                if row and row["profile_json"]:
-                    p = json.loads(row["profile_json"])
+                prof_row = cur.fetchone()
+                if prof_row and prof_row["profile_json"]:
+                    p = json.loads(prof_row["profile_json"])
+            except Exception:
+                pass
 
-        fs = p.get("financial_statements") or {}
-        if live_refresh or not fs:
+        if not fs and isinstance(p.get("financial_statements"), dict):
+            fs = p["financial_statements"]
+
+        if live_refresh or not (fs.get("profit_loss") or fs.get("balance_sheet")):
             try:
-                live = fetch_screener_data(resolved) or {}
-                if live:
-                    fs = {
-                        "quarterly_results": live.get("quarterly_results") or fs.get("quarterly_results"),
-                        "profit_loss": live.get("profit_loss") or fs.get("profit_loss"),
-                        "balance_sheet": live.get("balance_sheet") or fs.get("balance_sheet"),
-                        "cash_flow": live.get("cash_flow") or fs.get("cash_flow"),
-                        "ratios": live.get("ratios") or fs.get("ratios"),
-                    }
-                    if not p:
-                        p = {
-                            "company_name": live.get("company_name"),
-                            "sector": live.get("sector"),
-                            "industry": live.get("industry"),
-                            "shareholding": live.get("shareholding"),
-                            "peers": live.get("peers"),
-                        }
+                scraped = scrape_financial_statements(base_sym, view="consolidated") or {}
+                if isinstance(scraped, dict) and scraped.get("status") != "error" and (
+                    scraped.get("profit_loss") or scraped.get("balance_sheet") or scraped.get("quarterly_results")
+                ):
+                    fs = scraped
             except Exception as e:
-                if not fs and not p:
+                if not fs:
                     return {"error": f"Failed to fetch Screener.in financials for {symbol} ({resolved}): {e}"}
 
+        q_res = fs.get("quarterly_results") or p.get("quarterly_results")
+        sh = fs.get("shareholding") or p.get("shareholding")
+        peers = fs.get("peers") or p.get("peers")
+
         section_map = {
-            "quarterly": {"quarterly_results": fs.get("quarterly_results") or p.get("quarterly_results")},
+            "quarterly": {"quarterly_results": q_res},
             "profit_loss": {"profit_loss": fs.get("profit_loss")},
             "balance_sheet": {"balance_sheet": fs.get("balance_sheet")},
             "cash_flow": {"cash_flow": fs.get("cash_flow")},
             "ratios": {"ratios": fs.get("ratios")},
-            "shareholding": {"shareholding": p.get("shareholding")},
+            "shareholding": {"shareholding": sh},
         }
         if sec != "all" and sec in section_map:
             return {
@@ -1343,13 +1354,13 @@ def get_stock_financials_screener(
             "company_name": p.get("company_name"),
             "sector": p.get("sector"),
             "industry": p.get("industry"),
-            "quarterly_results": fs.get("quarterly_results") or p.get("quarterly_results"),
+            "quarterly_results": q_res,
             "profit_loss": fs.get("profit_loss"),
             "balance_sheet": fs.get("balance_sheet"),
             "cash_flow": fs.get("cash_flow"),
             "ratios": fs.get("ratios"),
-            "shareholding": p.get("shareholding"),
-            "peers": p.get("peers"),
+            "shareholding": sh,
+            "peers": peers,
         }
 
 
