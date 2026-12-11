@@ -232,9 +232,10 @@
         <div class="aq-cp-topbar">
           <div class="aq-cp-ctx-row">
             ${ctxPill}
-            <div class="aq-cp-sym-picker">
-              <input type="text" id="${prefix}-sym-input" placeholder="Set stock (e.g. POLYCAB)" value="${escHtml(state.activeSymbol)}" onkeydown="if(event.key==='Enter'){window.aqCopilotSetSymbol(this.value)}" />
+            <div class="aq-cp-sym-picker" style="position: relative;">
+              <input type="text" id="${prefix}-sym-input" placeholder="Search stock (e.g. Polycab)" autocomplete="off" value="${escHtml(state.activeSymbol)}" oninput="window.aqCopilotSuggest('${prefix}', this.value)" onkeydown="if(event.key==='Enter'){window.aqCopilotSetSymbol(this.value)}" />
               <button type="button" onclick="window.aqCopilotSetSymbol(document.getElementById('${prefix}-sym-input').value)">Set</button>
+              <div id="${prefix}-sym-ac" class="aq-cp-sym-ac" style="display:none;"></div>
             </div>
           </div>
           <button type="button" class="aq-cp-clear-btn" onclick="window.aqCopilotResetChat()">New Chat</button>
@@ -272,6 +273,45 @@
   window.aqCopilotSetSymbol = function (sym) {
     state.activeSymbol = String(sym || "").trim().toUpperCase().replace(/\.(NS|BO)$/i, "");
     renderAll();
+  };
+
+  let _acTimer = null;
+  window.aqCopilotSuggest = function (prefix, query) {
+    const box = document.getElementById(`${prefix}-sym-ac`);
+    if (!box) return;
+    const q = String(query || "").trim();
+    if (q.length < 2) {
+      box.style.display = "none";
+      box.innerHTML = "";
+      return;
+    }
+    clearTimeout(_acTimer);
+    _acTimer = setTimeout(async function () {
+      try {
+        const res = await fetch(`/api/search/suggestions?q=${encodeURIComponent(q)}`);
+        const items = await res.json();
+        if (!Array.isArray(items) || items.length === 0) {
+          box.style.display = "none";
+          return;
+        }
+        box.innerHTML = items
+          .slice(0, 8)
+          .map((it) => {
+            const sym = String(it.base_symbol || it.symbol || "").replace(/\.(NS|BO)$/i, "");
+            const name = it.name || sym;
+            const sec = it.sector || "";
+            return `<button type="button" class="aq-cp-sym-ac-item" onclick="window.aqCopilotSetSymbol('${escHtml(sym)}')">
+              <span class="aq-cp-ac-sym">${escHtml(sym)}</span>
+              <span class="aq-cp-ac-name">${escHtml(name)}</span>
+              ${sec ? `<span class="aq-cp-ac-sec">${escHtml(sec)}</span>` : ""}
+            </button>`;
+          })
+          .join("");
+        box.style.display = "block";
+      } catch (_e) {
+        box.style.display = "none";
+      }
+    }, 200);
   };
 
   window.aqCopilotUseTemplate = function (prefix, promptText) {
