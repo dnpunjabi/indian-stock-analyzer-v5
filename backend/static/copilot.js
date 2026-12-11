@@ -151,6 +151,10 @@
     tplQuery: "",
     templatesCollapsed: false,
     drawerOpen: false,
+    drawerPinned: false,
+    drawerExpanded: false,
+    spotlightOpen: false,
+    spotlightHasTurn: false,
     loading: false,
     speakingIdx: null,
     activeSymbol: "",
@@ -325,7 +329,7 @@
               <div class="aq-cp-followups-lbl">💡 Suggested Follow-ups</div>
               <div class="aq-cp-followups-list">
                 ${followups
-                  .map((q, fIdx) => `<button type="button" class="aq-cp-followup-pill" onclick="window.aqCopilotClickFollowup(${idx}, ${fIdx})">${escapeHtml(q)}</button>`)
+                  .map((q, fIdx) => `<button type="button" class="aq-cp-followup-pill" onclick="window.aqCopilotClickFollowup(${idx}, ${fIdx})">${escHtml(q)}</button>`)
                   .join("")}
               </div>
             </div>`
@@ -776,6 +780,7 @@
   function renderAll() {
     renderContainer("aq-cp-page");
     if (state.drawerOpen) renderContainer("aq-cp-drawer");
+    if (state.spotlightOpen) renderSpotlight();
   }
 
   window.aqCopilotSelectCat = function (catId) {
@@ -1024,6 +1029,7 @@
       .map((m) => ({ role: m.role, content: m.text }));
 
     state.messages.push({ role: "user", text: msg });
+    state.templatesCollapsed = true;
     saveMessages(state.messages);
     state.loading = true;
     renderAll();
@@ -1104,7 +1110,173 @@
     renderContainer("aq-cp-page");
   };
 
+  window.aqCopilotTogglePin = function () {
+    state.drawerPinned = !state.drawerPinned;
+    const drawer = document.getElementById("aq-copilot-drawer");
+    const btn = document.getElementById("aq-cp-pin-btn");
+    if (drawer) drawer.classList.toggle("pinned", state.drawerPinned);
+    if (btn) btn.classList.toggle("active", state.drawerPinned);
+  };
+
+  window.aqCopilotToggleExpand = function () {
+    state.drawerExpanded = !state.drawerExpanded;
+    const drawer = document.getElementById("aq-copilot-drawer");
+    const btn = document.getElementById("aq-cp-expand-btn");
+    if (drawer) drawer.classList.toggle("expanded", state.drawerExpanded);
+    if (btn) {
+      btn.classList.toggle("active", state.drawerExpanded);
+      btn.textContent = state.drawerExpanded ? "🗗 Restore" : "⛶ Expand";
+    }
+  };
+
+  function initDrawerResizer() {
+    const resizer = document.getElementById("aq-cp-drawer-resizer");
+    const panel = document.getElementById("aq-cp-drawer-panel");
+    if (!resizer || !panel) return;
+    try {
+      const savedW = Number(localStorage.getItem("aq_copilot_drawer_width"));
+      if (savedW >= 420 && savedW <= 1120) {
+        panel.style.setProperty("--aq-cp-drawer-w", `${savedW}px`);
+      }
+    } catch (_e) {}
+
+    let dragging = false;
+    resizer.addEventListener("mousedown", function (e) {
+      if (state.drawerExpanded) return;
+      dragging = true;
+      resizer.classList.add("dragging");
+      document.body.style.userSelect = "none";
+      e.preventDefault();
+    });
+    window.addEventListener("mousemove", function (e) {
+      if (!dragging) return;
+      const maxW = Math.min(1120, window.innerWidth - 40);
+      const w = Math.max(420, Math.min(maxW, window.innerWidth - e.clientX));
+      panel.style.setProperty("--aq-cp-drawer-w", `${w}px`);
+    });
+    window.addEventListener("mouseup", function () {
+      if (!dragging) return;
+      dragging = false;
+      resizer.classList.remove("dragging");
+      document.body.style.userSelect = "";
+      const w = parseInt(panel.style.getPropertyValue("--aq-cp-drawer-w"), 10);
+      if (w) {
+        try { localStorage.setItem("aq_copilot_drawer_width", String(w)); } catch (_e) {}
+      }
+    });
+  }
+
+  function renderSpotlight() {
+    const root = document.getElementById("aq-cp-spot-root");
+    const ctxEl = document.getElementById("aq-cp-spot-ctx");
+    if (!root) return;
+
+    if (ctxEl) {
+      ctxEl.innerHTML = state.activeSymbol
+        ? `<span class="aq-cp-ctx-pill">Context: <strong>${escHtml(state.activeSymbol)}</strong></span>`
+        : `<span class="aq-cp-ctx-pill generic">Global Mode</span>`;
+    }
+
+    const sym = state.activeSymbol || "POLYCAB";
+    const quickChips = [
+      { label: "☀️ Morning Briefing", prompt: "Give me my morning portfolio & market briefing." },
+      { label: "🏛️ FII Early Buys", prompt: "Run get_smart_money_fii_dii(mode='fii', opportunity_filter='EARLY', limit=10)." },
+      { label: `⚖️ ${sym} Reverse DCF`, prompt: `Run Reverse DCF for ${sym} and summarize implied growth & 5Y targets.` },
+      { label: "🌊 Sector Radar", prompt: "Run get_sector_radar(limit_per_sector=4) and highlight leading vs lagging sectors." },
+    ];
+
+    const lastUser = [...state.messages].reverse().find((m) => m.role === "user");
+    const lastIdx = state.messages.length - 1;
+    const lastMsg = state.messages[lastIdx];
+
+    let resultHtml = "";
+    if (state.spotlightHasTurn) {
+      if (lastUser) {
+        resultHtml += `<div class="aq-cp-msg-row user"><div class="aq-cp-bubble user">${escHtml(lastUser.text)}</div></div>`;
+      }
+      if (state.loading) {
+        resultHtml += `<div class="aq-cp-msg-row assistant"><div class="aq-cp-bubble assistant loading">⏳ Running ApexQuant tools &amp; synthesizing grounded response...</div></div>`;
+      } else if (lastMsg && lastMsg.role === "assistant") {
+        const fups = Array.isArray(lastMsg.followups) ? lastMsg.followups : [];
+        const fupHtml = fups.length
+          ? `<div class="aq-cp-followups"><div class="aq-cp-followups-lbl">💡 Suggested Follow-ups</div><div class="aq-cp-followups-list">${fups
+              .map((q, fIdx) => `<button type="button" class="aq-cp-followup-pill" onclick="window.aqCopilotClickFollowup(${lastIdx}, ${fIdx})">${escHtml(q)}</button>`)
+              .join("")}</div></div>`
+          : "";
+        resultHtml += `<div class="aq-cp-msg-row assistant"><div class="aq-cp-bubble assistant"><div class="aq-cp-md">${renderMarkdown(lastMsg.text)}</div>${fupHtml}</div></div>`;
+      }
+    }
+
+    const prevInput = document.getElementById("aq-cp-spot-input");
+    const draft = prevInput ? prevInput.value : "";
+
+    root.innerHTML = `
+      <div class="aq-cp-composer" style="position:relative;">
+        <textarea id="aq-cp-spot-input" rows="2" placeholder="Ask anything about Indian stocks, portfolio, sectors, or type a quick query..." onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();window.aqCopilotSpotSend();}">${escHtml(draft)}</textarea>
+        <button type="button" class="aq-cp-send-btn" ${state.loading ? "disabled" : ""} onclick="window.aqCopilotSpotSend()">${state.loading ? "Running..." : "Ask AI"}</button>
+      </div>
+      <div class="aq-cp-spot-chips">
+        ${quickChips
+          .map((c) => `<button type="button" class="aq-cp-spot-chip" data-prompt="${escHtml(c.prompt)}" onclick="window.aqCopilotSpotChip(this.dataset.prompt)">${escHtml(c.label)}</button>`)
+          .join("")}
+      </div>
+      ${resultHtml ? `<div class="aq-cp-thread" style="max-height:48vh;">${resultHtml}</div>` : ""}
+    `;
+  }
+
+  window.aqCopilotSpotChip = function (promptText) {
+    if (state.loading || !promptText) return;
+    state.spotlightHasTurn = true;
+    _dispatchMessage(promptText);
+  };
+
+  window.aqCopilotSpotSend = function () {
+    if (state.loading) return;
+    const el = document.getElementById("aq-cp-spot-input");
+    const msg = el ? el.value.trim() : "";
+    if (!msg) return;
+    el.value = "";
+    state.spotlightHasTurn = true;
+    _dispatchMessage(msg);
+  };
+
+  window.openApexCopilotSpotlight = function () {
+    syncActiveSymbolFromApp();
+    state.spotlightOpen = true;
+    const modal = document.getElementById("aq-copilot-spotlight");
+    if (modal) {
+      modal.style.display = "flex";
+      renderSpotlight();
+      setTimeout(() => {
+        const inp = document.getElementById("aq-cp-spot-input");
+        if (inp) inp.focus();
+      }, 30);
+    }
+  };
+
+  window.closeApexCopilotSpotlight = function () {
+    state.spotlightOpen = false;
+    const modal = document.getElementById("aq-copilot-spotlight");
+    if (modal) modal.style.display = "none";
+  };
+
+  window.aqCopilotSpotlightToDrawer = function () {
+    window.closeApexCopilotSpotlight();
+    window.openApexCopilotDrawer();
+  };
+
   document.addEventListener("DOMContentLoaded", function () {
+    initDrawerResizer();
+    document.addEventListener("keydown", function (e) {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        if (state.spotlightOpen) window.closeApexCopilotSpotlight();
+        else window.openApexCopilotSpotlight();
+      } else if (e.key === "Escape") {
+        if (state.spotlightOpen) window.closeApexCopilotSpotlight();
+        else if (state.drawerOpen && !state.drawerPinned) window.closeApexCopilotDrawer();
+      }
+    });
     const sidebarBtn = document.getElementById("tab-copilot-btn");
     if (sidebarBtn) {
       sidebarBtn.addEventListener("click", function () {

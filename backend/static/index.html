@@ -18778,22 +18778,45 @@
     <!-- Modernization Custom Layer -->
     <script src="modernizer.js?v=8.54"></script>
     <script src="fii_buying.js?v=5.0.4"></script>
-    <script src="copilot.js?v=1.0.8"></script>
+    <script src="copilot.js?v=1.0.9"></script>
 
     <!-- Global Floating AI Copilot Button & Slide-Over Drawer -->
-    <button id="aq-copilot-fab" class="aq-cp-fab no-print" onclick="window.openApexCopilotDrawer && window.openApexCopilotDrawer()" title="Open ApexQuant AI Copilot">
+    <button id="aq-copilot-fab" class="aq-cp-fab no-print" onclick="window.openApexCopilotDrawer && window.openApexCopilotDrawer()" title="Open ApexQuant AI Copilot (Ctrl+K for Quick Ask)">
         <span>✨</span><span>Ask AI</span>
     </button>
     <div id="aq-copilot-drawer" class="aq-cp-drawer-backdrop no-print" onclick="if(event.target===this){window.closeApexCopilotDrawer && window.closeApexCopilotDrawer();}">
-        <div class="aq-cp-drawer-panel">
+        <div class="aq-cp-drawer-panel" id="aq-cp-drawer-panel">
+            <div id="aq-cp-drawer-resizer" class="aq-cp-drawer-resizer" title="Drag left edge to resize"></div>
             <div class="aq-cp-drawer-header">
                 <div>
                     <div style="font-size: 15px; font-weight: 800; color: var(--text-primary, #f8fafc);">🤖 ApexQuant AI Copilot</div>
-                    <div style="font-size: 12px; color: var(--text-secondary, #94a3b8);">35 Live Tools · Gemini Grounded</div>
+                    <div style="font-size: 12px; color: var(--text-secondary, #94a3b8);">35 Live Tools · Gemini Grounded · Ctrl+K Quick Ask</div>
                 </div>
-                <button type="button" onclick="window.closeApexCopilotDrawer && window.closeApexCopilotDrawer()" style="background: transparent; border: 1px solid var(--border-glass, rgba(255,255,255,0.2)); color: var(--text-primary, #f8fafc); border-radius: 8px; padding: 4px 10px; cursor: pointer; font-weight: 700;">✕</button>
+                <div class="aq-cp-drawer-ctrls">
+                    <button type="button" id="aq-cp-pin-btn" class="aq-cp-drawer-ctrl-btn" onclick="window.aqCopilotTogglePin && window.aqCopilotTogglePin()" title="Pin side-by-side without blurring page">📌 Pin</button>
+                    <button type="button" id="aq-cp-expand-btn" class="aq-cp-drawer-ctrl-btn" onclick="window.aqCopilotToggleExpand && window.aqCopilotToggleExpand()" title="Expand / Restore drawer width">⛶ Expand</button>
+                    <button type="button" class="aq-cp-drawer-ctrl-btn" onclick="window.closeApexCopilotDrawer && window.closeApexCopilotDrawer()" title="Close Copilot">✕</button>
+                </div>
             </div>
             <div id="aq-cp-drawer-root" style="flex: 1; min-height: 0; display: flex; flex-direction: column;"></div>
+        </div>
+    </div>
+
+    <!-- Centered Ctrl+K Spotlight Quick-Ask Modal -->
+    <div id="aq-copilot-spotlight" class="aq-cp-spot-backdrop no-print" onclick="if(event.target===this){window.closeApexCopilotSpotlight && window.closeApexCopilotSpotlight();}">
+        <div class="aq-cp-spot-modal">
+            <div class="aq-cp-spot-header">
+                <div style="display:flex; align-items:center; gap:8px;">
+                    <span style="font-size:15px; font-weight:800;">⚡ Quick Ask AI</span>
+                    <span class="aq-cp-spot-kbd">Ctrl+K</span>
+                    <span id="aq-cp-spot-ctx"></span>
+                </div>
+                <div style="display:flex; align-items:center; gap:6px;">
+                    <button type="button" class="aq-cp-drawer-ctrl-btn" onclick="window.aqCopilotSpotlightToDrawer && window.aqCopilotSpotlightToDrawer()" title="Continue full conversation in Copilot Drawer">Open in Copilot →</button>
+                    <button type="button" class="aq-cp-drawer-ctrl-btn" onclick="window.closeApexCopilotSpotlight && window.closeApexCopilotSpotlight()" title="Close (Esc)">✕</button>
+                </div>
+            </div>
+            <div id="aq-cp-spot-root" class="aq-cp-spot-root"></div>
         </div>
     </div>
 
