@@ -1420,7 +1420,19 @@ def get_stock_catalysts_and_news(
             out["ai_overview_error"] = str(e)
 
         try:
-            cats = _unwrap_response(get_stock_catalysts(symbol=resolved, timeframe=timeframe, is_sector=False, use_brave=True))
+            cats = _unwrap_response(
+                get_stock_catalysts(
+                    symbol=resolved,
+                    sector=None,
+                    is_sector=False,
+                    use_tavily_search=False,
+                    use_serpapi=False,
+                    use_brave=True,
+                    ai_engine="gemini",
+                    timeframe=timeframe,
+                    direction=None,
+                )
+            )
             out["catalysts"] = cats
         except Exception as e:
             out["catalysts_error"] = str(e)
