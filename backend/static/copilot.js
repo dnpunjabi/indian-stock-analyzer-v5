@@ -305,6 +305,19 @@
             </div>`;
         }
 
+        const chartSpecs = extractChartSpecs(tools);
+        const chartsHtml = chartSpecs.length
+          ? `<div class="aq-cp-charts-grid">${chartSpecs
+              .map(
+                (spec, cIdx) => `
+              <div class="aq-cp-chart-card">
+                <div class="aq-cp-chart-title">${escHtml(spec.title)}</div>
+                <div class="aq-cp-chart-box"><canvas id="${prefix}-chart-${idx}-${cIdx}"></canvas></div>
+              </div>`
+              )
+              .join("")}</div>`
+          : "";
+
         const isSpeaking = state.speakingIdx === idx;
         const canRegen = idx > 0 && state.messages[idx - 1]?.role === "user";
         const rawToggleBtn = tools.length > 0
@@ -325,6 +338,7 @@
         return `<div class="aq-cp-msg-row assistant">
           <div class="aq-cp-bubble assistant">
             <div class="aq-cp-md">${renderMarkdown(m.text)}</div>
+            ${chartsHtml}
             ${toolsHtml}
             ${actionBar}
           </div>
@@ -388,6 +402,155 @@
 
     const thread = document.getElementById(`${prefix}-thread`);
     if (thread) thread.scrollTop = thread.scrollHeight;
+    renderChartsForContainer(prefix);
+  }
+
+  const _chartInstances = {};
+
+  function extractChartSpecs(tools) {
+    const specs = [];
+    if (!Array.isArray(tools) || typeof Chart === "undefined") return specs;
+
+    for (const t of tools) {
+      if (!t || !t.ok || !t.data || typeof t.data !== "object" || t.data._truncated) continue;
+      const d = t.data;
+
+      // 1. Reverse DCF Bear / Base / Bull 5Y Target Bars
+      const revObj = t.tool === "get_reverse_dcf" ? d : (t.tool === "get_full_dossier_context" ? d.reverse_dcf : null);
+      if (revObj && revObj.scenarios && revObj.scenarios.base) {
+        const sc = revObj.scenarios;
+        const cmp = Number(revObj.cmp || 0);
+        const sym = revObj.symbol || d.symbol || "";
+        specs.push({
+          title: `📊 ${sym} 5Y Target Scenarios (CMP ₹${cmp.toLocaleString("en-IN")})`,
+          type: "bar",
+          data: {
+            labels: ["CMP Today", `Bear (${sc.bear?.cagr_pct ?? ""}%/yr)`, `Base (${sc.base?.cagr_pct ?? ""}%/yr)`, `Bull (${sc.bull?.cagr_pct ?? ""}%/yr)`],
+            datasets: [{
+              label: "Price (₹)",
+              data: [cmp, Number(sc.bear?.future_price || 0), Number(sc.base?.future_price || 0), Number(sc.bull?.future_price || 0)],
+              backgroundColor: ["#64748b", "#ef4444", "#38bdf8", "#10b981"],
+              borderRadius: 6,
+            }],
+          },
+        });
+      }
+
+      // 2. Portfolio Top Holdings Weight & P&L % Bars
+      if (t.tool === "audit_portfolio_health" && Array.isArray(d.holdings) && d.holdings.length > 0) {
+        const top = d.holdings.slice().sort((a, b) => (b.value || 0) - (a.value || 0)).slice(0, 8);
+        specs.push({
+          title: "💼 Top Portfolio Holdings: Weight % vs P&L %",
+          type: "bar",
+          data: {
+            labels: top.map((h) => String(h.symbol || "").replace(/\.(NS|BO)$/i, "")),
+            datasets: [
+              { label: "Weight %", data: top.map((h) => Number(h.weight_pct || 0)), backgroundColor: "#38bdf8", borderRadius: 4 },
+              { label: "P&L %", data: top.map((h) => Number(h.pnl_pct || 0)), backgroundColor: top.map((h) => (Number(h.pnl_pct || 0) >= 0 ? "#10b981" : "#ef4444")), borderRadius: 4 },
+            ],
+          },
+        });
+      }
+
+      // 3. Sector Radar 1M Performance Bars
+      if (t.tool === "get_sector_radar" && Array.isArray(d.sectors) && d.sectors.length > 0) {
+        const secs = d.sectors.slice(0, 10);
+        specs.push({
+          title: "🔥 Sector Radar: 1-Month Return (%)",
+          type: "bar",
+          data: {
+            labels: secs.map((s) => String(s.sector || "").slice(0, 18)),
+            datasets: [{
+              label: "1M Return %",
+              data: secs.map((s) => Number(s.return_1m || 0)),
+              backgroundColor: secs.map((s) => (Number(s.return_1m || 0) >= 0 ? "#10b981" : "#ef4444")),
+              borderRadius: 4,
+            }],
+          },
+        });
+      }
+
+      // 4. 5Y-6Y Sales, Net Profit & CFO Trend
+      if (t.tool === "get_stock_financials_screener" && d.profit_loss && Array.isArray(d.profit_loss.headers) && Array.isArray(d.profit_loss.rows)) {
+        const plH = d.profit_loss.headers;
+        const plRows = d.profit_loss.rows;
+        const findRow = (rows, kw) => (rows || []).find((r) => String(r.label || "").toLowerCase().includes(kw));
+        const salesRow = findRow(plRows, "sales");
+        const patRow = findRow(plRows, "net profit");
+        const cfRows = (d.cash_flow && d.cash_flow.rows) || [];
+        const cfoRow = findRow(cfRows, "operating activity");
+        if (salesRow && patRow) {
+          const validIdx = [];
+          for (let i = 1; i < plH.length; i++) {
+            if (plH[i] && plH[i] !== "TTM") validIdx.push(i);
+          }
+          const lastIdx = validIdx.slice(-6);
+          const labels = lastIdx.map((i) => plH[i]);
+          const datasets = [
+            { label: "Sales (₹ Cr)", data: lastIdx.map((i) => Number((salesRow.values || [])[i - 1] || 0)), backgroundColor: "#38bdf8", borderRadius: 4 },
+            { label: "Net Profit (₹ Cr)", data: lastIdx.map((i) => Number((patRow.values || [])[i - 1] || 0)), backgroundColor: "#10b981", borderRadius: 4 },
+          ];
+          if (cfoRow && Array.isArray(d.cash_flow.headers)) {
+            const cfMap = {};
+            for (let j = 1; j < d.cash_flow.headers.length; j++) {
+              cfMap[d.cash_flow.headers[j]] = Number((cfoRow.values || [])[j - 1] || 0);
+            }
+            datasets.push({
+              label: "CFO (₹ Cr)",
+              data: labels.map((lbl) => (lbl in cfMap ? cfMap[lbl] : 0)),
+              backgroundColor: "#a855f7",
+              borderRadius: 4,
+            });
+          }
+          specs.push({
+            title: `📈 ${String(d.symbol || "").replace(/\.(NS|BO)$/i, "")} Annual Sales, PAT & CFO (₹ Cr)`,
+            type: "bar",
+            data: { labels, datasets },
+          });
+        }
+      }
+    }
+    return specs.slice(0, 3);
+  }
+
+  function renderChartsForContainer(prefix) {
+    if (typeof Chart === "undefined") return;
+    const isLight =
+      document.documentElement.getAttribute("data-theme") === "light" ||
+      document.documentElement.getAttribute("data-mode") === "light";
+    const tickColor = isLight ? "#334155" : "#cbd5e1";
+    const gridColor = isLight ? "rgba(15, 23, 42, 0.08)" : "rgba(255, 255, 255, 0.08)";
+
+    state.messages.forEach((m, idx) => {
+      if (m.role !== "assistant" || !Array.isArray(m.tools_used)) return;
+      const specs = extractChartSpecs(m.tools_used);
+      specs.forEach((spec, cIdx) => {
+        const canvasId = `${prefix}-chart-${idx}-${cIdx}`;
+        const canvas = document.getElementById(canvasId);
+        if (!canvas) return;
+        if (_chartInstances[canvasId]) {
+          try { _chartInstances[canvasId].destroy(); } catch (_e) {}
+        }
+        _chartInstances[canvasId] = new Chart(canvas.getContext("2d"), {
+          type: spec.type,
+          data: spec.data,
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+              legend: {
+                display: (spec.data.datasets || []).length > 1,
+                labels: { color: tickColor, font: { size: 11 } },
+              },
+            },
+            scales: {
+              x: { ticks: { color: tickColor, font: { size: 10.5 } }, grid: { color: gridColor } },
+              y: { ticks: { color: tickColor, font: { size: 10.5 } }, grid: { color: gridColor } },
+            },
+          },
+        });
+      });
+    });
   }
 
   function renderAll() {
