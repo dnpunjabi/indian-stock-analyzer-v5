@@ -10,6 +10,7 @@ import inspect
 import json
 import os
 import re
+import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import requests
@@ -284,9 +285,9 @@ def _call_gemini_with_tools(
     contents: List[Dict[str, Any]],
     declarations: List[Dict[str, Any]],
     model: Optional[str] = None,
-    timeout: int = 45,
+    timeout: int = 90,
 ) -> Dict[str, Any]:
-    """Calls Gemini generateContent with tool declarations and key rotation."""
+    """Calls Gemini generateContent with tool declarations, key rotation, and transient retry."""
     keys = _get_gemini_keys_pool()
     if not keys:
         raise RuntimeError("No Gemini API keys configured on server.")
@@ -302,20 +303,29 @@ def _call_gemini_with_tools(
 
     last_err = "Unknown Gemini error"
     tried = set()
-    for _ in range(len(keys)):
+    max_attempts = max(len(keys), 2)
+    for attempt in range(max_attempts):
         key, mask = _select_gemini_key(keys)
-        if not key or key in tried:
+        if not key:
             break
+        if key in tried and len(keys) > 1 and attempt < len(keys):
+            continue
         tried.add(key)
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={key}"
         try:
-            resp = requests.post(url, json=payload, timeout=timeout)
+            resp = requests.post(url, json=payload, timeout=(15, timeout))
             if resp.status_code == 200:
                 return resp.json()
             last_err = f"HTTP {resp.status_code} ({_mask_key(key)}): {resp.text[:300]}"
             if resp.status_code in (400, 404):
                 # Bad request / invalid model — don't spin through all keys
                 break
+            if resp.status_code in (500, 502, 503, 504) and attempt + 1 < max_attempts:
+                time.sleep(1.2)
+        except (requests.exceptions.Timeout, requests.exceptions.ConnectionError) as e:
+            last_err = f"Request error ({mask}): {e}"
+            if attempt + 1 < max_attempts:
+                time.sleep(1.2)
         except Exception as e:
             last_err = f"Request error ({mask}): {e}"
 
