@@ -129,11 +129,11 @@
         continue;
       }
 
-      if (/^#{1,4}\s+/.test(line)) {
+      if (/^#{1,6}\s+/.test(line)) {
         if (inList) { html += "</ul>"; inList = false; }
         const lvl = Math.min(4, line.match(/^#+/)[0].length);
         const txt = line.replace(/^#+\s+/, "");
-        html += `<h${lvl} class="aq-cp-h">${fmtInline(txt)}</h${lvl}>`;
+        html += `<h${lvl} class="aq-cp-h aq-cp-h${lvl}">${fmtInline(txt)}</h${lvl}>`;
       } else if (/^[-*•]\s+/.test(line) || /^\d+\.\s+/.test(line)) {
         if (!inList) { html += '<ul class="aq-cp-ul">'; inList = true; }
         const txt = line.replace(/^([-*•]|\d+\.)\s+/, "");
@@ -188,7 +188,12 @@
         let toolsHtml = "";
         if (tools.length > 0) {
           const pills = tools
-            .map((t) => `<span class="aq-cp-tool-pill ${t.ok ? "ok" : "err"}">⚙️ ${escHtml(t.tool)}</span>`)
+            .map((t) => {
+              const args = t.args || {};
+              const tag = args.symbol || args.symbols || args.screener || args.mode || "";
+              const label = tag ? `${t.tool} (${String(tag).slice(0, 18)})` : t.tool;
+              return `<span class="aq-cp-tool-pill ${t.ok ? "ok" : "err"}">⚙️ ${escHtml(label)}</span>`;
+            })
             .join("");
           const rawId = `${prefix}-raw-${idx}`;
           const rawJson = escHtml(JSON.stringify(tools, null, 2));

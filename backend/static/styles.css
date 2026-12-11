@@ -38873,19 +38873,29 @@ body.light-theme .valuation-modal-backdrop {
     margin: 8px 0;
 }
 .aq-cp-table-wrap {
+    width: 100%;
     overflow-x: auto;
     margin: 8px 0;
+    border-radius: 8px;
 }
 .aq-cp-table {
     width: 100%;
+    min-width: 440px;
+    table-layout: auto !important;
     border-collapse: collapse;
     font-size: 12px;
 }
 .aq-cp-table th,
 .aq-cp-table td {
-    padding: 6px 8px;
+    position: static !important;
+    padding: 7px 10px;
     border: 1px solid var(--border-glass, rgba(255, 255, 255, 0.12));
     text-align: left;
+    white-space: normal !important;
+    word-break: normal !important;
+    overflow-wrap: break-word !important;
+    max-width: none !important;
+    vertical-align: top;
 }
 .aq-cp-table th {
     background: rgba(56, 189, 248, 0.1);
@@ -38992,10 +39002,57 @@ body.light-theme .valuation-modal-backdrop {
 [data-theme="light"] .aq-cp-drawer-panel,
 [data-mode="light"] .aq-cp-drawer-panel {
     background: #f8fafc;
+    border-left-color: #cbd5e1;
+}
+[data-theme="light"] .aq-cp-drawer-header,
+[data-mode="light"] .aq-cp-drawer-header {
+    border-bottom-color: #e2e8f0;
 }
 [data-theme="light"] .aq-cp-thread,
 [data-mode="light"] .aq-cp-thread {
     background: #f1f5f9;
     border-color: #cbd5e1;
+}
+[data-theme="light"] .aq-cp-sym-picker button,
+[data-mode="light"] .aq-cp-sym-picker button,
+[data-theme="light"] .aq-cp-clear-btn,
+[data-mode="light"] .aq-cp-clear-btn,
+[data-theme="light"] .aq-cp-cat-btn:not(.active),
+[data-mode="light"] .aq-cp-cat-btn:not(.active) {
+    background: #ffffff;
+    color: #334155;
+    border-color: #cbd5e1;
+}
+[data-theme="light"] .aq-cp-tpl-title,
+[data-mode="light"] .aq-cp-tpl-title,
+[data-theme="light"] .aq-cp-h,
+[data-mode="light"] .aq-cp-h {
+    color: #0f172a;
+}
+[data-theme="light"] .aq-cp-tpl-sub,
+[data-mode="light"] .aq-cp-tpl-sub {
+    color: #475569;
+}
+[data-theme="light"] .aq-cp-table th,
+[data-mode="light"] .aq-cp-table th {
+    background: #e0f2fe;
+    color: #0f172a;
+    border-color: #cbd5e1;
+}
+[data-theme="light"] .aq-cp-table td,
+[data-mode="light"] .aq-cp-table td {
+    border-color: #e2e8f0;
+    color: #0f172a;
+}
+[data-theme="light"] .aq-cp-code,
+[data-mode="light"] .aq-cp-code {
+    background: #e0f2fe;
+    color: #0369a1;
+}
+[data-theme="light"] .aq-cp-raw-pre,
+[data-mode="light"] .aq-cp-raw-pre {
+    background: #f8fafc;
+    color: #1e293b;
+    border: 1px solid #cbd5e1;
 }
 
