@@ -1027,25 +1027,28 @@ def get_sector_radar(limit_per_sector: int = 5) -> Dict[str, Any]:
     regime classification, and top constituent stocks per sector.
     """
     with contextlib.redirect_stdout(sys.stderr):
-        import asyncio
-        from backend.main import get_sector_regime_stats
+        from backend.agent import get_db
+        from backend.main import fetch_enriched_sector_regime, update_sector_regime_stats
 
         capped = max(1, min(int(limit_per_sector or 5), 25))
         try:
-            res = _unwrap_response(asyncio.run(get_sector_regime_stats()))
-            if isinstance(res, dict) and isinstance(res.get("sectors"), list):
-                sectors_out = []
-                for sec in res["sectors"]:
-                    if isinstance(sec, dict):
-                        s_copy = dict(sec)
-                        for key in ("stocks", "constituents", "top_stocks"):
-                            if isinstance(s_copy.get(key), list):
-                                s_copy[key] = s_copy[key][:capped]
-                        sectors_out.append(s_copy)
-                res_copy = dict(res)
-                res_copy["sectors"] = sectors_out
-                return res_copy
-            return res if isinstance(res, dict) else {"data": res}
+            with get_db() as conn:
+                rows = fetch_enriched_sector_regime(conn) or []
+
+            if not rows:
+                update_sector_regime_stats()
+                with get_db() as conn:
+                    rows = fetch_enriched_sector_regime(conn) or []
+
+            sectors_out = []
+            for sec in rows:
+                if isinstance(sec, dict):
+                    s_copy = dict(sec)
+                    for key in ("stocks", "constituents", "top_stocks", "leaders", "laggards"):
+                        if isinstance(s_copy.get(key), list):
+                            s_copy[key] = s_copy[key][:capped]
+                    sectors_out.append(s_copy)
+            return {"count": len(sectors_out), "sectors": sectors_out}
         except Exception as e:
             return {"error": f"Sector radar failed: {e}"}
 
