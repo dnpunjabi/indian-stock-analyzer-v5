@@ -131,11 +131,24 @@ def test_mcp_stdio_discovery_and_prompts():
                 assert {"apexquant://portfolio", "apexquant://alerts"}.issubset(resources)
 
                 prompts = {p.name for p in (await session.list_prompts()).prompts}
-                assert {"morning_market_briefing", "stock_deep_dive", "portfolio_rebalance_check"}.issubset(prompts)
+                expected_prompts = {
+                    "morning_market_briefing",
+                    "stock_deep_dive",
+                    "portfolio_rebalance_check",
+                    "idea_hunter",
+                    "pre_trade_sanity_check",
+                    "compare_rivals",
+                    "tax_and_events_review",
+                    "smart_money_breakouts",
+                    "oversold_quality_hunt",
+                    "ipo_and_movers_pulse",
+                }
+                assert expected_prompts.issubset(prompts)
 
                 # Verify prompts/get works both with {} and with explicit symbol
-                p_empty = await session.get_prompt("stock_deep_dive", {})
-                assert len(p_empty.messages) == 1
+                for pname in ("stock_deep_dive", "pre_trade_sanity_check", "compare_rivals"):
+                    p_empty = await session.get_prompt(pname, {})
+                    assert len(p_empty.messages) == 1
                 p_sym = await session.get_prompt("stock_deep_dive", {"symbol": "POLYCAB"})
                 assert len(p_sym.messages) == 1
                 assert "POLYCAB" in str(p_sym.messages[0].content)

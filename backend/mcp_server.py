@@ -570,6 +570,90 @@ def portfolio_rebalance_check() -> str:
     )
 
 
+@mcp.prompt()
+def idea_hunter() -> str:
+    """Finds top-down sector leaders, multi-confluence setups, and FII/DII smart money ideas."""
+    return (
+        "Run `get_sector_radar(limit_per_sector=3)`, `run_quant_screener(strategy='hybrid', style='all', limit=15)`, "
+        "`run_11_quant_screener(screener='multi_confluence', limit=10)`, and "
+        "`get_smart_money_fii_dii(mode='fii', opportunity_filter='EARLY', limit=15)` using ApexQuant. "
+        "Synthesize the top 5 high-conviction ideas where sector leadership, fundamental quality, "
+        "multi-screener technical setup, and FII accumulation align."
+    )
+
+
+@mcp.prompt()
+def pre_trade_sanity_check(symbol: str = "") -> str:
+    """Runs TradePsych, 11-Screener Stage, Reverse DCF, and VSA before placing a trade."""
+    target = symbol.strip() or "<THE STOCK SYMBOL SPECIFIED BY THE USER (or ask if missing)>"
+    return (
+        f"Run `check_trade_psychology(symbol='{target}', action='BUY', horizon='swing')`, "
+        f"`get_11_screener_status(symbol='{target}')`, `get_reverse_dcf(symbol='{target}')`, and "
+        f"`get_vsa_and_delivery_audit(symbol='{target}')` using ApexQuant "
+        "(using the stock symbol the user provided alongside this prompt, or ask for one if missing). "
+        "Deliver a crisp Go / No-Go pre-trade verdict with behavioral risks, Stage 1-4 status, "
+        "pivot/stop-loss levels, and VSA accumulation/distribution check."
+    )
+
+
+@mcp.prompt()
+def compare_rivals(symbols: str = "") -> str:
+    """Compares 2-5 rival stocks head-to-head across Battleground, Reverse DCF, and 5Y CAGR."""
+    target = symbols.strip() or "<THE 2-5 COMMA-SEPARATED SYMBOLS SPECIFIED BY THE USER (or ask if missing)>"
+    return (
+        f"Run `compare_stocks_battleground(symbols='{target}')` and call `get_reverse_dcf` and "
+        "`get_returns_and_drawdown` for each stock using ApexQuant "
+        "(using the symbols provided by the user, or ask for 2-5 comma-separated symbols if missing). "
+        "Present a side-by-side comparison table and declare a clear winner for Value, Growth, and Momentum."
+    )
+
+
+@mcp.prompt()
+def tax_and_events_review() -> str:
+    """Reviews portfolio STCG/LTCG tax harvesting, fuzzy swaps, upcoming events, and alerts."""
+    return (
+        "Run `get_portfolio_tax_and_swaps(include_transactions=False)`, "
+        "`get_events_and_earnings(days=30)`, and `get_alerts_summary()` using ApexQuant. "
+        "Summarize: (1) STCG/LTCG liability and top tax-loss harvesting candidates; "
+        "(2) Highest-conviction same-sector Fuzzy Swaps; and "
+        "(3) Upcoming 30-day splits/dividends/earnings affecting portfolio or watchlist stocks."
+    )
+
+
+@mcp.prompt()
+def smart_money_breakouts() -> str:
+    """Finds early FII/DII accumulation stocks that are also breaking out in VCP/Stage 2."""
+    return (
+        "Run `get_smart_money_fii_dii(mode='both', opportunity_filter='ALL', limit=25)`, "
+        "`run_11_quant_screener(screener='vcp', limit=15)`, and "
+        "`get_confluence_story_and_setups(limit=5)` using ApexQuant. "
+        "Highlight overlapping stocks where FII/DII buying meets live VCP/CANSLIM or Stage 2 breakouts, "
+        "including pivot, stop-loss, and target levels."
+    )
+
+
+@mcp.prompt()
+def oversold_quality_hunt() -> str:
+    """Scans for oversold mid/large-cap stocks (RSI < 35) with strong Reverse DCF MoS."""
+    return (
+        "Run `run_nl_rule_scanner(condition_type='RSI', operator='<', value='35', universe='all', limit=15)` "
+        "and `run_quant_screener(strategy='bottom_up', style='contra', limit=15)` using ApexQuant, "
+        "then check `get_reverse_dcf` on the top 3 overlapping candidates to separate true "
+        "mean-reversion bargains from value traps."
+    )
+
+
+@mcp.prompt()
+def ipo_and_movers_pulse() -> str:
+    """Summarizes active/upcoming IPOs, today's market movers, and leading sectors."""
+    return (
+        "Run `get_ipo_tracker(include_upcoming=True, limit=15)`, `get_market_movers()`, and "
+        "`get_sector_radar(limit_per_sector=3)` using ApexQuant. "
+        "Give a crisp market pulse covering: (1) Bidding-open & high-score recent IPOs; "
+        "(2) Top gainers, losers, and breadth; and (3) Strongest/weakest sectors."
+    )
+
+
 # ---------------------------------------------------------------------------
 # Option 3: Controlled Write / Action Tools
 # ---------------------------------------------------------------------------
