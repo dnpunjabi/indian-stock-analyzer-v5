@@ -81,3 +81,43 @@ def test_copilot_chat_endpoint(monkeypatch):
     body = resp.json()
     assert body["status"] == "success"
     assert "Morning briefing" in body["reply"]
+
+
+def test_extract_and_clean_followups_parses_and_strips():
+    raw = (
+        "Polycab looks fairly valued at 35x.\n\n"
+        '<!--FOLLOWUPS:["Explain Polycab\'s DCF in simple terms", '
+        '"Check POLYCAB 60D Volume Profile", '
+        '"Compare POLYCAB against KEI & RRKABEL"]-->'
+    )
+    cleaned, followups = copilot._extract_and_clean_followups(
+        raw,
+        tools_used=[{"tool": "get_reverse_dcf", "ok": True, "data": {"symbol": "POLYCAB"}}],
+        user_msg="Run Reverse DCF for POLYCAB",
+        active_symbol="POLYCAB",
+    )
+    assert "FOLLOWUPS" not in cleaned
+    assert cleaned == "Polycab looks fairly valued at 35x."
+    assert followups == [
+        "Explain Polycab's DCF in simple terms",
+        "Check POLYCAB 60D Volume Profile",
+        "Compare POLYCAB against KEI & RRKABEL",
+    ]
+
+
+def test_fallback_followups_anti_repeat_and_simple_explain():
+    cleaned, followups = copilot._extract_and_clean_followups(
+        "Polycab analysis complete. <!--FOLLOWUPS:malformed_json-->",
+        tools_used=[
+            {"tool": "get_reverse_dcf", "ok": True, "data": {"symbol": "POLYCAB"}},
+            {"tool": "get_vsa_and_delivery_audit", "ok": True, "data": {"symbol": "POLYCAB", "stage": 4}},
+        ],
+        user_msg="Check DCF and VSA for POLYCAB",
+        active_symbol="POLYCAB",
+    )
+    assert "FOLLOWUPS" not in cleaned
+    assert len(followups) == 4
+    assert any("simple" in f.lower() for f in followups)
+    assert all("volume profile" not in f.lower() for f in followups)
+    assert any("sell" in f.lower() for f in followups)
+

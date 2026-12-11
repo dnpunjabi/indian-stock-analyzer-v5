@@ -69,8 +69,145 @@ SYSTEM_PROMPT = (
     "4. If a tool returns an error or empty data, state that clearly instead of guessing.\n"
     "5. Format answers cleanly with Markdown headings, bullet points, and tables (use Rs. or ₹ for INR).\n"
     "6. For write actions (add_to_watchlist, remove_from_watchlist, create_price_alert, delete_price_alert, "
-    "or live WhatsApp sends with preview_only=False), only invoke them when the user explicitly requests that action."
+    "or live WhatsApp sends with preview_only=False), only invoke them when the user explicitly requests that action.\n"
+    "7. At the very end of your final response, append a single hidden HTML comment line with 3 to 4 concise follow-up "
+    "suggestions (<= 60 chars each): 1 plain-English 'Explain ... simply' question + 2-3 logical next-step drill-downs "
+    "(never repeating tools already called in this turn). Format exactly as:\n"
+    "<!--FOLLOWUPS:[\"Explain this in simple terms\", \"Next logical step 1\", \"Next logical step 2\"]-->"
 )
+
+
+def _extract_symbol_from_tools(tools_used: List[Dict[str, Any]], active_symbol: Optional[str]) -> str:
+    for t in reversed(tools_used):
+        args = t.get("args") or {}
+        sym = args.get("symbol") or (t.get("data") or {}).get("symbol") if isinstance(t.get("data"), dict) else None
+        if sym:
+            return str(sym).strip().upper().replace(".NS", "").replace(".BO", "")
+    if active_symbol and active_symbol.strip():
+        return active_symbol.strip().upper().replace(".NS", "").replace(".BO", "")
+    return ""
+
+
+def _build_fallback_followups(
+    tools_used: List[Dict[str, Any]],
+    user_msg: str,
+    active_symbol: Optional[str],
+) -> List[str]:
+    """Deterministic, condition-aware & anti-repeat follow-up generator."""
+    ran = {t.get("tool") for t in tools_used if t.get("tool")}
+    sym = _extract_symbol_from_tools(tools_used, active_symbol)
+    suggestions: List[str] = []
+
+    # Inspect key returned signals for condition-driven suggestions
+    stage_num = None
+    has_risk_flags = False
+    has_harvest = False
+    for t in tools_used:
+        d = t.get("data")
+        if not isinstance(d, dict):
+            continue
+        if d.get("stage") in (1, 2, 3, 4):
+            stage_num = d.get("stage")
+        if isinstance(d.get("stage_and_screeners"), dict) and d["stage_and_screeners"].get("stage") in (1, 2, 3, 4):
+            stage_num = d["stage_and_screeners"]["stage"]
+        if (d.get("risk_flags_count") or 0) > 0:
+            has_risk_flags = True
+        tr = d.get("tax_report")
+        if isinstance(tr, dict) and ((tr.get("summary") or {}).get("total_harvest_savings") or 0) > 0:
+            has_harvest = True
+
+    if sym:
+        if ran & {"get_reverse_dcf", "get_full_dossier_context", "get_stock_profile_summary"}:
+            suggestions.append(f"Explain {sym}'s DCF & numbers in simple terms")
+        elif ran & {"get_11_screener_status", "run_rule_scan"}:
+            suggestions.append(f"Explain why {sym} passed or failed in plain English")
+        else:
+            suggestions.append(f"Summarize {sym}'s key risks & takeaway simply")
+
+        if "get_vsa_and_delivery_audit" not in ran:
+            suggestions.append(f"Check {sym}'s 60D Volume Profile & delivery")
+        if "check_trade_psychology" not in ran:
+            act = "SELL" if stage_num == 4 else "BUY"
+            suggestions.append(f"Run TradePsych check before {act.lower()}ing {sym}")
+        if "get_reverse_dcf" not in ran and "get_full_dossier_context" not in ran:
+            suggestions.append(f"Run 5Y Reverse DCF for {sym}")
+        if "compare_stocks_battleground" not in ran:
+            suggestions.append(f"Compare {sym} against sector peers")
+        if "get_stock_financials_screener" not in ran:
+            suggestions.append(f"Show {sym}'s 10Y Sales, PAT & Cash Flow")
+        if stage_num in (1, 2) and "create_price_alert" not in ran:
+            suggestions.append(f"Set a pullback or breakout alert for {sym}")
+        if "generate_stock_dossier_pdf" not in ran:
+            suggestions.append(f"Generate 6-page PDF dossier for {sym}")
+    else:
+        if ran & {"audit_portfolio_health", "get_portfolio_and_watchlist", "get_portfolio_tax_and_swaps"}:
+            suggestions.append("Explain my biggest portfolio risks & tax savings simply")
+            if "get_portfolio_tax_and_swaps" not in ran or has_risk_flags:
+                suggestions.append("Show tax-loss harvesting & Fuzzy Swaps")
+            if has_harvest or "get_portfolio_tax_and_swaps" in ran:
+                suggestions.append("Compare top 3 suggested Fuzzy Swaps")
+            if "get_events_and_earnings" not in ran:
+                suggestions.append("Check 30D earnings & splits for my holdings")
+            if "get_sector_radar" not in ran:
+                suggestions.append("Which holdings sit in lagging sectors?")
+        elif ran & {"get_sector_radar", "get_market_movers"}:
+            suggestions.append("Summarize today's market regime in simple terms")
+            if "run_quant_screener" not in ran:
+                suggestions.append("Find top Quant Screener picks in leading sectors")
+            if "get_smart_money_fii_dii" not in ran:
+                suggestions.append("Show early FII buying opportunities")
+        elif ran & {"get_smart_money_fii_dii", "run_quant_screener", "run_11_quant_screener", "run_nl_rule_scanner", "run_technical_scans", "get_confluence_story_and_setups"}:
+            suggestions.append("Explain why these top picks qualified simply")
+            suggestions.append("Run Reverse DCF on the top 3 picks")
+            suggestions.append("Check VSA & Stage 2 status on the top pick")
+        else:
+            suggestions.extend([
+                "Give me my morning portfolio & market briefing",
+                "Show early FII buying opportunities",
+                "Scan mid-caps with RSI below 35",
+            ])
+
+    u_low = (user_msg or "").lower()
+    cleaned: List[str] = []
+    seen = set()
+    for s in suggestions:
+        s_clean = s.strip()[:65]
+        key = s_clean.lower()
+        if s_clean and key not in seen and key not in u_low:
+            seen.add(key)
+            cleaned.append(s_clean)
+        if len(cleaned) >= 4:
+            break
+    return cleaned
+
+
+def _extract_and_clean_followups(
+    reply_text: str,
+    tools_used: List[Dict[str, Any]],
+    user_msg: str,
+    active_symbol: Optional[str],
+) -> Tuple[str, List[str]]:
+    """Strips <!--FOLLOWUPS:[...]--> from reply and falls back to deterministic suggestions."""
+    text = str(reply_text or "")
+    parsed_list: List[str] = []
+    match = re.search(r"<!--\s*FOLLOWUPS\s*:\s*(\[.*?\])\s*-->", text, flags=re.DOTALL | re.IGNORECASE)
+    if match:
+        try:
+            raw_items = json.loads(match.group(1))
+            if isinstance(raw_items, list):
+                u_low = (user_msg or "").lower()
+                for item in raw_items:
+                    s = str(item or "").strip()
+                    if s and s.lower() not in u_low and len(s) <= 80:
+                        parsed_list.append(s)
+        except Exception:
+            pass
+    # Always strip any FOLLOWUPS comment (even malformed)
+    clean_text = re.sub(r"<!--\s*FOLLOWUPS\s*:.*?(-->|$)", "", text, flags=re.DOTALL | re.IGNORECASE).strip()
+
+    if len(parsed_list) >= 2:
+        return clean_text, parsed_list[:4]
+    return clean_text, _build_fallback_followups(tools_used, user_msg, active_symbol)
 
 
 def _python_type_to_gemini(ann: Any) -> str:
@@ -243,11 +380,13 @@ def run_copilot_chat(
         fn_calls = [p["functionCall"] for p in parts if isinstance(p, dict) and "functionCall" in p]
         if not fn_calls:
             text_parts = [p.get("text", "") for p in parts if isinstance(p, dict) and "text" in p]
-            final_text = "\n".join(t for t in text_parts if t).strip()
+            raw_text = "\n".join(t for t in text_parts if t).strip()
+            clean_reply, followups = _extract_and_clean_followups(raw_text, tools_used, user_msg, active_symbol)
             return {
                 "status": "success",
-                "reply": final_text or "Completed.",
+                "reply": clean_reply or "Completed.",
                 "tools_used": tools_used,
+                "followups": followups,
                 "steps": step,
             }
 

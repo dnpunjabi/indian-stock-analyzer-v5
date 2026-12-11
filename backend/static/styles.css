@@ -39188,6 +39188,63 @@ body.light-theme .valuation-modal-backdrop {
 [data-mode="light"] .aq-cp-chart-title {
     color: #0f172a;
 }
+
+/* Smart Follow-Up Suggestions (Google AI Mode Style) */
+.aq-cp-followups {
+    margin-top: 12px;
+    padding-top: 10px;
+    border-top: 1px dashed rgba(148, 163, 184, 0.25);
+}
+.aq-cp-followups-lbl {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    color: #94a3b8;
+    margin-bottom: 7px;
+    text-transform: uppercase;
+}
+.aq-cp-followups-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+.aq-cp-followup-pill {
+    background: rgba(56, 189, 248, 0.1);
+    border: 1px solid rgba(56, 189, 248, 0.3);
+    color: #7dd3fc;
+    border-radius: 999px;
+    padding: 5px 11px;
+    font-size: 11.5px;
+    font-weight: 500;
+    line-height: 1.3;
+    cursor: pointer;
+    text-align: left;
+    transition: background 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
+}
+.aq-cp-followup-pill:hover {
+    background: rgba(56, 189, 248, 0.2);
+    border-color: rgba(56, 189, 248, 0.55);
+    transform: translateY(-1px);
+}
+[data-theme="light"] .aq-cp-followups,
+[data-mode="light"] .aq-cp-followups {
+    border-top-color: #cbd5e1;
+}
+[data-theme="light"] .aq-cp-followups-lbl,
+[data-mode="light"] .aq-cp-followups-lbl {
+    color: #475569;
+}
+[data-theme="light"] .aq-cp-followup-pill,
+[data-mode="light"] .aq-cp-followup-pill {
+    background: #eff6ff;
+    border-color: #93c5fd;
+    color: #1d4ed8;
+}
+[data-theme="light"] .aq-cp-followup-pill:hover,
+[data-mode="light"] .aq-cp-followup-pill:hover {
+    background: #dbeafe;
+    border-color: #3b82f6;
+}
 .aq-cp-composer {
     display: flex;
     gap: 8px;

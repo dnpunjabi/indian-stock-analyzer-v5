@@ -318,6 +318,19 @@
               .join("")}</div>`
           : "";
 
+        const isLatestAssistant = idx === state.messages.length - 1;
+        const followups = isLatestAssistant && !state.loading && Array.isArray(m.followups) ? m.followups : [];
+        const followupsHtml = followups.length > 0
+          ? `<div class="aq-cp-followups">
+              <div class="aq-cp-followups-lbl">💡 Suggested Follow-ups</div>
+              <div class="aq-cp-followups-list">
+                ${followups
+                  .map((q, fIdx) => `<button type="button" class="aq-cp-followup-pill" onclick="window.aqCopilotClickFollowup(${idx}, ${fIdx})">${escapeHtml(q)}</button>`)
+                  .join("")}
+              </div>
+            </div>`
+          : "";
+
         const isSpeaking = state.speakingIdx === idx;
         const canRegen = idx > 0 && state.messages[idx - 1]?.role === "user";
         const rawToggleBtn = tools.length > 0
@@ -340,6 +353,7 @@
             <div class="aq-cp-md">${renderMarkdown(m.text)}</div>
             ${chartsHtml}
             ${toolsHtml}
+            ${followupsHtml}
             ${actionBar}
           </div>
         </div>`;
@@ -1032,6 +1046,7 @@
         role: "assistant",
         text: data.reply || "Completed.",
         tools_used: data.tools_used || [],
+        followups: Array.isArray(data.followups) ? data.followups : [],
       });
     } catch (err) {
       state.messages.push({
@@ -1045,6 +1060,19 @@
       renderAll();
     }
   }
+
+  window.aqCopilotSendText = function (text) {
+    if (state.loading) return;
+    const msg = String(text || "").trim();
+    if (!msg) return;
+    _dispatchMessage(msg);
+  };
+
+  window.aqCopilotClickFollowup = function (msgIdx, fIdx) {
+    const m = state.messages[msgIdx];
+    const q = m && Array.isArray(m.followups) ? m.followups[fIdx] : "";
+    if (q) window.aqCopilotSendText(q);
+  };
 
   window.aqCopilotSend = function (prefix) {
     if (state.loading) return;
