@@ -113,6 +113,15 @@ def test_mcp_stdio_discovery_and_prompts():
                     "get_smart_money_fii_dii",
                     "run_11_quant_screener",
                     "get_stock_financials_screener",
+                    "get_events_and_earnings",
+                    "get_stock_catalysts_and_news",
+                    "get_portfolio_tax_and_swaps",
+                    "get_returns_and_drawdown",
+                    "get_confluence_story_and_setups",
+                    "get_external_screener_screens",
+                    "check_trade_psychology",
+                    "delete_price_alert",
+                    "remove_from_watchlist",
                 }
                 assert expected_tools.issubset(tools)
 
@@ -231,3 +240,22 @@ def test_smart_money_11screener_and_financials(temp_db, monkeypatch):
     fin_q = mcp_srv.get_stock_financials_screener("POLYCAB", section="quarterly")
     assert fin_q["symbol"] == "POLYCAB.NS"
     assert fin_q["quarterly_results"] == {"sales": [5000, 5500]}
+
+
+def test_delete_alert_and_remove_watchlist(temp_db, monkeypatch):
+    monkeypatch.setattr(mcp_srv, "_resolve_symbol", lambda s: f"{s.strip().upper()}.NS")
+    monkeypatch.setattr(
+        agent_mod,
+        "get_complete_financial_profile",
+        lambda sym: {"company_name": "Polycab India Ltd.", "sector": "Industrials", "fundamentals": {"current_price": 7350.0}},
+    )
+
+    mcp_srv.add_to_watchlist("POLYCAB")
+    rem = mcp_srv.remove_from_watchlist("POLYCAB")
+    assert rem["status"] == "removed"
+    assert mcp_srv.remove_from_watchlist("POLYCAB")["status"] == "not_found"
+
+    alert = mcp_srv.create_price_alert("POLYCAB", value=7000.0)
+    del_res = mcp_srv.delete_price_alert(alert["id"])
+    assert del_res["status"] == "deleted"
+    assert mcp_srv.delete_price_alert(alert["id"])["status"] == "not_found"

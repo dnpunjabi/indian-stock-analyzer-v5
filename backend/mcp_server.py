@@ -1285,5 +1285,266 @@ def get_stock_financials_screener(
         }
 
 
+# ---------------------------------------------------------------------------
+# Phase 6: Events, Catalysts, Tax/Swaps, Returns/Drawdown, Confluence, External Screens, TradePsych, Cleanup
+# ---------------------------------------------------------------------------
+
+@mcp.tool()
+def get_events_and_earnings(
+    symbol: str = "",
+    days: int = 30,
+    event_type: str = "",
+) -> Dict[str, Any]:
+    """
+    Returns upcoming corporate events, earnings dates, dividends, splits, and bonuses.
+    - If `symbol` is provided, returns events for that specific stock.
+    - Otherwise, returns the upcoming events calendar for the next `days` days.
+    """
+    with contextlib.redirect_stdout(sys.stderr):
+        import asyncio
+        from backend.main import get_events_calendar, get_stock_events
+
+        try:
+            if symbol and symbol.strip():
+                resolved = _resolve_symbol(symbol)
+                res = _unwrap_response(asyncio.run(get_stock_events(resolved)))
+                return {"mode": "stock", "symbol": resolved, "data": res}
+
+            d = max(1, min(int(days or 30), 365))
+            et = event_type.strip() if event_type and event_type.strip() else None
+            res = _unwrap_response(asyncio.run(get_events_calendar(days=d, type=et)))
+            return {"mode": "calendar", "days": d, "data": res}
+        except Exception as e:
+            return {"error": f"Events/earnings lookup failed: {e}"}
+
+
+@mcp.tool()
+def get_stock_catalysts_and_news(
+    symbol: str,
+    timeframe: str = "7d",
+    force_refresh: bool = False,
+) -> Dict[str, Any]:
+    """
+    Returns 30-day material catalysts, corporate developments, and AI news overview
+    for an Indian stock.
+    """
+    with contextlib.redirect_stdout(sys.stderr):
+        import asyncio
+        from backend.main import get_google_ai_overview, get_stock_catalysts
+
+        resolved = _resolve_symbol(symbol)
+        out: Dict[str, Any] = {"symbol": resolved}
+        try:
+            overview = _unwrap_response(asyncio.run(get_google_ai_overview(symbol=resolved, force_refresh=force_refresh)))
+            out["ai_overview"] = overview
+        except Exception as e:
+            out["ai_overview_error"] = str(e)
+
+        try:
+            cats = _unwrap_response(get_stock_catalysts(symbol=resolved, timeframe=timeframe, is_sector=False, use_brave=True))
+            out["catalysts"] = cats
+        except Exception as e:
+            out["catalysts_error"] = str(e)
+
+        return out
+
+
+@mcp.tool()
+def get_portfolio_tax_and_swaps(include_transactions: bool = False) -> Dict[str, Any]:
+    """
+    Returns ApexQuant Portfolio Capital Gains Tax Report (STCG/LTCG), AI-suggested
+    Fuzzy Swaps (rotation ideas), and optionally the portfolio transaction ledger.
+    """
+    with contextlib.redirect_stdout(sys.stderr):
+        import asyncio
+        from backend.main import (
+            get_portfolio_fuzzy_swaps,
+            get_portfolio_tax_report,
+            get_portfolio_transactions,
+        )
+
+        out: Dict[str, Any] = {}
+        try:
+            out["tax_report"] = _unwrap_response(asyncio.run(get_portfolio_tax_report(generate_prescription=False)))
+        except Exception as e:
+            out["tax_report_error"] = str(e)
+
+        try:
+            out["fuzzy_swaps"] = _unwrap_response(asyncio.run(get_portfolio_fuzzy_swaps()))
+        except Exception as e:
+            out["fuzzy_swaps_error"] = str(e)
+
+        if include_transactions:
+            try:
+                out["transactions"] = _unwrap_response(asyncio.run(get_portfolio_transactions()))
+            except Exception as e:
+                out["transactions_error"] = str(e)
+
+        return out
+
+
+@mcp.tool()
+def get_returns_and_drawdown(
+    symbol: str,
+    period: str = "5y",
+    amount: float = 100000.0,
+    start_date: str = "2021-01-01",
+) -> Dict[str, Any]:
+    """
+    Returns Relative Strength vs Nifty 50, Max Drawdown analysis, and Historical
+    Lump-Sum / CAGR / SIP Returns for an Indian stock.
+    """
+    with contextlib.redirect_stdout(sys.stderr):
+        import asyncio
+        from backend.main import get_drawdown, get_relative_strength, get_returns
+
+        resolved = _resolve_symbol(symbol)
+        out: Dict[str, Any] = {"symbol": resolved}
+        try:
+            out["relative_strength"] = _unwrap_response(asyncio.run(get_relative_strength(symbol=resolved, period="1y")))
+        except Exception as e:
+            out["relative_strength_error"] = str(e)
+
+        try:
+            out["drawdown"] = _unwrap_response(asyncio.run(get_drawdown(symbol=resolved, period=period)))
+        except Exception as e:
+            out["drawdown_error"] = str(e)
+
+        try:
+            out["returns"] = _unwrap_response(
+                asyncio.run(get_returns(symbol=resolved, amount=float(amount), date_y=start_date, type="cagr"))
+            )
+        except Exception as e:
+            out["returns_error"] = str(e)
+
+        return out
+
+
+@mcp.tool()
+def get_confluence_story_and_setups(symbol: str = "", limit: int = 5) -> Dict[str, Any]:
+    """
+    Returns ApexQuant's Confluence Storyteller output:
+    - If `symbol` is provided, generates the Multi-Vector Confluence Investment Committee Memo.
+    - Otherwise, returns the top N multi-screener confluence setups.
+    """
+    with contextlib.redirect_stdout(sys.stderr):
+        from backend.confluence_storyteller import (
+            generate_confluence_story_for_stock,
+            get_top_confluence_setups,
+        )
+
+        try:
+            if symbol and symbol.strip():
+                resolved = _resolve_symbol(symbol)
+                return {"mode": "stock_story", "symbol": resolved, "story": generate_confluence_story_for_stock(resolved, False)}
+
+            capped = max(1, min(int(limit or 5), 25))
+            setups = get_top_confluence_setups(capped)
+            return {"mode": "top_setups", "count": len(setups or []), "setups": setups}
+        except Exception as e:
+            return {"error": f"Confluence storyteller failed: {e}"}
+
+
+@mcp.tool()
+def get_external_screener_screens(screen_id: str = "", page: int = 1) -> Dict[str, Any]:
+    """
+    Lists your saved custom Screener.in screens, or previews the stocks inside a
+    specific `screen_id` (requires Screener.in cookie configured in ApexQuant).
+    """
+    with contextlib.redirect_stdout(sys.stderr):
+        import asyncio
+        from backend.main import get_screener_screen_preview, get_screener_screens
+
+        try:
+            if screen_id and screen_id.strip():
+                res = _unwrap_response(asyncio.run(get_screener_screen_preview(screen_id=screen_id.strip(), page=int(page or 1))))
+                return {"mode": "preview", "screen_id": screen_id.strip(), "page": page, "data": res}
+            res = _unwrap_response(asyncio.run(get_screener_screens()))
+            return {"mode": "list", "data": res}
+        except Exception as e:
+            return {"error": f"External Screener.in lookup failed: {e}"}
+
+
+@mcp.tool()
+def check_trade_psychology(
+    symbol: str,
+    action: str = "BUY",
+    horizon: str = "swing",
+    price: float = 0.0,
+) -> Dict[str, Any]:
+    """
+    Runs ApexQuant's TradePsych pre-trade behavioral sanity check (FOMO, panic selling,
+    value traps, valuation extremes) without logging any trade.
+    action: 'BUY' | 'SELL'
+    horizon: 'swing' | 'long_term'
+    """
+    with contextlib.redirect_stdout(sys.stderr):
+        from backend.trade_psychologist import evaluate_trade_intent
+
+        resolved = _resolve_symbol(symbol)
+        try:
+            p_val = float(price) if price and float(price) > 0 else None
+            res = evaluate_trade_intent(resolved, action.strip().upper(), horizon.strip().lower(), p_val, False)
+            return {"symbol": resolved, "action": action.upper(), "horizon": horizon, "evaluation": res}
+        except Exception as e:
+            return {"error": f"TradePsych check failed for {resolved}: {e}"}
+
+
+@mcp.tool()
+def delete_price_alert(alert_id: str) -> Dict[str, Any]:
+    """
+    Deletes an ApexQuant alert by its `alert_id` from SQLite (alerts table).
+    """
+    with contextlib.redirect_stdout(sys.stderr):
+        from backend.agent import get_db
+
+        aid = (alert_id or "").strip()
+        if not aid:
+            return {"error": "alert_id is required."}
+        try:
+            with get_db() as conn:
+                cur = conn.cursor()
+                cur.execute("DELETE FROM alerts WHERE id = ?", (aid,))
+                deleted = cur.rowcount
+                conn.commit()
+            if deleted == 0:
+                _audit_log("delete_price_alert", {"alert_id": aid}, False, "not_found")
+                return {"status": "not_found", "alert_id": aid}
+            _audit_log("delete_price_alert", {"alert_id": aid}, True, "deleted")
+            return {"status": "deleted", "alert_id": aid}
+        except Exception as e:
+            _audit_log("delete_price_alert", {"alert_id": aid}, False, str(e))
+            return {"error": f"Failed to delete alert {aid}: {e}"}
+
+
+@mcp.tool()
+def remove_from_watchlist(symbol: str, watchlist_id: int = 1) -> Dict[str, Any]:
+    """
+    Removes an Indian stock from the ApexQuant Watchlist (SQLite watchlist_items).
+    """
+    with contextlib.redirect_stdout(sys.stderr):
+        from backend.agent import get_db
+
+        resolved = _resolve_symbol(symbol)
+        base_sym = resolved.replace(".NS", "").replace(".BO", "")
+        try:
+            with get_db() as conn:
+                cur = conn.cursor()
+                cur.execute(
+                    "DELETE FROM watchlist_items WHERE watchlist_id = ? AND (symbol = ? OR symbol = ?)",
+                    (watchlist_id, resolved, base_sym),
+                )
+                deleted = cur.rowcount
+                conn.commit()
+            if deleted == 0:
+                _audit_log("remove_from_watchlist", {"symbol": resolved, "watchlist_id": watchlist_id}, False, "not_found")
+                return {"status": "not_found", "symbol": resolved, "watchlist_id": watchlist_id}
+            _audit_log("remove_from_watchlist", {"symbol": resolved, "watchlist_id": watchlist_id}, True, "removed")
+            return {"status": "removed", "symbol": resolved, "watchlist_id": watchlist_id, "rows_deleted": deleted}
+        except Exception as e:
+            _audit_log("remove_from_watchlist", {"symbol": resolved, "watchlist_id": watchlist_id}, False, str(e))
+            return {"error": f"Failed to remove {resolved} from watchlist: {e}"}
+
+
 if __name__ == "__main__":
     mcp.run()
