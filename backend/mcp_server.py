@@ -167,12 +167,38 @@ def get_stock_profile_summary(symbol: str) -> Dict[str, Any]:
         tech = p.get("technicals") or {}
         eq = p.get("earnings_quality") or {}
         dcf = p.get("dcf_model") or {}
+        fund = p.get("fundamentals") or {}
+        sm = p.get("score_metrics") or {}
+
+        # Compact 1Y / 3Y / 5Y P/E Matrix from cached pe_bands
+        pe_hist = ((p.get("pe_bands") or {}).get("pe_history") or [])
+        pe_vals = [float(x["pe"]) for x in pe_hist if isinstance(x, dict) and x.get("pe") and float(x["pe"]) > 0]
+
+        def _pe_stats(arr: List[float]) -> Dict[str, Any]:
+            if not arr:
+                return {"median": None, "min": None, "max": None}
+            s = sorted(arr)
+            n = len(s)
+            med = s[n // 2] if n % 2 == 1 else (s[n // 2 - 1] + s[n // 2]) / 2.0
+            return {"median": round(med, 1), "min": round(s[0], 1), "max": round(s[-1], 1)}
+
+        s1 = _pe_stats(pe_vals[-12:])
+        s3 = _pe_stats(pe_vals[-36:])
+        s5 = _pe_stats(pe_vals[-60:])
+        pe_matrix = {
+            "current_pe": fund.get("pe_ratio"),
+            "sector_pe": sm.get("sector_pe"),
+            "pe_1y_median": s1["median"], "pe_1y_min": s1["min"], "pe_1y_max": s1["max"],
+            "pe_3y_median": s3["median"], "pe_3y_min": s3["min"], "pe_3y_max": s3["max"],
+            "pe_5y_median": s5["median"], "pe_5y_min": s5["min"], "pe_5y_max": s5["max"],
+        }
+
         return {
             "symbol": row["symbol"],
             "company_name": p.get("company_name"),
             "sector": p.get("sector"),
             "industry": p.get("industry"),
-            "fundamentals": p.get("fundamentals"),
+            "fundamentals": fund,
             "technicals": {
                 k: tech.get(k)
                 for k in (
@@ -189,9 +215,10 @@ def get_stock_profile_summary(symbol: str) -> Dict[str, Any]:
                 "margin_of_safety": dcf.get("margin_of_safety"),
                 "valuation_rating": dcf.get("valuation_rating"),
             },
+            "pe_matrix": pe_matrix,
             "earnings_quality": {k: v for k, v in eq.items() if k != "piotroski_details"},
             "shareholding": p.get("shareholding"),
-            "score_metrics": p.get("score_metrics"),
+            "score_metrics": sm,
         }
 
 

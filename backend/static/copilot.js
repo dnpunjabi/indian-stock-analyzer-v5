@@ -638,8 +638,85 @@
           });
         }
       }
+
+      // 9. Dossier: 6-Pillar ApexScore Conviction Breakdown (%)
+      if (profObj && profObj.score_metrics && profObj.score_metrics.final_score !== undefined) {
+        const sm = profObj.score_metrics;
+        const symSm = String(profObj.symbol || d.symbol || "").replace(/\.(NS|BO)$/i, "");
+        const pct = (v, m) => (m > 0 ? Math.round((Number(v || 0) / Number(m)) * 100) : 0);
+        const vals = [
+          pct(sm.fundamental_score, sm.fundamental_max || 30),
+          pct(sm.valuation_score, sm.valuation_max || 20),
+          pct(sm.technical_score, sm.technical_max || 20),
+          pct(sm.earnings_quality_score, sm.earnings_quality_max || 15),
+          pct(sm.growth_score, sm.growth_max || 10),
+          pct(sm.sentiment_score, sm.sentiment_max || 5),
+        ];
+        specs.push({
+          title: `🎯 ${symSm} 6-Pillar Conviction Breakdown (Total: ${sm.final_score}/100)`,
+          type: "bar",
+          data: {
+            labels: ["Fundamental", "Valuation", "Technical", "Earnings Qual", "Growth", "Sentiment"],
+            datasets: [{
+              label: "Score %",
+              data: vals,
+              backgroundColor: vals.map((v) => (v >= 70 ? "#10b981" : (v >= 45 ? "#f59e0b" : "#ef4444"))),
+              borderRadius: 4,
+            }],
+          },
+        });
+      }
+
+      // 10. Dossier: Price vs Moving Averages & DCF Fair Value Ladder
+      if (profObj && profObj.technicals && profObj.technicals.current_price) {
+        const tc = profObj.technicals;
+        const dc = profObj.dcf_model || {};
+        const symTc = String(profObj.symbol || d.symbol || "").replace(/\.(NS|BO)$/i, "");
+        const pts = [
+          { lbl: "52W Low", val: Number(tc.low_52w || 0), col: "#64748b" },
+          { lbl: "CMP", val: Number(tc.current_price || 0), col: "#38bdf8" },
+          { lbl: "20 SMA", val: Number(tc.sma_20 || 0), col: "#a855f7" },
+          { lbl: "50 SMA", val: Number(tc.sma_50 || 0), col: "#f59e0b" },
+          { lbl: "200 SMA", val: Number(tc.sma_200 || 0), col: "#ef4444" },
+          { lbl: "52W High", val: Number(tc.high_52w || 0), col: "#94a3b8" },
+          { lbl: "DCF Value", val: Number(dc.intrinsic_value || 0), col: "#10b981" },
+        ].filter((p) => p.val > 0);
+        if (pts.length >= 4) {
+          specs.push({
+            title: `📐 ${symTc} Price vs SMAs & DCF Fair Value (₹)`,
+            type: "bar",
+            data: {
+              labels: pts.map((p) => p.lbl),
+              datasets: [{ label: "Price (₹)", data: pts.map((p) => p.val), backgroundColor: pts.map((p) => p.col), borderRadius: 4 }],
+            },
+          });
+        }
+      }
+
+      // 11. Dossier: Historical P/E Matrix (Current vs 1Y / 3Y / 5Y Median & Sector P/E)
+      if (profObj && profObj.pe_matrix && profObj.pe_matrix.current_pe) {
+        const pm = profObj.pe_matrix;
+        const symPe = String(profObj.symbol || d.symbol || "").replace(/\.(NS|BO)$/i, "");
+        const pePts = [
+          { lbl: "Current P/E", val: Number(pm.current_pe || 0), col: "#38bdf8" },
+          { lbl: "1Y Med P/E", val: Number(pm.pe_1y_median || 0), col: "#10b981" },
+          { lbl: "3Y Med P/E", val: Number(pm.pe_3y_median || 0), col: "#a855f7" },
+          { lbl: "5Y Med P/E", val: Number(pm.pe_5y_median || 0), col: "#f59e0b" },
+          { lbl: "Sector P/E", val: Number(pm.sector_pe || 0), col: "#64748b" },
+        ].filter((p) => p.val > 0);
+        if (pePts.length >= 2) {
+          specs.push({
+            title: `⚖️ ${symPe} P/E Matrix: Current vs 1Y / 3Y / 5Y Median (x)`,
+            type: "bar",
+            data: {
+              labels: pePts.map((p) => p.lbl),
+              datasets: [{ label: "P/E (x)", data: pePts.map((p) => p.val), backgroundColor: pePts.map((p) => p.col), borderRadius: 4 }],
+            },
+          });
+        }
+      }
     }
-    return specs.slice(0, 4);
+    return specs.slice(0, 6);
   }
 
   function renderChartsForContainer(prefix) {
