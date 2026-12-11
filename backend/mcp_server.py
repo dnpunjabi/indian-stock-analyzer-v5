@@ -1329,7 +1329,7 @@ def get_stock_financials_screener(
                 if not fs:
                     return {"error": f"Failed to fetch Screener.in financials for {symbol} ({resolved}): {e}"}
 
-        q_res = fs.get("quarterly_results") or p.get("quarterly_results")
+        q_res = fs.get("quarters") or fs.get("quarterly_results") or p.get("quarterly_results")
         sh = fs.get("shareholding") or p.get("shareholding")
         peers = fs.get("peers") or p.get("peers")
 
