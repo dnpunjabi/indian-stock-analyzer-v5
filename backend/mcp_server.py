@@ -1449,7 +1449,11 @@ def get_portfolio_tax_and_swaps(include_transactions: bool = False) -> Dict[str,
             out["tax_report_error"] = str(e)
 
         try:
-            out["fuzzy_swaps"] = _unwrap_response(asyncio.run(get_portfolio_fuzzy_swaps()))
+            out["fuzzy_swaps"] = _unwrap_response(
+                asyncio.run(asyncio.wait_for(get_portfolio_fuzzy_swaps(), timeout=15.0))
+            )
+        except asyncio.TimeoutError:
+            out["fuzzy_swaps_error"] = "Fuzzy swaps scan exceeded 15s timeout (universe fuzzy cache warming)."
         except Exception as e:
             out["fuzzy_swaps_error"] = str(e)
 
