@@ -32,6 +32,33 @@ def _resolve_symbol(symbol: str) -> str:
         return s if (s.endswith(".NS") or s.endswith(".BO")) else f"{s}.NS"
 
 
+def _audit_log(tool_name: str, args: Dict[str, Any], ok: bool = True, detail: str = "") -> None:
+    """Best-effort audit trail for MCP tool invocations in SQLite."""
+    try:
+        from backend.agent import get_db
+        with get_db() as conn:
+            cur = conn.cursor()
+            cur.execute(
+                """
+                CREATE TABLE IF NOT EXISTS mcp_audit_log (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    tool_name TEXT NOT NULL,
+                    args_json TEXT,
+                    ok INTEGER DEFAULT 1,
+                    detail TEXT,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )
+                """
+            )
+            cur.execute(
+                "INSERT INTO mcp_audit_log (tool_name, args_json, ok, detail) VALUES (?, ?, ?, ?)",
+                (tool_name, json.dumps(args, default=str)[:500], 1 if ok else 0, detail[:300]),
+            )
+            conn.commit()
+    except Exception:
+        pass
+
+
 @mcp.tool()
 def get_reverse_dcf(symbol: str) -> Dict[str, Any]:
     """
@@ -541,6 +568,174 @@ def portfolio_rebalance_check() -> str:
         "(2) Any holdings with Piotroski/Altman-Z risk flags; and "
         "(3) High-conviction rotation or accumulation candidates from the Bottom-Up screener."
     )
+
+
+# ---------------------------------------------------------------------------
+# Option 3: Controlled Write / Action Tools
+# ---------------------------------------------------------------------------
+
+@mcp.tool()
+def add_to_watchlist(symbol: str, watchlist_id: int = 1) -> Dict[str, Any]:
+    """
+    Adds an Indian stock to the ApexQuant Watchlist (SQLite watchlist_items).
+    Resolves the ticker and populates company name, sector, and current price.
+    """
+    with contextlib.redirect_stdout(sys.stderr):
+        import sqlite3
+        from datetime import datetime
+        from backend.agent import get_db, get_complete_financial_profile
+
+        resolved = _resolve_symbol(symbol)
+        company_name = resolved
+        sector = "General Equities"
+        added_price = 0.0
+        today_str = datetime.now().strftime("%d %b, '%y")
+
+        try:
+            p = get_complete_financial_profile(resolved) or {}
+            company_name = p.get("company_name") or resolved
+            sector = p.get("sector") or "General Equities"
+            t = p.get("technicals") or {}
+            f = p.get("fundamentals") or {}
+            added_price = float(t.get("current_price") or f.get("current_price") or 0.0)
+        except Exception:
+            pass
+
+        try:
+            with get_db() as conn:
+                cur = conn.cursor()
+                cur.execute(
+                    "SELECT id FROM watchlist_items WHERE watchlist_id = ? AND symbol = ? LIMIT 1",
+                    (watchlist_id, resolved),
+                )
+                if cur.fetchone():
+                    _audit_log("add_to_watchlist", {"symbol": resolved, "watchlist_id": watchlist_id}, True, "already_exists")
+                    return {"status": "already_exists", "symbol": resolved, "message": f"{resolved} is already in watchlist {watchlist_id}."}
+
+                cur.execute(
+                    "INSERT INTO watchlist_items (watchlist_id, symbol, name, sector, quantity, purchase_price, in_portfolio, added_price, added_date) "
+                    "VALUES (?, ?, ?, ?, 0.0, 0.0, 0, ?, ?)",
+                    (watchlist_id, resolved, company_name, sector, added_price, today_str),
+                )
+                conn.commit()
+            _audit_log("add_to_watchlist", {"symbol": resolved, "watchlist_id": watchlist_id}, True, f"added@{added_price}")
+            return {
+                "status": "added",
+                "watchlist_id": watchlist_id,
+                "symbol": resolved,
+                "name": company_name,
+                "sector": sector,
+                "added_price": added_price,
+                "added_date": today_str,
+            }
+        except sqlite3.IntegrityError:
+            _audit_log("add_to_watchlist", {"symbol": resolved}, True, "already_exists")
+            return {"status": "already_exists", "symbol": resolved, "message": f"{resolved} is already in watchlist {watchlist_id}."}
+        except Exception as e:
+            _audit_log("add_to_watchlist", {"symbol": resolved}, False, str(e))
+            return {"error": f"Failed to add {resolved} to watchlist: {e}"}
+
+
+@mcp.tool()
+def create_price_alert(
+    symbol: str,
+    condition_type: str = "PRICE",
+    operator: str = "<=",
+    value: float = 0.0,
+) -> Dict[str, Any]:
+    """
+    Creates a custom ApexQuant alert persisted to SQLite (alerts table).
+    condition_type: 'PRICE' | 'RSI' | 'SMA50' | 'SMA200' | 'PERCENT_CHANGE'
+    operator: '<=' | '>=' | '<' | '>' | 'CROSS_ABOVE' | 'CROSS_BELOW'
+    """
+    with contextlib.redirect_stdout(sys.stderr):
+        import uuid
+        from backend.agent import get_db
+
+        resolved = _resolve_symbol(symbol)
+        cond = (condition_type or "PRICE").strip().upper()
+        op = (operator or "<=").strip().upper()
+        alert_id = str(uuid.uuid4())[:8]
+
+        try:
+            with get_db() as conn:
+                cur = conn.cursor()
+                cur.execute(
+                    "INSERT INTO alerts (id, ticker, condition_type, operator, value) VALUES (?, ?, ?, ?, ?)",
+                    (alert_id, resolved, cond, op, float(value)),
+                )
+                conn.commit()
+            _audit_log("create_price_alert", {"symbol": resolved, "condition": cond, "op": op, "value": value}, True, alert_id)
+            return {
+                "status": "created",
+                "id": alert_id,
+                "ticker": resolved,
+                "condition_type": cond,
+                "operator": op,
+                "value": float(value),
+            }
+        except Exception as e:
+            _audit_log("create_price_alert", {"symbol": resolved, "condition": cond, "op": op, "value": value}, False, str(e))
+            return {"error": f"Failed to create alert for {resolved}: {e}"}
+
+
+@mcp.tool()
+def trigger_whatsapp_digest(digest_type: str = "screener", preview_only: bool = True) -> Dict[str, Any]:
+    """
+    Generates or dispatches an ApexQuant WhatsApp digest on demand.
+    digest_type: 'screener' (Quant Screener Delta Digest) | 'wrapup' (Daily Portfolio Wrap-up)
+    preview_only: True (default, safe preview without sending WhatsApp) | False (send live)
+    """
+    with contextlib.redirect_stdout(sys.stderr):
+        import asyncio
+        dtype = (digest_type or "screener").strip().lower()
+        try:
+            if dtype == "screener":
+                from backend.screener_digest import generate_screener_digest_messages, send_screener_digest
+                if preview_only:
+                    res = generate_screener_digest_messages(update_history=False)
+                else:
+                    res = asyncio.run(send_screener_digest(update_history=True))
+            elif dtype == "wrapup":
+                from backend.daily_wrapup import generate_daily_wrapup_message, send_daily_wrapup
+                if preview_only:
+                    res = {"status": "preview", "message": generate_daily_wrapup_message()}
+                else:
+                    res = asyncio.run(send_daily_wrapup())
+            else:
+                return {"error": f"Unsupported digest_type '{digest_type}'. Use 'screener' or 'wrapup'."}
+
+            _audit_log("trigger_whatsapp_digest", {"digest_type": dtype, "preview_only": preview_only}, True)
+            return {"digest_type": dtype, "preview_only": preview_only, "result": res}
+        except Exception as e:
+            _audit_log("trigger_whatsapp_digest", {"digest_type": dtype, "preview_only": preview_only}, False, str(e))
+            return {"error": f"WhatsApp digest failed ({dtype}): {e}"}
+
+
+@mcp.tool()
+def get_mcp_audit_log(limit: int = 20) -> Dict[str, Any]:
+    """
+    Returns recent MCP action audit log entries from SQLite (mcp_audit_log).
+    """
+    with contextlib.redirect_stdout(sys.stderr):
+        from backend.agent import get_db
+        capped = max(1, min(int(limit or 20), 100))
+        try:
+            with get_db() as conn:
+                cur = conn.cursor()
+                cur.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table' AND name='mcp_audit_log'"
+                )
+                if not cur.fetchone():
+                    return {"count": 0, "entries": []}
+                cur.execute(
+                    "SELECT id, tool_name, args_json, ok, detail, created_at FROM mcp_audit_log ORDER BY id DESC LIMIT ?",
+                    (capped,),
+                )
+                rows = [dict(r) for r in cur.fetchall()]
+                return {"count": len(rows), "entries": rows}
+        except Exception as e:
+            return {"error": f"Failed to read MCP audit log: {e}"}
 
 
 if __name__ == "__main__":
