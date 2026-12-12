@@ -1278,7 +1278,7 @@ def _generate_technical_price_rsi_chart(
     fig, (ax_main, ax_vol, ax_rsi, ax_macd) = plt.subplots(
         4, 1, figsize=(7.2, 3.10),
         gridspec_kw={'height_ratios': [3.0, 0.85, 0.85, 0.90]},
-        dpi=150, sharex=True
+        dpi=220, sharex=True
     )
     fig.patch.set_facecolor('#ffffff')
     for ax in [ax_main, ax_vol, ax_rsi, ax_macd]:
@@ -1438,7 +1438,7 @@ def _generate_technical_price_rsi_chart(
 
     fig.subplots_adjust(top=0.96, bottom=0.09, left=0.10, right=0.96, hspace=0.12)
     buf = io.BytesIO()
-    fig.savefig(buf, format='png', dpi=150, bbox_inches='tight')
+    fig.savefig(buf, format='png', dpi=220, bbox_inches='tight')
     buf.seek(0)
     plt.close(fig)
     return buf
@@ -1446,7 +1446,7 @@ def _generate_technical_price_rsi_chart(
 
 def _generate_quant_radar_spider_chart(scores: Dict[str, float]) -> io.BytesIO:
     """Generates 6-pillar spider radar chart for quant factor profile with ample padding to avoid label cropping."""
-    fig, ax = plt.subplots(figsize=(3.8, 2.9), subplot_kw=dict(polar=True), dpi=150)
+    fig, ax = plt.subplots(figsize=(3.8, 2.9), subplot_kw=dict(polar=True), dpi=200)
     fig.patch.set_facecolor('#ffffff')
     ax.set_facecolor('#ffffff')
 
@@ -1479,7 +1479,7 @@ def _generate_quant_radar_spider_chart(scores: Dict[str, float]) -> io.BytesIO:
 
     fig.subplots_adjust(top=0.88, bottom=0.15, left=0.12, right=0.88)
     buf = io.BytesIO()
-    fig.savefig(buf, format='png', dpi=150, bbox_inches='tight', pad_inches=0.35)
+    fig.savefig(buf, format='png', dpi=200, bbox_inches='tight', pad_inches=0.35)
     buf.seek(0)
     plt.close(fig)
     return buf
@@ -1487,7 +1487,7 @@ def _generate_quant_radar_spider_chart(scores: Dict[str, float]) -> io.BytesIO:
 
 def _generate_quarterly_performance_chart(headers: List[str], sales: List[float], pat: List[float], opm: List[float]) -> io.BytesIO:
     """Renders 8-quarter Sales & PAT bars with OPM % line on secondary axis."""
-    fig, ax1 = plt.subplots(figsize=(7.2, 2.2), dpi=150)
+    fig, ax1 = plt.subplots(figsize=(7.2, 2.2), dpi=200)
     fig.patch.set_facecolor('#ffffff')
     ax1.set_facecolor('#ffffff')
 
@@ -1521,7 +1521,7 @@ def _generate_quarterly_performance_chart(headers: List[str], sales: List[float]
 
     fig.subplots_adjust(top=0.96, bottom=0.12, left=0.10, right=0.96, hspace=0.15)
     buf = io.BytesIO()
-    fig.savefig(buf, format='png', dpi=150, bbox_inches='tight')
+    fig.savefig(buf, format='png', dpi=200, bbox_inches='tight')
     buf.seek(0)
     plt.close(fig)
     return buf
@@ -1529,7 +1529,7 @@ def _generate_quarterly_performance_chart(headers: List[str], sales: List[float]
 
 def _generate_annual_compounding_chart(years: List[str], rev: List[float], ebitda: List[float], pat: List[float], ocf: List[float]) -> io.BytesIO:
     """Renders 5-year Revenue, EBITDA, PAT, and Operating Cash Flow with OCF/PAT % cash conversion overlay."""
-    fig, ax = plt.subplots(figsize=(7.2, 1.8), dpi=150)
+    fig, ax = plt.subplots(figsize=(7.2, 1.8), dpi=200)
     fig.patch.set_facecolor('#ffffff')
     ax.set_facecolor('#ffffff')
 
@@ -1580,7 +1580,7 @@ def _generate_annual_compounding_chart(years: List[str], rev: List[float], ebitd
 
     plt.tight_layout()
     buf = io.BytesIO()
-    fig.savefig(buf, format='png', dpi=150, bbox_inches='tight')
+    fig.savefig(buf, format='png', dpi=200, bbox_inches='tight')
     buf.seek(0)
     plt.close(fig)
     return buf
@@ -1627,7 +1627,7 @@ def _generate_dcf_sensitivity_heatmap(
             grid[i, j] = val
             pct_grid[i, j] = (val - safe_cmp) / safe_cmp * 100.0
 
-    fig, ax = plt.subplots(figsize=figsize, dpi=150)
+    fig, ax = plt.subplots(figsize=figsize, dpi=200)
     fig.patch.set_facecolor('#ffffff')
 
     cmap = LinearSegmentedColormap.from_list("rg", ["#fee2e2", "#fef9c3", "#dcfce7", "#bbf7d0"])
@@ -1664,7 +1664,7 @@ def _generate_dcf_sensitivity_heatmap(
 
     plt.tight_layout()
     buf = io.BytesIO()
-    fig.savefig(buf, format='png', dpi=150, bbox_inches='tight')
+    fig.savefig(buf, format='png', dpi=200, bbox_inches='tight')
     buf.seek(0)
     plt.close(fig)
     return buf
@@ -1678,7 +1678,7 @@ def _generate_shareholding_flow_chart(quarters: List[str], prom: List[float], di
     f_arr = np.array(fii[-4:], dtype=float)
     pb_arr = np.maximum(100.0 - (p_arr + d_arr + f_arr), 0.0)
 
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(7.2, 1.25), dpi=150, gridspec_kw={'width_ratios': [2.3, 1.1]})
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(7.2, 1.25), dpi=200, gridspec_kw={'width_ratios': [2.3, 1.1]})
     fig.patch.set_facecolor('#ffffff')
 
     y = np.arange(len(q_arr))
@@ -1718,7 +1718,7 @@ def _generate_shareholding_flow_chart(quarters: List[str], prom: List[float], di
 
     plt.tight_layout()
     buf = io.BytesIO()
-    fig.savefig(buf, format='png', dpi=150, bbox_inches='tight')
+    fig.savefig(buf, format='png', dpi=200, bbox_inches='tight')
     buf.seek(0)
     plt.close(fig)
     return buf
@@ -1754,7 +1754,7 @@ def _generate_alpha_curve_chart(clean_sym: str, ret_1y: float, alpha_1y: float) 
         s_series = s_series - (s_series[-1] - s_end)
 
     x = np.arange(len(s_series))
-    fig, ax = plt.subplots(figsize=(7.2, 1.15), dpi=150)
+    fig, ax = plt.subplots(figsize=(7.2, 1.15), dpi=200)
     fig.patch.set_facecolor('#ffffff')
 
     ax.plot(x, s_series, color='#0284c7', linewidth=1.4, label=f"{clean_sym} ({s_series[-1]-100:+.1f}%)")
@@ -1779,7 +1779,7 @@ def _generate_alpha_curve_chart(clean_sym: str, ret_1y: float, alpha_1y: float) 
 
     plt.tight_layout()
     buf = io.BytesIO()
-    fig.savefig(buf, format='png', dpi=150, bbox_inches='tight')
+    fig.savefig(buf, format='png', dpi=200, bbox_inches='tight')
     buf.seek(0)
     plt.close(fig)
     return buf
@@ -1792,7 +1792,7 @@ def _generate_pe_band_gauge(curr_pe: float, min_pe: float, med_pe: float, max_pe
     sd_low = low_p + (med_pe - low_p) * 0.45
     sd_high = med_pe + (high_p - med_pe) * 0.55
 
-    fig, ax = plt.subplots(figsize=(3.4, 0.78), dpi=150)
+    fig, ax = plt.subplots(figsize=(3.4, 0.78), dpi=200)
     fig.patch.set_facecolor('#ffffff')
 
     ax.barh(0, sd_low - low_p, left=low_p, height=0.36, color='#bbf7d0', edgecolor='#86efac')
@@ -1815,7 +1815,7 @@ def _generate_pe_band_gauge(curr_pe: float, min_pe: float, med_pe: float, max_pe
 
     plt.tight_layout()
     buf = io.BytesIO()
-    fig.savefig(buf, format='png', dpi=150, bbox_inches='tight')
+    fig.savefig(buf, format='png', dpi=200, bbox_inches='tight')
     buf.seek(0)
     plt.close(fig)
     return buf
@@ -1869,7 +1869,7 @@ def _generate_cycle_clock_sizing_chart(
     wt_low = round(max(base_wt - 1.0, 0.5), 1)
     wt_high = round(min(base_wt + 0.5, 7.0), 1)
 
-    fig = plt.figure(figsize=(7.4, 1.65), dpi=150)
+    fig = plt.figure(figsize=(7.4, 1.65), dpi=200)
     fig.patch.set_facecolor('#ffffff')
     gs = fig.add_gridspec(1, 2, width_ratios=[1.15, 1.45], wspace=0.14)
 
@@ -1935,7 +1935,7 @@ def _generate_cycle_clock_sizing_chart(
 
     fig.subplots_adjust(top=0.88, bottom=0.10, left=0.06, right=0.98)
     buf = io.BytesIO()
-    fig.savefig(buf, format='png', dpi=150, bbox_inches='tight')
+    fig.savefig(buf, format='png', dpi=200, bbox_inches='tight')
     buf.seek(0)
     plt.close(fig)
     return buf
@@ -2008,7 +2008,7 @@ def _generate_tearsheet_1y_chart(
         df['SMA_200'] = p_close.rolling(200, min_periods=20).mean()
         df_1y = df.iloc[-n_display:].reset_index(drop=True)
 
-    fig, ax = plt.subplots(figsize=(7.4, 1.55), dpi=150)
+    fig, ax = plt.subplots(figsize=(7.4, 1.55), dpi=200)
     fig.patch.set_facecolor('#ffffff')
     ax.set_facecolor('#ffffff')
 
@@ -2075,7 +2075,7 @@ def _generate_tearsheet_1y_chart(
 
     plt.tight_layout()
     buf = io.BytesIO()
-    fig.savefig(buf, format='png', dpi=150, bbox_inches='tight')
+    fig.savefig(buf, format='png', dpi=200, bbox_inches='tight')
     buf.seek(0)
     plt.close(fig)
     return buf
@@ -2120,7 +2120,7 @@ def _generate_segment_breakdown_bar(segments: List[Tuple[str, float, str]], tota
     Renders an institutional horizontal 100% stacked bar with percentage labels and value annotations.
     segments: list of (name, percentage, hex_color)
     """
-    fig, ax = plt.subplots(figsize=(7.2, 0.42), dpi=150)
+    fig, ax = plt.subplots(figsize=(7.2, 0.42), dpi=200)
     fig.patch.set_facecolor('#ffffff')
     ax.set_facecolor('#ffffff')
 
@@ -2141,7 +2141,7 @@ def _generate_segment_breakdown_bar(segments: List[Tuple[str, float, str]], tota
     plt.subplots_adjust(left=0, right=1, top=1, bottom=0)
 
     buf = io.BytesIO()
-    fig.savefig(buf, format='png', dpi=150, bbox_inches='tight', pad_inches=0.02)
+    fig.savefig(buf, format='png', dpi=200, bbox_inches='tight', pad_inches=0.02)
     buf.seek(0)
     plt.close(fig)
     return buf
@@ -2389,7 +2389,7 @@ def _generate_dupont_tree_chart(
     """
     Renders a publication-grade DuPont 3-Factor flow tree diagram with cards, connectors, and arithmetic.
     """
-    fig, ax = plt.subplots(figsize=(7.2, 1.25), dpi=150)
+    fig, ax = plt.subplots(figsize=(7.2, 1.25), dpi=200)
     fig.patch.set_facecolor('#ffffff')
     ax.set_facecolor('#ffffff')
     ax.set_xlim(0, 100)
@@ -2446,7 +2446,7 @@ def _generate_dupont_tree_chart(
 
     plt.subplots_adjust(left=0.01, right=0.99, top=0.98, bottom=0.02)
     buf = io.BytesIO()
-    fig.savefig(buf, format='png', dpi=150, bbox_inches='tight', pad_inches=0.05)
+    fig.savefig(buf, format='png', dpi=200, bbox_inches='tight', pad_inches=0.05)
     buf.seek(0)
     plt.close(fig)
     return buf
@@ -2654,7 +2654,7 @@ def _generate_pbt_pat_waterfall_chart(
     """
     Renders waterfall bridge: Operating Profit + Other Income = PBT - Tax = Reported PAT.
     """
-    fig, ax = plt.subplots(figsize=(7.2, 1.05), dpi=150)
+    fig, ax = plt.subplots(figsize=(7.2, 1.05), dpi=200)
     fig.patch.set_facecolor('#ffffff')
     ax.set_facecolor('#ffffff')
 
@@ -2690,7 +2690,7 @@ def _generate_pbt_pat_waterfall_chart(
 
     plt.subplots_adjust(left=0.07, right=0.98, top=0.86, bottom=0.25)
     buf = io.BytesIO()
-    fig.savefig(buf, format='png', dpi=150, bbox_inches='tight', pad_inches=0.02)
+    fig.savefig(buf, format='png', dpi=200, bbox_inches='tight', pad_inches=0.02)
     buf.seek(0)
     plt.close(fig)
     return buf
@@ -2939,7 +2939,7 @@ def _generate_risk_reward_bracket_chart(
     Renders an institutional horizontal trade bracket visual:
     [STOP LOSS] --- [ENTRY ZONE] --- [CMP] --- [TARGET 1] --- [TARGET 2]
     """
-    fig, ax = plt.subplots(figsize=(7.2, 0.50), dpi=150)
+    fig, ax = plt.subplots(figsize=(7.2, 0.50), dpi=200)
     fig.patch.set_facecolor('#ffffff')
     ax.set_facecolor('#ffffff')
 
@@ -2990,7 +2990,7 @@ def _generate_risk_reward_bracket_chart(
 
     plt.subplots_adjust(left=0.01, right=0.99, top=0.95, bottom=0.05)
     buf = io.BytesIO()
-    fig.savefig(buf, format='png', dpi=150, bbox_inches='tight', pad_inches=0.06)
+    fig.savefig(buf, format='png', dpi=200, bbox_inches='tight', pad_inches=0.06)
     buf.seek(0)
     plt.close(fig)
     return buf
@@ -3001,7 +3001,7 @@ def _generate_composite_score_gauge(score: float, tier_label: str) -> io.BytesIO
     Renders a 180-degree radial speedometer gauge:
     0-40: High Risk (Crimson #ef4444) | 40-65: Neutral (#f59e0b) | 65-80: High Quality (#0284c7) | 80-100: Apex Leader (#10b981)
     """
-    fig, ax = plt.subplots(figsize=(2.5, 1.25), dpi=150)
+    fig, ax = plt.subplots(figsize=(2.5, 1.25), dpi=200)
     fig.patch.set_facecolor('#ffffff')
     ax.set_facecolor('#ffffff')
 
@@ -3052,7 +3052,7 @@ def _generate_composite_score_gauge(score: float, tier_label: str) -> io.BytesIO
 
     plt.subplots_adjust(left=0.01, right=0.99, top=0.98, bottom=0.02)
     buf = io.BytesIO()
-    fig.savefig(buf, format='png', dpi=150, bbox_inches='tight', pad_inches=0.04)
+    fig.savefig(buf, format='png', dpi=200, bbox_inches='tight', pad_inches=0.04)
     buf.seek(0)
     plt.close(fig)
     return buf
@@ -7428,7 +7428,7 @@ def _generate_battle_radar_chart(
     v1 += v1[:1]
     v2 += v2[:1]
 
-    fig = plt.figure(figsize=(3.55, 2.25), dpi=150)
+    fig = plt.figure(figsize=(3.55, 2.25), dpi=200)
     fig.patch.set_facecolor("#ffffff")
     ax = plt.subplot(111, polar=True)
     ax.set_theta_offset(math.pi / 2)
@@ -7450,7 +7450,7 @@ def _generate_battle_radar_chart(
     ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.22), ncol=2, fontsize=6.5, frameon=False)
     plt.tight_layout()
     buf = io.BytesIO()
-    fig.savefig(buf, format="png", dpi=150, bbox_inches="tight", pad_inches=0.10)
+    fig.savefig(buf, format="png", dpi=200, bbox_inches="tight", pad_inches=0.10)
     buf.seek(0)
     plt.close(fig)
     return buf
@@ -7477,7 +7477,7 @@ def _generate_battle_1y_rs_chart(sym1: str, sym2: str, close_df=None) -> io.Byte
     t2 = f"{sym2}.NS" if not sym2.endswith((".NS", ".BO")) else sym2
     if close_df is None:
         close_df = _fetch_battle_1y_df(sym1, sym2)
-    fig, (ax, ax_r) = plt.subplots(2, 1, figsize=(3.7, 2.08), dpi=150, sharex=True, gridspec_kw={"height_ratios": [2.2, 1.0], "hspace": 0.24})
+    fig, (ax, ax_r) = plt.subplots(2, 1, figsize=(3.7, 2.08), dpi=200, sharex=True, gridspec_kw={"height_ratios": [2.2, 1.0], "hspace": 0.24})
     fig.patch.set_facecolor("#ffffff")
     ax.set_facecolor("#f8fafc")
     ax_r.set_facecolor("#f8fafc")
@@ -7529,7 +7529,7 @@ def _generate_battle_1y_rs_chart(sym1: str, sym2: str, close_df=None) -> io.Byte
             axis.spines[sp].set_linewidth(0.6)
     plt.tight_layout()
     buf = io.BytesIO()
-    fig.savefig(buf, format="png", dpi=150, bbox_inches="tight", pad_inches=0.04)
+    fig.savefig(buf, format="png", dpi=200, bbox_inches="tight", pad_inches=0.04)
     buf.seek(0)
     plt.close(fig)
     return buf
@@ -7542,7 +7542,7 @@ def _generate_battle_returns_chart(sym1: str, c1: dict, sym2: str, c2: dict) -> 
     v2 = [c2["chg_1w"], c2["chg_1m"], c2["chg_3m"], c2["chg_1y"], c2["chg_3y"]]
     x = np.arange(len(labels))
     w = 0.35
-    fig, ax = plt.subplots(figsize=(3.7, 2.05), dpi=150)
+    fig, ax = plt.subplots(figsize=(3.7, 2.05), dpi=200)
     fig.patch.set_facecolor("#ffffff")
     ax.set_facecolor("#f8fafc")
     ax.bar(x - w / 2, v1, width=w, color="#0284c7", label=sym1)
@@ -7565,7 +7565,7 @@ def _generate_battle_returns_chart(sym1: str, c1: dict, sym2: str, c2: dict) -> 
         ax.spines[sp].set_linewidth(0.6)
     plt.tight_layout()
     buf = io.BytesIO()
-    fig.savefig(buf, format="png", dpi=150, bbox_inches="tight", pad_inches=0.04)
+    fig.savefig(buf, format="png", dpi=200, bbox_inches="tight", pad_inches=0.04)
     buf.seek(0)
     plt.close(fig)
     return buf
@@ -7578,7 +7578,7 @@ def _generate_battle_opm_pat_chart(sym1: str, i1: dict, sym2: str, i2: dict) -> 
     opm1 = i1.get("q_opm", []) or []
     opm2 = i2.get("q_opm", []) or []
     n = min(6, len(h1) if h1 else 6, len(opm1) if opm1 else 0, len(opm2) if opm2 else 0)
-    fig, ax = plt.subplots(figsize=(3.7, 2.05), dpi=150)
+    fig, ax = plt.subplots(figsize=(3.7, 2.05), dpi=200)
     fig.patch.set_facecolor("#ffffff")
     ax.set_facecolor("#f8fafc")
     if n >= 2:
@@ -7608,7 +7608,7 @@ def _generate_battle_opm_pat_chart(sym1: str, i1: dict, sym2: str, i2: dict) -> 
         ax.spines[sp].set_linewidth(0.6)
     plt.tight_layout()
     buf = io.BytesIO()
-    fig.savefig(buf, format="png", dpi=150, bbox_inches="tight", pad_inches=0.04)
+    fig.savefig(buf, format="png", dpi=200, bbox_inches="tight", pad_inches=0.04)
     buf.seek(0)
     plt.close(fig)
     return buf
@@ -7616,7 +7616,7 @@ def _generate_battle_opm_pat_chart(sym1: str, i1: dict, sym2: str, i2: dict) -> 
 
 def _generate_battle_valuation_bullet_chart(sym1: str, c1: dict, sym2: str, c2: dict) -> io.BytesIO:
     """Renders valuation & DCF margin-of-safety comparison (P/E vs 3Y Median & DCF Upside/Downside)."""
-    fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(3.7, 2.05), dpi=150, gridspec_kw={"height_ratios": [1, 1]})
+    fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(3.7, 2.05), dpi=200, gridspec_kw={"height_ratios": [1, 1]})
     fig.patch.set_facecolor("#ffffff")
     for ax in (ax1, ax2):
         ax.set_facecolor("#f8fafc")
@@ -7667,7 +7667,7 @@ def _generate_battle_valuation_bullet_chart(sym1: str, c1: dict, sym2: str, c2: 
     ax2.tick_params(axis="x", labelsize=5.0, labelcolor="#475569", length=2)
     plt.tight_layout(h_pad=0.7)
     buf = io.BytesIO()
-    fig.savefig(buf, format="png", dpi=150, bbox_inches="tight", pad_inches=0.04)
+    fig.savefig(buf, format="png", dpi=200, bbox_inches="tight", pad_inches=0.04)
     buf.seek(0)
     plt.close(fig)
     return buf
@@ -7680,7 +7680,7 @@ def _generate_battle_shareholding_chart(sym1: str, i1: dict, sym2: str, i2: dict
     c2_cats = i2.get("sh_cats", {}) or {}
     f1 = [float(a) + float(b) for a, b in zip(c1_cats.get("FIIs", [0]*4), c1_cats.get("DIIs", [0]*4))]
     f2 = [float(a) + float(b) for a, b in zip(c2_cats.get("FIIs", [0]*4), c2_cats.get("DIIs", [0]*4))]
-    fig, ax = plt.subplots(figsize=(3.7, 2.05), dpi=150)
+    fig, ax = plt.subplots(figsize=(3.7, 2.05), dpi=200)
     fig.patch.set_facecolor("#ffffff")
     ax.set_facecolor("#f8fafc")
     x = np.arange(min(len(q_lbls), len(f1), len(f2)))
@@ -7704,7 +7704,7 @@ def _generate_battle_shareholding_chart(sym1: str, i1: dict, sym2: str, i2: dict
         ax.spines[sp].set_linewidth(0.6)
     plt.tight_layout()
     buf = io.BytesIO()
-    fig.savefig(buf, format="png", dpi=150, bbox_inches="tight", pad_inches=0.04)
+    fig.savefig(buf, format="png", dpi=200, bbox_inches="tight", pad_inches=0.04)
     buf.seek(0)
     plt.close(fig)
     return buf
@@ -7712,7 +7712,7 @@ def _generate_battle_shareholding_chart(sym1: str, i1: dict, sym2: str, i2: dict
 
 def _generate_battle_screener_bar_chart(sym1: str, c1_counts: tuple, sym2: str, c2_counts: tuple) -> io.BytesIO:
     """Renders compact horizontal stacked progress bar of 11-Screener status counts (Pass / Watch / Pending)."""
-    fig, ax = plt.subplots(figsize=(7.2, 0.92), dpi=150)
+    fig, ax = plt.subplots(figsize=(7.2, 0.92), dpi=200)
     fig.patch.set_facecolor("#ffffff")
     ax.set_facecolor("#ffffff")
     y = np.arange(2)
@@ -7739,7 +7739,7 @@ def _generate_battle_screener_bar_chart(sym1: str, c1_counts: tuple, sym2: str, 
     ax.legend(handles=handles, loc="upper center", bbox_to_anchor=(0.45, 1.25), ncol=3, fontsize=5.8, frameon=False)
     plt.tight_layout()
     buf = io.BytesIO()
-    fig.savefig(buf, format="png", dpi=150, bbox_inches="tight", pad_inches=0.03)
+    fig.savefig(buf, format="png", dpi=200, bbox_inches="tight", pad_inches=0.03)
     buf.seek(0)
     plt.close(fig)
     return buf
@@ -7752,7 +7752,7 @@ def _generate_battle_growth_chart(sym1: str, c1: dict, sym2: str, c2: dict) -> i
     v2 = [c2["cagr_sales"], c2["cagr_pat"], c2["q_yoy_s"], c2["q_yoy_p"]]
     x = np.arange(len(labels))
     w = 0.34
-    fig, ax = plt.subplots(figsize=(3.7, 2.05), dpi=150)
+    fig, ax = plt.subplots(figsize=(3.7, 2.05), dpi=200)
     fig.patch.set_facecolor("#ffffff")
     ax.set_facecolor("#f8fafc")
     ax.bar(x - w / 2, v1, width=w, color="#0284c7", label=sym1)
@@ -7775,7 +7775,7 @@ def _generate_battle_growth_chart(sym1: str, c1: dict, sym2: str, c2: dict) -> i
         ax.spines[sp].set_linewidth(0.6)
     plt.tight_layout()
     buf = io.BytesIO()
-    fig.savefig(buf, format="png", dpi=150, bbox_inches="tight", pad_inches=0.04)
+    fig.savefig(buf, format="png", dpi=200, bbox_inches="tight", pad_inches=0.04)
     buf.seek(0)
     plt.close(fig)
     return buf
