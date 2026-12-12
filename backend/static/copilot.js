@@ -233,6 +233,8 @@
     let html = "";
     let inList = false;
     let inTable = false;
+    let inCode = false;
+    let codeLines = [];
 
     const fmtInline = (s) =>
       escHtml(s)
@@ -250,8 +252,30 @@
       const raw = lines[i];
       const line = raw.trim();
 
+      if (line.startsWith("```")) {
+        if (inList) { html += "</ul>"; inList = false; }
+        if (inTable) { html += "</tbody></table></div>"; inTable = false; }
+        if (!inCode) {
+          inCode = true;
+          codeLines = [];
+        } else {
+          html += `<pre class="aq-cp-code-block"><code>${escHtml(codeLines.join("\n"))}</code></pre>`;
+          inCode = false;
+          codeLines = [];
+        }
+        continue;
+      }
+      if (inCode) {
+        codeLines.push(raw);
+        continue;
+      }
+
       if (line.startsWith("|") && line.endsWith("|")) {
-        const cells = line.slice(1, -1).split("|").map((c) => c.trim());
+        const cells = line
+          .slice(1, -1)
+          .replace(/\\\|/g, "\u0000")
+          .split("|")
+          .map((c) => c.replace(/\u0000/g, "|").trim());
         if (cells.every((c) => /^[:\- ]+$/.test(c))) continue;
         if (!inTable) {
           if (inList) { html += "</ul>"; inList = false; }
@@ -290,6 +314,7 @@
         html += `<p class="aq-cp-p">${fmtInline(line)}</p>`;
       }
     }
+    if (inCode) html += `<pre class="aq-cp-code-block"><code>${escHtml(codeLines.join("\n"))}</code></pre>`;
     if (inTable) html += "</tbody></table></div>";
     if (inList) html += "</ul>";
     return html || `<p class="aq-cp-p">${fmtInline(md)}</p>`;

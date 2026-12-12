@@ -39717,5 +39717,24 @@ body.light-theme .valuation-modal-backdrop {
     border-color: #f59e0b;
     color: #0f172a;
 }
+.aq-cp-code-block {
+    margin: 8px 0;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: rgba(2, 6, 23, 0.55);
+    border: 1px solid rgba(148, 163, 184, 0.22);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 11.5px;
+    line-height: 1.5;
+    color: #e2e8f0;
+    overflow-x: auto;
+    white-space: pre;
+}
+[data-theme="light"] .aq-cp-code-block,
+[data-mode="light"] .aq-cp-code-block {
+    background: #f8fafc;
+    border-color: #cbd5e1;
+    color: #1e293b;
+}
 
 
