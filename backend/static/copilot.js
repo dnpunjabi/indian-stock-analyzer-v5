@@ -474,7 +474,7 @@
         const actionBar = `
           <div class="aq-cp-action-bar">
             <button type="button" class="aq-cp-act-btn" id="${prefix}-copy-${idx}" onclick="window.aqCopilotCopyMsg(${idx}, '${prefix}-copy-${idx}')">📋 Copy</button>
-            <button type="button" class="aq-cp-act-btn ${isSpeaking ? "active" : ""}" onclick="window.aqCopilotSpeakMsg(${idx})">${isSpeaking ? "⏹ Stop" : "🔊 Listen"}</button>
+            <button type="button" class="aq-cp-act-btn ${isSpeaking ? "active" : ""}" onclick="window.aqCopilotSpeakMsg(${idx}, '${prefix}')">${isSpeaking ? "⏹ Stop" : "🔊 Listen"}</button>
             <button type="button" class="aq-cp-act-btn" onclick="window.aqCopilotPrintMemo(${idx}, '${prefix}')">📄 PDF</button>
             ${regenBtn}
             ${rawToggleBtn}
@@ -482,7 +482,7 @@
 
         return `<div class="aq-cp-msg-row assistant">
           <div class="aq-cp-bubble assistant">
-            <div class="aq-cp-md">${renderMarkdown(m.text)}</div>
+            <div class="aq-cp-md" id="${prefix}-md-${idx}">${renderMarkdown(m.text)}</div>
             ${chartsHtml}
             ${toolsHtml}
             ${followupsHtml}
@@ -1262,9 +1262,12 @@
     }
   }
 
-  window.aqCopilotSpeakMsg = async function (idx) {
+  window.aqCopilotSpeakMsg = async function (idx, prefix) {
     if (state.speakingIdx === idx) {
       _stopAllTts();
+      if (window.SpeechPlayer && typeof window.SpeechPlayer.stop === "function") {
+        try { window.SpeechPlayer.stop(); } catch (_e) {}
+      }
       state.speakingIdx = null;
       renderAll();
       return;
@@ -1272,10 +1275,27 @@
     const m = state.messages[idx];
     if (!m) return;
     _stopAllTts();
+
+    // Prefer the app's native SpeechPlayer + AndroidTts (proven on Android APK & Desktop)
+    const elId = `${prefix || "aq-cp-drawer"}-md-${idx}`;
+    if (
+      window.SpeechPlayer &&
+      typeof window.SpeechPlayer.startSpeakingSection === "function" &&
+      document.getElementById(elId)
+    ) {
+      try {
+        if (typeof window.SpeechPlayer.stop === "function") window.SpeechPlayer.stop();
+        state.speakingIdx = idx;
+        renderAll();
+        window.SpeechPlayer.startSpeakingSection(elId, "ApexQuant AI Copilot");
+        return;
+      } catch (_e) {}
+    }
+
     state.speakingIdx = idx;
     renderAll();
 
-    // Use server-side MP3 TTS on mobile / WebView or when speechSynthesis is unavailable
+    // Fallback: browser speechSynthesis on Desktop or server-side /api/copilot/tts
     const useServerTts = isMobileView() || !("speechSynthesis" in window) || typeof SpeechSynthesisUtterance === "undefined";
     if (!useServerTts) {
       try {
@@ -1429,6 +1449,8 @@
       }
     });
     const toolsList = (m.tools_used || []).map((t) => t.tool).filter(Boolean);
+    const filename = `ApexQuant_${(state.activeSymbol || "Research").toUpperCase()}_Memo.pdf`;
+    if (window.showToast) window.showToast("📄 Generating PDF Research Memo...", "info");
 
     try {
       const resp = await fetch("/api/copilot/export-pdf", {
@@ -1443,27 +1465,36 @@
       });
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       const blob = await resp.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `ApexQuant_${(state.activeSymbol || "Research").toUpperCase()}_Memo.pdf`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 4000);
-      return;
-    } catch (_pdfErr) {
-      // Fallback to browser print preview if server PDF fails
-      const chartImgs = chartImages
-        .map((c) => `<div class="memo-chart"><div class="memo-chart-title">${escHtml(c.title)}</div><img src="${c.data_url}" /></div>`)
-        .join("");
-      const w = window.open("", "_blank", "width=960,height=760");
-      if (w) {
-        w.document.open();
-        w.document.write(`<!doctype html><html><body style="font-family:sans-serif;margin:24px;"><h2>ApexQuant Research Memo</h2>${renderMarkdown(m.text)}${chartImgs}</body></html>`);
-        w.document.close();
-        w.focus();
-        setTimeout(() => { try { w.print(); } catch (_e) {} }, 350);
+
+      if (window.AndroidPrint && typeof window.AndroidPrint.openPdf === "function") {
+        const reader = new FileReader();
+        reader.onloadend = function () {
+          const base64Data = String(reader.result || "").split(",")[1];
+          if (base64Data) {
+            window.AndroidPrint.openPdf(base64Data, filename);
+            if (window.showToast) window.showToast("🚀 Opening PDF in viewer...", "success");
+          }
+        };
+        reader.readAsDataURL(blob);
+        return;
+      }
+
+      const blobUrl = URL.createObjectURL(blob);
+      const opened = window.open(blobUrl, "_blank");
+      if (!opened) {
+        const a = document.createElement("a");
+        a.href = blobUrl;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      }
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 15000);
+    } catch (pdfErr) {
+      if (window.showToast) {
+        window.showToast(`⚠️ PDF export failed (${pdfErr.message}). Ensure server is updated.`, "danger");
+      } else {
+        alert(`PDF export failed: ${pdfErr.message}`);
       }
     }
   };
