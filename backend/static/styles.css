@@ -39736,5 +39736,11 @@ body.light-theme .valuation-modal-backdrop {
     border-color: #cbd5e1;
     color: #1e293b;
 }
+#aq-cp-page-root {
+    height: calc(100vh - 245px);
+    min-height: 520px;
+    display: flex;
+    flex-direction: column;
+}
 
 

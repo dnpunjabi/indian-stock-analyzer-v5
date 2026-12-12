@@ -1797,7 +1797,8 @@ const tabs = {
     learning: document.getElementById('tab-learning'),
     'technical-scans': document.getElementById('tab-technical-scans'),
     'fii-buying': document.getElementById('tab-fii-buying'),
-    'interactive-chart': document.getElementById('tab-interactive-chart')
+    'interactive-chart': document.getElementById('tab-interactive-chart'),
+    copilot: document.getElementById('tab-copilot')
 };
 
 const tabBtns = {
@@ -1823,7 +1824,8 @@ const tabBtns = {
     trades: document.getElementById('tab-trades-btn'),
     learning: document.getElementById('tab-learning-btn'),
     'technical-scans': document.getElementById('tab-technical-scans-btn'),
-    'fii-buying': document.getElementById('tab-fii-buying-btn') || document.getElementById('tab-fii-buying-btn-desktop')
+    'fii-buying': document.getElementById('tab-fii-buying-btn') || document.getElementById('tab-fii-buying-btn-desktop'),
+    copilot: document.getElementById('tab-copilot-btn') || document.getElementById('tab-copilot-btn-desktop')
 };
 
 // Initialize Application
@@ -2709,6 +2711,10 @@ function switchTab(tabKey, options = {}) {
             }
         });
     });
+
+    if (tabKey === 'copilot' && typeof window.initApexCopilotPage === 'function') {
+        window.initApexCopilotPage();
+    }
 
     // Force scroll to top immediately after DOM display update
     try {

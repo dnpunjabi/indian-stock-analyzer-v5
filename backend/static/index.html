@@ -24,7 +24,7 @@
     <script type="text/javascript" src="https://s3.tradingview.com/tv.js"></script>
     <!-- Marked.js Markdown Parser -->
     <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
-    <link rel="stylesheet" href="styles.css?v=5.6.3">
+    <link rel="stylesheet" href="styles.css?v=5.6.4">
     <link rel="stylesheet" href="modernizer.css?v=5.0.7">
     <style>
         /* Light mode strategy guides visibility override */
@@ -9072,8 +9072,8 @@
                                     <span>⚡ High-Alpha Scans</span>
                                     <span style="font-size: 13px; opacity: 0.7;">➔</span>
                                 </button>
-                                <button onclick="const chatBtn = document.getElementById('trigger-chat-btn') || document.getElementById('header-chat-btn'); if(chatBtn){ chatBtn.click(); } else if(window.toggleAdvisoryChat){ window.toggleAdvisoryChat(); }" style="background: linear-gradient(135deg, #3b82f6, #2563eb); color: #ffffff; border: none; border-radius: 8px; padding: 8px 12px; font-size: 13.5px; font-weight: 700; cursor: pointer; transition: all 0.2s; text-align: left; display: flex; align-items: center; justify-content: space-between; box-shadow: 0 4px 12px rgba(37, 99, 235, 0.35);" onmouseover="this.style.transform='translateY(-1px)'" onmouseout="this.style.transform='none'">
-                                    <span>🤖 Open AI Advisory Co-Pilot</span>
+                                <button onclick="if(window.openApexCopilotDrawer){ window.openApexCopilotDrawer(); }" style="background: linear-gradient(135deg, #3b82f6, #2563eb); color: #ffffff; border: none; border-radius: 8px; padding: 8px 12px; font-size: 13.5px; font-weight: 700; cursor: pointer; transition: all 0.2s; text-align: left; display: flex; align-items: center; justify-content: space-between; box-shadow: 0 4px 12px rgba(37, 99, 235, 0.35);" onmouseover="this.style.transform='translateY(-1px)'" onmouseout="this.style.transform='none'">
+                                    <span>🤖 Open AI Copilot</span>
                                     <span style="font-size: 13px;">⚡</span>
                                 </button>
                             </div>
@@ -18700,15 +18700,7 @@
                 </div>
             </div>
         </div>
-    </div>            <section class="workspace-tab" id="tab-copilot" style="display: none; font-family: 'Inter', sans-serif;">
-                <div style="margin-bottom: 16px; border-radius: 16px; background: linear-gradient(135deg, rgba(15, 23, 42, 0.95), rgba(30, 41, 59, 0.92)); border: 1px solid rgba(56, 189, 248, 0.35); padding: 18px 24px;">
-                    <h2 style="margin: 0; font-size: 20px; font-weight: 800; color: #f8fafc;">🤖 ApexQuant AI Copilot</h2>
-                    <p style="margin: 4px 0 0 0; font-size: 13px; color: #94a3b8;">Ask any market-wide, portfolio, or stock-specific question — grounded in all 35 live ApexQuant engines with zero hallucination.</p>
-                </div>
-                <div id="aq-cp-page-root"></div>
-            </section>
-
-        </main>
+    </div>
 
     <!-- Financial Statement Trend Chart Overlay Modal -->
     <div id="fs-chart-modal" class="catalyst-modal-overlay" style="display: none; z-index: 10000;">
@@ -18753,7 +18745,7 @@
     <script src="academy_prompts.js"></script>
     <script src="layman_details.js"></script>
     <script src="export_manager.js?v=5.0.1"></script>
-    <script src="app.js?v=5.6.2"></script>
+    <script src="app.js?v=5.6.3"></script>
 
     <!-- Modernization CDNs -->
     <script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js"></script>
