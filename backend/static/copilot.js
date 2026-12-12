@@ -7,7 +7,7 @@
   const STORAGE_KEY = "aq_copilot_messages_v1";
 
   const CATEGORIES = [
-    { id: "slash", label: "⚡ Slash (10)" },
+    { id: "slash", label: "⚡ Slash (11)" },
     { id: "morning", label: "Morning (6)" },
     { id: "ideas", label: "Idea Hunter (10)" },
     { id: "deepdive", label: "Deep Dive (8)" },
@@ -19,6 +19,7 @@
 
   const TEMPLATES = {
     slash: [
+      { slash: "/debate", title: "/debate", desc: "Bull vs. Bear Investment Committee debate (Fundamentals + Technicals) for {SYM}", prompt: "Run a full Bull vs. Bear Investment Committee debate for {SYM} (covering fundamentals, cash flow, valuation, technicals, Stage 1-4, VSA, 5Y drawdown & catalysts) for swing & long-term horizons." },
       { slash: "/morning_market_briefing", title: "/morning_market_briefing", desc: "Portfolio P&L, triggered alerts & top 5 Hybrid screener ideas", prompt: "Run audit_portfolio_health, get_alerts_summary, and run_quant_screener(strategy='hybrid', style='all', limit=10) for today's morning briefing." },
       { slash: "/stock_deep_dive", title: "/stock_deep_dive", desc: "Institutional deep-dive memo for {SYM} (Dossier + VSA + Delivery)", prompt: "Run get_full_dossier_context(symbol='{SYM}') and get_vsa_and_delivery_audit(symbol='{SYM}') and produce a structured buy/hold/wait research memo." },
       { slash: "/portfolio_rebalance_check", title: "/portfolio_rebalance_check", desc: "Audit overvaluation, quality flags & Bottom-Up rotation ideas", prompt: "Run audit_portfolio_health() and run_quant_screener(strategy='bottom_up', style='all', limit=10) to flag overvalued/weak holdings and rotation candidates." },
@@ -54,6 +55,7 @@
       { title: "Defensive Dividend + Low Drawdown", desc: "High dividend yield low-P/E basket with 5Y max drawdown check", prompt: "Run run_nl_rule_scanner(prompt='Find stocks with dividend yield above 2% and PE below 20', limit=15) and check 5Y max drawdown via get_returns_and_drawdown on the top 5." },
     ],
     deepdive: [
+      { title: "⚖️ Bull vs. Bear IC Debate", desc: "3-role Bull, Bear & PM verdict (Fundamentals + Technicals) for {SYM}", prompt: "Run a full Bull vs. Bear Investment Committee debate for {SYM} (covering fundamentals, cash flow, valuation, technicals, Stage 1-4, VSA, 5Y drawdown & catalysts) for swing & long-term horizons." },
       { title: "Full 360 Stock Deep Dive", desc: "Dossier, VSA/delivery, 30D catalysts & 5Y drawdown for {SYM}", prompt: "For {SYM}, combine get_full_dossier_context, get_vsa_and_delivery_audit, get_stock_catalysts_and_news, and get_returns_and_drawdown into a complete institutional memo." },
       { title: "Pre-Trade Sanity Check", desc: "TradePsych behavioral mirror, 11-screeners & VSA before buying {SYM}", prompt: "Before I buy {SYM} for a swing trade, run check_trade_psychology(symbol='{SYM}', action='BUY', horizon='swing'), get_11_screener_status, get_reverse_dcf, and get_vsa_and_delivery_audit." },
       { title: "Cash Flow & ROCE Audit", desc: "10Y Cash Flow, CFO/EBITDA, working capital days & ROCE for {SYM}", prompt: "For {SYM}, combine get_stock_financials_screener(section='cash_flow', live_refresh=True), ratios, and get_reverse_dcf to audit CFO/EBITDA, working capital days, and ROCE trend." },

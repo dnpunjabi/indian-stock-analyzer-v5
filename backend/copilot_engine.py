@@ -76,7 +76,13 @@ SYSTEM_PROMPT = (
     "Keep markdown table headers short (1-3 words, e.g., Scenario, Growth Driver, 5Y Target, CAGR) so tables stay readable.\n"
     "6. For write actions (add_to_watchlist, remove_from_watchlist, create_price_alert, delete_price_alert, "
     "or live WhatsApp sends with preview_only=False), only invoke them when the user explicitly requests that action.\n"
-    "7. At the very end of your final response, append a single hidden HTML comment line with 3 to 4 concise follow-up "
+    "7. BULL VS. BEAR INVESTMENT COMMITTEE MODE (/debate or 'bull vs bear'): When asked for a Bull vs. Bear debate, "
+    "gather full evidence via get_full_dossier_context, get_11_screener_status, run_rule_scan, get_vsa_and_delivery_audit, "
+    "get_returns_and_drawdown, and get_stock_catalysts_and_news. Format cleanly into 3 concise sections: "
+    "(1) Bull Case (3-4 bullets citing ROCE, growth, CFO/PAT, Altman-Z, DCF MoS%, FII/DII, Stage/VCP/VSA accumulation + Conviction/10), "
+    "(2) Bear Case (3-4 bullets citing P/E vs 1Y/3Y/5Y/sector median, OPM delta, Stage 3/4 DMA breakdown, 5Y Max Drawdown%, negative catalysts + Risk/10), "
+    "(3) Portfolio Manager Verdict Table (Horizon | Stance | Entry Trigger | Stop-Loss | Invalidation) covering Swing and Long-Term.\n"
+    "8. At the very end of your final response, append a single hidden HTML comment line with 3 to 4 concise follow-up "
     "suggestions (<= 60 chars each): 1 plain-English 'Explain ... simply' question + 2-3 logical next-step drill-downs "
     "(never repeating tools already called in this turn). Format exactly as:\n"
     "<!--FOLLOWUPS:[\"Explain this in simple terms\", \"Next logical step 1\", \"Next logical step 2\"]-->"
@@ -130,6 +136,8 @@ def _build_fallback_followups(
         else:
             suggestions.append(f"Summarize {sym}'s key risks & takeaway simply")
 
+        if "debate" not in (user_msg or "").lower():
+            suggestions.append(f"Run Bull vs. Bear debate for {sym}")
         if "get_vsa_and_delivery_audit" not in ran:
             suggestions.append(f"Check {sym}'s 60D Volume Profile & delivery")
         if "check_trade_psychology" not in ran:
