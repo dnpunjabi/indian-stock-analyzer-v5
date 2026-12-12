@@ -38787,7 +38787,8 @@ body.light-theme .valuation-modal-backdrop {
     gap: 4px;
 }
 .aq-cp-sym-picker input {
-    width: 155px;
+    width: 170px;
+    box-sizing: border-box;
     padding: 5px 9px;
     border-radius: 8px;
     border: 1px solid var(--border-glass, rgba(255, 255, 255, 0.15));
@@ -39172,8 +39173,10 @@ body.light-theme .valuation-modal-backdrop {
     min-width: 0;
 }
 .aq-cp-tpl-search {
-    width: 155px;
-    padding: 5px 10px;
+    width: 210px;
+    flex-shrink: 0;
+    box-sizing: border-box;
+    padding: 5px 11px;
     border-radius: 999px;
     border: 1px solid var(--border-glass, rgba(255, 255, 255, 0.16));
     background: var(--bg-glass, rgba(15, 23, 42, 0.55));

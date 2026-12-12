@@ -437,7 +437,7 @@
           <div class="aq-cp-ctx-row">
             ${ctxPill}
             <div class="aq-cp-sym-picker" style="position: relative;">
-              <input type="text" id="${prefix}-sym-input" placeholder="Stock (e.g. POLYCAB)" autocomplete="off" value="${escHtml(state.activeSymbol)}" oninput="window.aqCopilotSuggest('${prefix}', this.value)" onkeydown="if(event.key==='Enter'){window.aqCopilotSetSymbol(this.value)}" />
+              <input type="text" id="${prefix}-sym-input" placeholder="Ticker (e.g. POLYCAB)" autocomplete="off" value="${escHtml(state.activeSymbol)}" oninput="window.aqCopilotSuggest('${prefix}', this.value)" onkeydown="if(event.key==='Enter'){window.aqCopilotSetSymbol(this.value)}" />
               <button type="button" onclick="window.aqCopilotSetSymbol(document.getElementById('${prefix}-sym-input').value)">Set</button>
               <div id="${prefix}-sym-ac" class="aq-cp-sym-ac" style="display:none;"></div>
             </div>
