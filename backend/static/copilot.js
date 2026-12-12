@@ -161,11 +161,18 @@
     threadId: `thr_${Date.now().toString(36)}`,
     threadsList: [],
     historyOpen: false,
+    mobileSheetOpen: false,
+    mobileCtxOpen: false,
+    mobileMoreOpen: false,
     showBriefingBanner: false,
     speakingIdx: null,
     activeSymbol: "",
     messages: loadSavedMessages(),
   };
+
+  function isMobileView() {
+    return typeof window !== "undefined" && window.innerWidth <= 768;
+  }
 
   function todayIstStr() {
     try {
@@ -443,9 +450,125 @@
       .join("");
   }
 
+  function renderMobileContainer(prefix, root) {
+    const { catsHtml, chipsHtml } = buildTemplatesHtml(prefix);
+    const msgsHtml = buildMessagesHtml(prefix);
+    const sym = state.activeSymbol || "POLYCAB";
+    const inputEl = document.getElementById(`${prefix}-input`);
+    const draftVal = inputEl ? inputEl.value : "";
+
+    const isFreshWelcome = state.messages.length <= 1 && !state.loading;
+    const bodyHtml = isFreshWelcome
+      ? `<div class="aq-cp-mob-hero">
+          <div class="aq-cp-mob-orb">🤖</div>
+          <h3>ApexQuant AI Copilot</h3>
+          <p>35 live quant engines, charts &amp; portfolio tools — zero hallucination.</p>
+          <div class="aq-cp-mob-starters">
+            <button type="button" class="aq-cp-mob-starter" onclick="window.aqCopilotRunBriefing()">☀️ Morning Pulse<span>Alerts, risk &amp; movers</span></button>
+            <button type="button" class="aq-cp-mob-starter" onclick="window.aqCopilotSendText(&quot;Run get_smart_money_fii_dii(mode='fii', opportunity_filter='EARLY', limit=10).&quot;)">🏛️ FII Early Buys<span>Fresh smart money</span></button>
+            <button type="button" class="aq-cp-mob-starter" onclick="window.aqCopilotSendText('Run Reverse DCF for ${escHtml(sym)} and summarize implied growth & 5Y targets.')">⚖️ ${escHtml(sym)} DCF<span>Implied 5Y growth</span></button>
+            <button type="button" class="aq-cp-mob-starter" onclick="window.aqCopilotSendText('Run get_sector_radar(limit_per_sector=4) and highlight leading vs lagging sectors.')">🌊 Sector Radar<span>Leaders vs laggards</span></button>
+          </div>
+          <button type="button" class="aq-cp-mob-browse" onclick="window.aqCopilotToggleMobSheet(true)">📚 Browse 85+ Prompts &amp; /Slash</button>
+        </div>`
+      : `${msgsHtml}${state.loading ? buildLiveTickerHtml() : ""}`;
+
+    root.innerHTML = `
+      <div class="aq-cp-shell">
+        <div class="aq-cp-mob-hdr">
+          <div class="aq-cp-mob-hgroup">
+            <button type="button" class="aq-cp-mob-pill" onclick="window.aqCopilotToggleHistory('${prefix}')" title="Saved History">🕒${state.threadsList.length ? ` ${state.threadsList.length}` : ""}</button>
+            <button type="button" class="aq-cp-mob-pill ctx" onclick="window.aqCopilotToggleMobCtx()">${state.activeSymbol ? escHtml(state.activeSymbol) : "Global"} ▾</button>
+          </div>
+          <div class="aq-cp-mob-title">ApexQuant AI</div>
+          <div class="aq-cp-mob-hgroup">
+            <button type="button" class="aq-cp-mob-pill" onclick="window.aqCopilotResetChat()" title="New Chat">✎</button>
+            <button type="button" class="aq-cp-mob-pill" onclick="window.aqCopilotToggleMobMore()" title="More Options">⋯</button>
+            <button type="button" class="aq-cp-mob-pill close" onclick="window.closeApexCopilotDrawer && window.closeApexCopilotDrawer()" title="Close">✕</button>
+          </div>
+
+          ${state.historyOpen ? `
+            <div class="aq-cp-history-menu" style="left:0; right:auto; top:42px;">
+              <div class="aq-cp-history-hdr">
+                <span>Saved Research Threads</span>
+                <button type="button" class="aq-cp-history-del" onclick="window.aqCopilotToggleHistory('${prefix}')">✕</button>
+              </div>
+              ${state.threadsList.length
+                ? state.threadsList
+                    .map(
+                      (t) => `<div class="aq-cp-history-item ${t.id === state.threadId ? "active" : ""}" onclick="window.aqCopilotLoadThread('${escHtml(t.id)}')">
+                        <div style="min-width:0; flex:1;">
+                          <div class="aq-cp-history-title">${escHtml(t.title)}</div>
+                          <div class="aq-cp-history-meta">${t.active_symbol ? `${escHtml(t.active_symbol)} · ` : ""}${t.message_count || 0} msgs · ${escHtml(t.updated_at || "")}</div>
+                        </div>
+                        <button type="button" class="aq-cp-history-del" onclick="event.stopPropagation(); window.aqCopilotDeleteThread('${escHtml(t.id)}')">🗑️</button>
+                      </div>`
+                    )
+                    .join("")
+                : `<div style="font-size:12px; color:#94a3b8; padding:8px;">No saved threads yet.</div>`}
+            </div>
+          ` : ""}
+
+          ${state.mobileMoreOpen ? `
+            <div class="aq-cp-mob-more-menu">
+              <button type="button" class="aq-cp-mob-more-btn" onclick="window.aqCopilotToggleMobSheet(true)">📚 85+ Prompts &amp; /Slash</button>
+              <button type="button" class="aq-cp-mob-more-btn" onclick="window.aqCopilotExportMd(); window.aqCopilotToggleMobMore();">⬇️ Export Markdown</button>
+              <button type="button" class="aq-cp-mob-more-btn" onclick="window.aqCopilotClearChat(); window.aqCopilotToggleMobMore();">🗑️ Clear Chat</button>
+            </div>
+          ` : ""}
+        </div>
+
+        ${state.mobileCtxOpen ? `
+          <div class="aq-cp-mob-pop">
+            <div class="aq-cp-mob-pop-row" style="position:relative;">
+              <input type="text" id="${prefix}-sym-input" class="aq-cp-mob-ctx-input" placeholder="Ticker (e.g. POLYCAB)" autocomplete="off" value="${escHtml(state.activeSymbol)}" oninput="window.aqCopilotSuggest('${prefix}', this.value)" onkeydown="if(event.key==='Enter'){window.aqCopilotSetSymbol(this.value); window.aqCopilotToggleMobCtx(false);}" />
+              <button type="button" class="aq-cp-mob-pill ctx" onclick="window.aqCopilotSetSymbol(document.getElementById('${prefix}-sym-input').value); window.aqCopilotToggleMobCtx(false);">Set</button>
+              ${state.activeSymbol ? `<button type="button" class="aq-cp-mob-pill" onclick="window.aqCopilotSetSymbol(''); window.aqCopilotToggleMobCtx(false);">Global</button>` : ""}
+              <div id="${prefix}-sym-ac" class="aq-cp-sym-ac" style="display:none;"></div>
+            </div>
+          </div>
+        ` : ""}
+
+        <div id="${prefix}-thread" class="aq-cp-thread">
+          ${bodyHtml}
+        </div>
+
+        <div class="aq-cp-mob-pill-composer">
+          <div id="${prefix}-slash" class="aq-cp-slash-menu" style="display:none;"></div>
+          <button type="button" class="aq-cp-mob-zap" onclick="window.aqCopilotToggleMobSheet(true)" title="Browse 85+ Prompts & /Slash">⚡</button>
+          <textarea id="${prefix}-input" class="aq-cp-mob-input" rows="1" placeholder="Ask anything or type / ..." oninput="window.aqCopilotHandleInput('${prefix}', this.value)" onkeydown="window.aqCopilotHandleKey(event, '${prefix}')">${escHtml(draftVal)}</textarea>
+          <button type="button" class="aq-cp-mob-send" ${state.loading ? "disabled" : ""} onclick="window.aqCopilotSend('${prefix}')" title="Send">↑</button>
+        </div>
+      </div>
+
+      ${state.mobileSheetOpen ? `
+        <div class="aq-cp-mob-sheet-backdrop" onclick="if(event.target===this) window.aqCopilotToggleMobSheet(false);">
+          <div class="aq-cp-mob-sheet">
+            <div class="aq-cp-mob-sheet-handle"></div>
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <strong style="font-size:14px;">📚 Prompts &amp; /Slash Commands</strong>
+              <button type="button" class="aq-cp-mob-pill" onclick="window.aqCopilotToggleMobSheet(false)">✕</button>
+            </div>
+            <input type="text" id="${prefix}-tpl-search" class="aq-cp-tpl-search" style="width:100%;" placeholder="🔍 Search 85+ prompts..." value="${escHtml(state.tplQuery)}" oninput="window.aqCopilotFilterTemplates('${prefix}', this.value)" />
+            <div class="aq-cp-cat-strip">${catsHtml}</div>
+            <div class="aq-cp-mob-sheet-list">${chipsHtml}</div>
+          </div>
+        </div>
+      ` : ""}
+    `;
+
+    const thread = document.getElementById(`${prefix}-thread`);
+    if (thread) thread.scrollTop = thread.scrollHeight;
+    renderChartsForContainer(prefix);
+  }
+
   function renderContainer(prefix) {
     const root = document.getElementById(`${prefix}-root`);
     if (!root) return;
+    if (isMobileView()) {
+      renderMobileContainer(prefix, root);
+      return;
+    }
 
     const { catsHtml, chipsHtml } = buildTemplatesHtml(prefix);
     const msgsHtml = buildMessagesHtml(prefix);
@@ -1031,7 +1154,31 @@
     }, 200);
   };
 
+  window.aqCopilotToggleMobCtx = function (force) {
+    state.mobileCtxOpen = typeof force === "boolean" ? force : !state.mobileCtxOpen;
+    state.historyOpen = false;
+    state.mobileMoreOpen = false;
+    renderAll();
+  };
+
+  window.aqCopilotToggleMobMore = function (force) {
+    state.mobileMoreOpen = typeof force === "boolean" ? force : !state.mobileMoreOpen;
+    state.historyOpen = false;
+    state.mobileCtxOpen = false;
+    renderAll();
+  };
+
+  window.aqCopilotToggleMobSheet = function (force) {
+    state.mobileSheetOpen = typeof force === "boolean" ? force : !state.mobileSheetOpen;
+    state.mobileMoreOpen = false;
+    state.historyOpen = false;
+    state.mobileCtxOpen = false;
+    renderAll();
+  };
+
   window.aqCopilotUseTemplate = function (prefix, promptText) {
+    state.mobileSheetOpen = false;
+    if (isMobileView()) renderAll();
     const el = document.getElementById(`${prefix}-input`);
     if (el) {
       el.value = promptText;
@@ -1575,6 +1722,14 @@
     initDrawerResizer();
     refreshBriefingBadge();
     loadThreadsFromServer();
+    let _lastMob = isMobileView();
+    window.addEventListener("resize", function () {
+      const curMob = isMobileView();
+      if (curMob !== _lastMob) {
+        _lastMob = curMob;
+        renderAll();
+      }
+    });
     document.addEventListener("keydown", function (e) {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();

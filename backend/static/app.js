@@ -2651,6 +2651,11 @@ function switchTab(tabKey, options = {}) {
     activeTab = tabKey;
     localStorage.setItem('active-tab', tabKey);
 
+    // Auto-close Copilot drawer when navigating to another tab
+    if (tabKey !== 'copilot' && typeof window.closeApexCopilotDrawer === 'function') {
+        window.closeApexCopilotDrawer();
+    }
+
     // Auto-close mobile sidebar drawer on navigation
     if (typeof window.closeMobileSidebar === 'function') {
         window.closeMobileSidebar();
