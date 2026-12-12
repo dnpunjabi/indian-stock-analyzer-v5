@@ -49,6 +49,9 @@
       { title: "Multi-Confluence + P&L", desc: "Top 5 multi-screener setups cross-checked with P&L & Reverse DCF", prompt: "Fetch top 5 setups via get_confluence_story_and_setups(limit=5) and cross-check their P&L growth and Reverse DCF." },
       { title: "Pocket Pivot + Delivery", desc: "Stealth Pocket Pivot accumulation + high-delivery shockers", prompt: "Run run_11_quant_screener(screener='pocket_pivot') alongside run_technical_scans() delivery shockers, and audit the top 3 with get_vsa_and_delivery_audit." },
       { title: "Custom & Screener.in Screens", desc: "Inspect your saved custom screens & external Screener.in screens", prompt: "List my saved screens (get_saved_custom_screens) and external Screener.in screens (get_external_screener_screens), then check Stage 2 and Reverse DCF on top picks." },
+      { title: "Value Trap Filter (Contra + Quality)", desc: "Top-Down Contra ideas filtered by Altman-Z > 3 & CFO/PAT > 80%", prompt: "Run run_quant_screener(strategy='top_down', style='contra', limit=15) and filter the top 5 through get_stock_profile_summary for Altman-Z > 3 and strong cash conversion." },
+      { title: "Episodic Pivot Swing Playbook", desc: "Earnings/news EP gaps verified by VSA & TradePsych", prompt: "Run run_11_quant_screener(screener='episodic_pivot', limit=10), verify top 3 with get_vsa_and_delivery_audit, and run check_trade_psychology(action='BUY', horizon='swing')." },
+      { title: "Defensive Dividend + Low Drawdown", desc: "High dividend yield low-P/E basket with 5Y max drawdown check", prompt: "Run run_nl_rule_scanner(prompt='Find stocks with dividend yield above 2% and PE below 20', limit=15) and check 5Y max drawdown via get_returns_and_drawdown on the top 5." },
     ],
     deepdive: [
       { title: "Full 360 Stock Deep Dive", desc: "Dossier, VSA/delivery, 30D catalysts & 5Y drawdown for {SYM}", prompt: "For {SYM}, combine get_full_dossier_context, get_vsa_and_delivery_audit, get_stock_catalysts_and_news, and get_returns_and_drawdown into a complete institutional memo." },
@@ -64,6 +67,8 @@
       { title: "Institutional Conviction Check", desc: "FII/DII QoQ delta + 60D VSA delivery Z-score for {SYM}", prompt: "Check get_stock_profile_summary('{SYM}') shareholding shift, get_vsa_and_delivery_audit('{SYM}'), and get_11_screener_status('{SYM}')." },
       { title: "Pre-Buy TradePsych + Pivot", desc: "Behavioral sanity check + exact VCP pivot, SL & targets for {SYM}", prompt: "Run check_trade_psychology(symbol='{SYM}', action='BUY', horizon='swing'), get_11_screener_status('{SYM}'), and get_returns_and_drawdown('{SYM}', period='1y')." },
       { title: "Bear Case & Risk Stress Test", desc: "Altman-Z, debt, margin compression & Stage 4 breakdown risks for {SYM}", prompt: "Run run_rule_scan('{SYM}'), get_stock_profile_summary('{SYM}'), and get_stock_catalysts_and_news('{SYM}') focusing strictly on downside risks." },
+      { title: "Capex-to-Earnings Turnaround", desc: "Balance sheet CWIP expansion + cash flow + Reverse DCF for {SYM}", prompt: "For {SYM}, check get_stock_financials_screener('{SYM}', section='balance_sheet', live_refresh=True) for rising CWIP/fixed assets, cash_flow, and get_reverse_dcf('{SYM}')." },
+      { title: "Working Capital & Efficiency Audit", desc: "Debtor days, inventory days, cash conversion & ROCE trend for {SYM}", prompt: "Fetch get_stock_financials_screener('{SYM}', section='ratios', live_refresh=True) and summarize working capital days, debtor days, and ROCE trajectory." },
     ],
     compare: [
       { title: "Rival Battleground Showdown", desc: "Head-to-head Battleground, Reverse DCF & 5Y returns vs peers", prompt: "Run compare_stocks_battleground('{SYM},KEI,FINCABLES'), plus get_reverse_dcf and get_returns_and_drawdown on the top 2." },
@@ -76,6 +81,7 @@
       { title: "Volume Shockers + VSA", desc: "Verify today's top volume shockers for genuine delivery accumulation", prompt: "Take the top 5 volume shockers from run_technical_scans() and run get_vsa_and_delivery_audit on each to separate real accumulation from churn." },
       { title: "Battleground: Top 3 Confluence", desc: "Compare the top 3 Multi-Confluence setups side-by-side", prompt: "Run get_confluence_story_and_setups(limit=3) and run compare_stocks_battleground on those 3 symbols." },
       { title: "Sector Rotation: IT vs Pharma vs Auto", desc: "Compare relative strength across defensive vs cyclical sectors", prompt: "Run get_sector_radar(limit_per_sector=3) and summarize 1W, 1M, 3M, and 1Y rotation trends." },
+      { title: "All-Weather Winner (Fund + Tech + Val)", desc: "Battleground + 11-Screener + Reverse DCF winner among peers", prompt: "Run compare_stocks_battleground('{SYM},KEI,FINCABLES'), get_11_screener_status, and get_reverse_dcf on each to pick the best all-weather stock." },
     ],
     tax: [
       { title: "Tax Harvest + Fuzzy Swaps", desc: "STCG/LTCG tax liability, harvestable losses & rotation ideas", prompt: "Run audit_portfolio_health() and get_portfolio_tax_and_swaps(include_transactions=False) to match risk-flag holdings with tax-loss harvesting and Fuzzy Swaps." },
@@ -87,6 +93,7 @@
       { title: "Portfolio Earnings Guard", desc: "Check which holdings have earnings or corporate actions in 30D", prompt: "Cross-check my holdings from get_portfolio_and_watchlist() against get_events_and_earnings(days=30) and get_stock_catalysts_and_news." },
       { title: "Watchlist vs Quant Screeners", desc: "See which watchlist stocks pass 11-Screener or Fuzzy Strong Buy", prompt: "Pull my watchlist via get_portfolio_and_watchlist() and check get_11_screener_status + run_rule_scan on each watchlist stock." },
       { title: "Portfolio Overvaluation Trim Check", desc: "Flag holdings with negative DCF Margin of Safety & Stage 3/4", prompt: "Run audit_portfolio_health() and run_rule_scan on any holding showing negative DCF Margin of Safety." },
+      { title: "Pre-Earnings Distribution Guard", desc: "Holdings with 14D earnings checked for VSA distribution", prompt: "Match my holdings from get_portfolio_and_watchlist() against get_events_and_earnings(days=14) and run get_vsa_and_delivery_audit to spot pre-earnings distribution." },
     ],
     actions: [
       { title: "Generate 6-Page Dossier PDF", desc: "Build the 6-page Institutional Research Dossier PDF for {SYM}", prompt: "Generate the 6-page Institutional Research Dossier PDF for {SYM} using generate_stock_dossier_pdf." },
@@ -102,6 +109,9 @@
       { slash: "/profile", title: "Stock Profile (get_stock_profile_summary)", desc: "Fundamentals, Standard DCF, Altman-Z, Piotroski & shareholding for {SYM}", prompt: "Fetch get_stock_profile_summary for {SYM} including valuation, ROCE/ROE, debt, technicals, and shareholding." },
       { slash: "/dossier", title: "Full Dossier Context (get_full_dossier_context)", desc: "Combined Profile + DCF + Reverse DCF + Stage 1-4 for {SYM}", prompt: "Fetch get_full_dossier_context for {SYM} and summarize all sections concisely." },
       { slash: "/financials", title: "Screener.in Financials (get_stock_financials_screener)", desc: "Quarterly, Annual P&L, Balance Sheet, Cash Flow & Ratios for {SYM}", prompt: "Fetch get_stock_financials_screener(symbol='{SYM}', section='all', live_refresh=True) and summarize P&L, Balance Sheet, and Cash Flow trends." },
+      { title: "Screener.in: Balance Sheet & Debt", desc: "Reserves, borrowings, CWIP & fixed assets for {SYM}", prompt: "Fetch get_stock_financials_screener(symbol='{SYM}', section='balance_sheet', live_refresh=True) and analyze debt & CWIP." },
+      { title: "Screener.in: Cash Flow & Capex", desc: "Operating cash flow vs investing capex & FCF for {SYM}", prompt: "Fetch get_stock_financials_screener(symbol='{SYM}', section='cash_flow', live_refresh=True) and summarize CFO & capex." },
+      { title: "Screener.in: Working Capital Ratios", desc: "Debtor days, inventory days, cash conversion & ROCE for {SYM}", prompt: "Fetch get_stock_financials_screener(symbol='{SYM}', section='ratios', live_refresh=True) and summarize efficiency ratios." },
       { slash: "/pdf", title: "Generate Dossier PDF (generate_stock_dossier_pdf)", desc: "Generate 6-page Institutional Dossier or 1-page Tear Sheet for {SYM}", prompt: "Run generate_stock_dossier_pdf(symbol='{SYM}', format='full') and return the file details." },
       { slash: "/quant_screener", title: "Quant Screener (run_quant_screener)", desc: "Hybrid / Bottom-Up / Top-Down + Value / Growth / Contra scan", prompt: "Run run_quant_screener(strategy='hybrid', style='all', limit=15) and group results by matched investment style." },
       { title: "Quant Screener: Bottom-Up Growth", desc: "High-growth quality stocks via bottom-up strategy", prompt: "Run run_quant_screener(strategy='bottom_up', style='growth', limit=15)." },
@@ -113,10 +123,15 @@
       { title: "11-Screener: Stage 2 Uptrends", desc: "Weinstein Stage 2 advancing leaders across NSE 500", prompt: "Run run_11_quant_screener(screener='stage2', limit=20)." },
       { title: "11-Screener: Pocket Pivots", desc: "Institutional volume pocket pivot breakouts", prompt: "Run run_11_quant_screener(screener='pocket_pivot', limit=20)." },
       { title: "11-Screener: High Tight Flag", desc: "Explosive momentum High Tight Flag candidates", prompt: "Run run_11_quant_screener(screener='high_tight_flag', limit=15)." },
+      { title: "11-Screener: Three Weeks Tight (3WT)", desc: "Tight institutional consolidation 3-weeks-tight bases", prompt: "Run run_11_quant_screener(screener='three_weeks_tight', limit=15)." },
+      { title: "11-Screener: Episodic Pivot (EP)", desc: "High-volume earnings/catalyst gap-up pivots", prompt: "Run run_11_quant_screener(screener='episodic_pivot', limit=15)." },
+      { title: "11-Screener: RS Line New High", desc: "Stocks whose relative strength line vs Nifty hit a new high", prompt: "Run run_11_quant_screener(screener='rs_line_new_high', limit=20)." },
       { slash: "/rule_scan", title: "Fuzzy Rule Scan (run_rule_scan)", desc: "Fuzzy Logic rating & triggered rules for {SYM} or Strong Buy list", prompt: "Run run_rule_scan(symbol='{SYM}') and also show top 10 Strong Buy stocks from run_rule_scan(rating_class='Strong Buy', limit=10)." },
       { slash: "/nl_scan", title: "NL Rule Scanner (run_nl_rule_scanner)", desc: "Plain-English AI scan across Nifty 500 (RSI, PE, Volume, 52W)", prompt: "Run run_nl_rule_scanner(prompt='Scan for mid-cap stocks with RSI below 35', limit=15)." },
       { title: "NL Scan: Large-Cap Near 52W Low", desc: "Find large-cap value stocks trading near 52-week lows", prompt: "Run run_nl_rule_scanner(prompt='Find large cap stocks near their 52-week low', limit=15)." },
       { title: "NL Scan: Debt-Free High ROE", desc: "Screen for quality debt-free stocks with strong ROE", prompt: "Run run_nl_rule_scanner(condition_type='COMBO_VALUE_REVERSAL', operator='<', value='35', universe='all', limit=15)." },
+      { title: "NL Scan: High Dividend + Low P/E", desc: "Defensive income value stocks with dividend yield > 2%", prompt: "Run run_nl_rule_scanner(prompt='Scan for stocks with dividend yield above 2% and PE below 20', limit=15)." },
+      { title: "NL Scan: High Volume + RSI Reversal", desc: "Stocks bouncing from oversold RSI on surging volume", prompt: "Run run_nl_rule_scanner(prompt='Find stocks with RSI below 40 and volume above 2x average', limit=15)." },
       { slash: "/custom_screens", title: "Custom Screens (get_saved_custom_screens)", desc: "List your saved Custom Screens Builder rules", prompt: "Show all saved screens from get_saved_custom_screens()." },
       { slash: "/external_screens", title: "Screener.in Screens (get_external_screener_screens)", desc: "List or preview your saved Screener.in screens", prompt: "Fetch my saved Screener.in screens using get_external_screener_screens()." },
       { slash: "/tech_scans", title: "Technical Scans (run_technical_scans)", desc: "52W High breakouts, Volume/Delivery shockers, Golden Cross", prompt: "Run run_technical_scans(limit_per_category=10) and summarize the strongest setups." },
@@ -124,6 +139,8 @@
       { slash: "/fii_dii", title: "Smart Money FII/DII (get_smart_money_fii_dii)", desc: "NSE 500 QoQ FII, DII, Combined or Both buying radar", prompt: "Run get_smart_money_fii_dii(mode='fii', opportunity_filter='EARLY', limit=15) and list top early opportunities." },
       { title: "Smart Money: Both FII + DII Buying", desc: "Stocks where BOTH FIIs and DIIs increased stakes QoQ", prompt: "Run get_smart_money_fii_dii(mode='both', opportunity_filter='ALL', limit=20)." },
       { title: "Smart Money: DII Early Accumulation", desc: "Domestic institutional early accumulation leaders", prompt: "Run get_smart_money_fii_dii(mode='dii', opportunity_filter='EARLY', limit=15)." },
+      { title: "Smart Money: Breakout Stage (FII/DII)", desc: "Institutional buying stocks already in breakout (+8% to +25%)", prompt: "Run get_smart_money_fii_dii(mode='combined', opportunity_filter='BREAKOUT', limit=15)." },
+      { title: "Smart Money: Extended Warning", desc: "Overextended FII/DII stocks (>+25% or RSI > 72) to avoid chasing", prompt: "Run get_smart_money_fii_dii(mode='combined', opportunity_filter='EXTENDED', limit=15)." },
       { slash: "/divergence", title: "Index Divergence Radar (get_smart_money_and_divergence)", desc: "Relative divergence vs Nifty 50 + VCP/CANSLIM leaders", prompt: "Run get_smart_money_and_divergence(window=10, limit=15)." },
       { slash: "/vsa", title: "VSA & Delivery Audit (get_vsa_and_delivery_audit)", desc: "Volume Spread Analysis, Delivery Z-score, POC & bulk deals for {SYM}", prompt: "Run get_vsa_and_delivery_audit for {SYM} and summarize VSA pattern, POC, and delivery Z-score." },
       { slash: "/movers", title: "Market Movers (get_market_movers)", desc: "Today's top gainers, losers, indices & breadth", prompt: "Fetch today's market movers, indices, and breadth via get_market_movers()." },
@@ -576,7 +593,7 @@
               <strong style="font-size:14px;">📚 Prompts &amp; /Slash Commands</strong>
               <button type="button" class="aq-cp-mob-pill" onclick="window.aqCopilotToggleMobSheet(false)">✕</button>
             </div>
-            <input type="text" id="${prefix}-tpl-search" class="aq-cp-tpl-search" style="width:100%;" placeholder="🔍 Search 85+ prompts..." value="${escHtml(state.tplQuery)}" oninput="window.aqCopilotFilterTemplates('${prefix}', this.value)" />
+            <input type="text" id="${prefix}-tpl-search" class="aq-cp-tpl-search" style="width:100%;" placeholder="🔍 Search 140+ prompts..." value="${escHtml(state.tplQuery)}" oninput="window.aqCopilotFilterTemplates('${prefix}', this.value)" />
             <div class="aq-cp-cat-strip">${catsHtml}</div>
             <div class="aq-cp-mob-sheet-list">${chipsHtml}</div>
           </div>
@@ -659,7 +676,7 @@
         ${state.templatesCollapsed ? "" : `
           <div class="aq-cp-tpl-toolbar">
             <div class="aq-cp-cat-strip">${catsHtml}</div>
-            <input type="text" id="${prefix}-tpl-search" class="aq-cp-tpl-search" placeholder="🔍 Search 85+ prompts..." value="${escHtml(state.tplQuery)}" oninput="window.aqCopilotFilterTemplates('${prefix}', this.value)" />
+            <input type="text" id="${prefix}-tpl-search" class="aq-cp-tpl-search" placeholder="🔍 Search 140+ prompts..." value="${escHtml(state.tplQuery)}" oninput="window.aqCopilotFilterTemplates('${prefix}', this.value)" />
           </div>
           <div class="aq-cp-tpl-grid">${chipsHtml}</div>
         `}
