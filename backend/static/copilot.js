@@ -384,7 +384,7 @@
           <div class="aq-cp-ctx-row">
             ${ctxPill}
             <div class="aq-cp-sym-picker" style="position: relative;">
-              <input type="text" id="${prefix}-sym-input" placeholder="Search stock (e.g. Polycab)" autocomplete="off" value="${escHtml(state.activeSymbol)}" oninput="window.aqCopilotSuggest('${prefix}', this.value)" onkeydown="if(event.key==='Enter'){window.aqCopilotSetSymbol(this.value)}" />
+              <input type="text" id="${prefix}-sym-input" placeholder="Stock (e.g. POLYCAB)" autocomplete="off" value="${escHtml(state.activeSymbol)}" oninput="window.aqCopilotSuggest('${prefix}', this.value)" onkeydown="if(event.key==='Enter'){window.aqCopilotSetSymbol(this.value)}" />
               <button type="button" onclick="window.aqCopilotSetSymbol(document.getElementById('${prefix}-sym-input').value)">Set</button>
               <div id="${prefix}-sym-ac" class="aq-cp-sym-ac" style="display:none;"></div>
             </div>
@@ -412,7 +412,7 @@
 
         <div class="aq-cp-composer" style="position: relative;">
           <div id="${prefix}-slash" class="aq-cp-slash-menu" style="display:none;"></div>
-          <textarea id="${prefix}-input" rows="2" placeholder="Type / for Slash Prompts, or ask anything about stocks, portfolio, sectors..." oninput="window.aqCopilotHandleInput('${prefix}', this.value)" onkeydown="window.aqCopilotHandleKey(event, '${prefix}')">${escHtml(draftVal)}</textarea>
+          <textarea id="${prefix}-input" rows="1" placeholder="Type / for Slash Prompts, or ask anything about stocks, portfolio, sectors..." oninput="window.aqCopilotHandleInput('${prefix}', this.value)" onkeydown="window.aqCopilotHandleKey(event, '${prefix}')">${escHtml(draftVal)}</textarea>
           <button type="button" class="aq-cp-send-btn" ${state.loading ? "disabled" : ""} onclick="window.aqCopilotSend('${prefix}')">${state.loading ? "Running..." : "Ask AI"}</button>
         </div>
       </div>
@@ -443,7 +443,7 @@
           title: `📊 ${sym} 5Y Target Scenarios (CMP ₹${cmp.toLocaleString("en-IN")})`,
           type: "bar",
           data: {
-            labels: ["CMP Today", `Bear (${sc.bear?.cagr_pct ?? ""}%/yr)`, `Base (${sc.base?.cagr_pct ?? ""}%/yr)`, `Bull (${sc.bull?.cagr_pct ?? ""}%/yr)`],
+            labels: ["CMP", `Bear ${sc.bear?.cagr_pct ?? ""}%`, `Base ${sc.base?.cagr_pct ?? ""}%`, `Bull ${sc.bull?.cagr_pct ?? ""}%`],
             datasets: [{
               label: "Price (₹)",
               data: [cmp, Number(sc.bear?.future_price || 0), Number(sc.base?.future_price || 0), Number(sc.bull?.future_price || 0)],
@@ -761,6 +761,7 @@
           options: {
             responsive: true,
             maintainAspectRatio: false,
+            layout: { padding: { bottom: 6 } },
             plugins: {
               legend: {
                 display: (spec.data.datasets || []).length > 1,
@@ -1002,6 +1003,7 @@
   window.aqCopilotClearChat = function () {
     if ("speechSynthesis" in window) window.speechSynthesis.cancel();
     state.speakingIdx = null;
+    state.templatesCollapsed = false;
     state.messages = DEFAULT_WELCOME.slice();
     saveMessages(state.messages);
     renderAll();
