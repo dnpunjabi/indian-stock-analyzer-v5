@@ -23831,6 +23831,13 @@ class CopilotChatRequest(BaseModel):
     active_symbol: Optional[str] = None
 
 
+class CopilotThreadSaveRequest(BaseModel):
+    id: Optional[str] = None
+    title: str
+    active_symbol: Optional[str] = None
+    messages: List[dict] = []
+
+
 @app.post("/api/copilot/chat")
 async def copilot_chat_endpoint(data: CopilotChatRequest):
     """Runs ApexQuant AI Copilot (Gemini Function Calling + 35 deterministic tools)."""
@@ -23845,6 +23852,89 @@ async def copilot_chat_endpoint(data: CopilotChatRequest):
     except Exception as e:
         logger.error(f"Copilot chat error: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail=f"Copilot error: {str(e)}")
+
+
+@app.post("/api/copilot/chat/stream")
+async def copilot_chat_stream_endpoint(data: CopilotChatRequest):
+    """Streams live tool-execution events and final reply via Server-Sent Events (SSE)."""
+    import queue as _queue
+    import threading as _threading
+    from fastapi.responses import StreamingResponse
+    from backend.copilot_engine import run_copilot_chat
+
+    ev_queue: "_queue.Queue[Optional[dict]]" = _queue.Queue()
+
+    def _worker():
+        try:
+            res = run_copilot_chat(
+                data.message,
+                data.history,
+                data.active_symbol,
+                on_event=lambda ev: ev_queue.put(ev),
+            )
+            ev_queue.put({"type": "final", "data": res})
+        except Exception as exc:
+            logger.error(f"Copilot stream error: {exc}", exc_info=True)
+            ev_queue.put({"type": "error", "detail": f"Copilot error: {exc}"})
+        finally:
+            ev_queue.put(None)
+
+    _threading.Thread(target=_worker, daemon=True).start()
+
+    async def _event_gen():
+        while True:
+            try:
+                item = ev_queue.get_nowait()
+            except _queue.Empty:
+                await asyncio.sleep(0.05)
+                continue
+            if item is None:
+                break
+            yield f"data: {json.dumps(item, default=str)}\n\n"
+
+    return StreamingResponse(
+        _event_gen(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+            "Connection": "keep-alive",
+        },
+    )
+
+
+@app.get("/api/copilot/threads")
+async def copilot_list_threads_endpoint(limit: int = 20):
+    from backend.copilot_engine import list_copilot_threads
+    return {"threads": await asyncio.to_thread(list_copilot_threads, limit)}
+
+
+@app.get("/api/copilot/threads/{thread_id}")
+async def copilot_get_thread_endpoint(thread_id: str):
+    from backend.copilot_engine import get_copilot_thread
+    thread = await asyncio.to_thread(get_copilot_thread, thread_id)
+    if not thread:
+        raise HTTPException(status_code=404, detail="Thread not found")
+    return thread
+
+
+@app.post("/api/copilot/threads")
+async def copilot_save_thread_endpoint(data: CopilotThreadSaveRequest):
+    from backend.copilot_engine import save_copilot_thread
+    return await asyncio.to_thread(
+        save_copilot_thread,
+        data.id,
+        data.title,
+        data.active_symbol,
+        data.messages,
+    )
+
+
+@app.delete("/api/copilot/threads/{thread_id}")
+async def copilot_delete_thread_endpoint(thread_id: str):
+    from backend.copilot_engine import delete_copilot_thread
+    deleted = await asyncio.to_thread(delete_copilot_thread, thread_id)
+    return {"deleted": deleted}
 
 
 static_dir = os.path.join(os.path.dirname(__file__), "static")

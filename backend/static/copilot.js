@@ -156,10 +156,62 @@
     spotlightOpen: false,
     spotlightHasTurn: false,
     loading: false,
+    liveStatus: "Running ApexQuant tools...",
+    liveSteps: [],
+    threadId: `thr_${Date.now().toString(36)}`,
+    threadsList: [],
+    historyOpen: false,
+    showBriefingBanner: false,
     speakingIdx: null,
     activeSymbol: "",
     messages: loadSavedMessages(),
   };
+
+  function todayIstStr() {
+    try {
+      const now = new Date();
+      const istMs = now.getTime() + 5.5 * 3600 * 1000;
+      return new Date(istMs).toISOString().slice(0, 10);
+    } catch (_e) {
+      return new Date().toISOString().slice(0, 10);
+    }
+  }
+
+  function refreshBriefingBadge() {
+    const today = todayIstStr();
+    let seen = "";
+    try { seen = localStorage.getItem("aq_cp_briefing_seen_date") || ""; } catch (_e) {}
+    const unread = seen !== today;
+    state.showBriefingBanner = unread;
+    const badge = document.getElementById("aq-cp-fab-badge");
+    if (badge) badge.style.display = unread ? "inline-flex" : "none";
+  }
+
+  function markBriefingSeen() {
+    try { localStorage.setItem("aq_cp_briefing_seen_date", todayIstStr()); } catch (_e) {}
+    state.showBriefingBanner = false;
+    const badge = document.getElementById("aq-cp-fab-badge");
+    if (badge) badge.style.display = "none";
+  }
+
+  function buildLiveTickerHtml() {
+    const stepsHtml = (state.liveSteps || [])
+      .map((s) => {
+        const argTag = (s.args && (s.args.symbol || s.args.symbols || s.args.screener || s.args.mode)) || "";
+        const lbl = argTag ? `${s.tool} (${String(argTag).slice(0, 16)})` : s.tool;
+        if (s.status === "running") {
+          return `<span class="aq-cp-live-step">⚙️ ${escHtml(lbl)}...</span>`;
+        }
+        return `<span class="aq-cp-live-step ${s.ok ? "ok" : "err"}">${s.ok ? "✓" : "✕"} ${escHtml(lbl)}</span>`;
+      })
+      .join("");
+    return `<div class="aq-cp-msg-row assistant">
+      <div class="aq-cp-bubble assistant loading">
+        <div class="aq-cp-live-status">⏳ ${escHtml(state.liveStatus || "Running ApexQuant tools...")}</div>
+        ${stepsHtml ? `<div class="aq-cp-live-steps">${stepsHtml}</div>` : ""}
+      </div>
+    </div>`;
+  }
 
   function escHtml(str) {
     return String(str || "")
@@ -348,6 +400,7 @@
           <div class="aq-cp-action-bar">
             <button type="button" class="aq-cp-act-btn" id="${prefix}-copy-${idx}" onclick="window.aqCopilotCopyMsg(${idx}, '${prefix}-copy-${idx}')">📋 Copy</button>
             <button type="button" class="aq-cp-act-btn ${isSpeaking ? "active" : ""}" onclick="window.aqCopilotSpeakMsg(${idx})">${isSpeaking ? "⏹ Stop" : "🔊 Listen"}</button>
+            <button type="button" class="aq-cp-act-btn" onclick="window.aqCopilotPrintMemo(${idx}, '${prefix}')">📄 PDF</button>
             ${regenBtn}
             ${rawToggleBtn}
           </div>`;
@@ -391,11 +444,42 @@
           </div>
           <div class="aq-cp-header-actions">
             <button type="button" class="aq-cp-clear-btn" onclick="window.aqCopilotToggleTemplates()" title="Show/Hide workflow templates">${state.templatesCollapsed ? "📚 Templates ▾" : "📚 Hide Templates ▴"}</button>
+            <div class="aq-cp-history-wrap">
+              <button type="button" class="aq-cp-clear-btn" onclick="window.aqCopilotToggleHistory('${prefix}')" title="Saved Research Threads (SQLite)">🕒 History${state.threadsList.length ? ` (${state.threadsList.length})` : ""} ▾</button>
+              ${state.historyOpen ? `
+                <div class="aq-cp-history-menu">
+                  <div class="aq-cp-history-hdr">
+                    <span>Saved Research Threads</span>
+                    <button type="button" class="aq-cp-history-del" onclick="window.aqCopilotToggleHistory('${prefix}')">✕</button>
+                  </div>
+                  ${state.threadsList.length
+                    ? state.threadsList
+                        .map(
+                          (t) => `<div class="aq-cp-history-item ${t.id === state.threadId ? "active" : ""}" onclick="window.aqCopilotLoadThread('${escHtml(t.id)}')">
+                            <div style="min-width:0; flex:1;">
+                              <div class="aq-cp-history-title">${escHtml(t.title)}</div>
+                              <div class="aq-cp-history-meta">${t.active_symbol ? `${escHtml(t.active_symbol)} · ` : ""}${t.message_count || 0} msgs · ${escHtml(t.updated_at || "")}</div>
+                            </div>
+                            <button type="button" class="aq-cp-history-del" title="Delete thread" onclick="event.stopPropagation(); window.aqCopilotDeleteThread('${escHtml(t.id)}')">🗑️</button>
+                          </div>`
+                        )
+                        .join("")
+                    : `<div style="font-size:12px; color:#94a3b8; padding:8px;">No saved research threads yet. Ask a question to save automatically!</div>`}
+                </div>
+              ` : ""}
+            </div>
             <button type="button" class="aq-cp-clear-btn" onclick="window.aqCopilotExportMd()" title="Download chat as Markdown">⬇️ Export</button>
             <button type="button" class="aq-cp-clear-btn" onclick="window.aqCopilotClearChat()" title="Clear chat messages">🗑️ Clear</button>
             <button type="button" class="aq-cp-clear-btn" onclick="window.aqCopilotResetChat()" title="Start a new chat">New Chat</button>
           </div>
         </div>
+
+        ${state.showBriefingBanner && state.messages.length <= 1 ? `
+          <div class="aq-cp-briefing-banner">
+            <span>☀️ <strong>Morning Command Briefing</strong> — Check overnight alerts, portfolio risk flags &amp; market pulse.</span>
+            <button type="button" class="aq-cp-briefing-btn" onclick="window.aqCopilotRunBriefing()">Run Briefing →</button>
+          </div>
+        ` : ""}
 
         ${state.templatesCollapsed ? "" : `
           <div class="aq-cp-tpl-toolbar">
@@ -407,7 +491,7 @@
 
         <div id="${prefix}-thread" class="aq-cp-thread">
           ${msgsHtml}
-          ${state.loading ? '<div class="aq-cp-msg-row assistant"><div class="aq-cp-bubble assistant loading">⏳ Running ApexQuant tools &amp; synthesizing grounded response...</div></div>' : ""}
+          ${state.loading ? buildLiveTickerHtml() : ""}
         </div>
 
         <div class="aq-cp-composer" style="position: relative;">
@@ -1000,10 +1084,140 @@
     URL.revokeObjectURL(url);
   };
 
+  async function loadThreadsFromServer() {
+    try {
+      const resp = await fetch("/api/copilot/threads?limit=20");
+      if (!resp.ok) return;
+      const data = await resp.json();
+      if (Array.isArray(data.threads)) {
+        state.threadsList = data.threads;
+        renderAll();
+      }
+    } catch (_e) {}
+  }
+
+  async function syncThreadToServer() {
+    const userMsgs = state.messages.filter((m) => m.role === "user");
+    if (userMsgs.length === 0) return;
+    const title = String(userMsgs[0].text || "Research Thread").replace(/\s+/g, " ").trim().slice(0, 60);
+    try {
+      const resp = await fetch("/api/copilot/threads", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: state.threadId,
+          title,
+          active_symbol: state.activeSymbol || null,
+          messages: state.messages,
+        }),
+      });
+      if (resp.ok) {
+        loadThreadsFromServer();
+      }
+    } catch (_e) {}
+  }
+
+  window.aqCopilotToggleHistory = function () {
+    state.historyOpen = !state.historyOpen;
+    if (state.historyOpen) loadThreadsFromServer();
+    renderAll();
+  };
+
+  window.aqCopilotLoadThread = async function (threadId) {
+    try {
+      const resp = await fetch(`/api/copilot/threads/${encodeURIComponent(threadId)}`);
+      if (!resp.ok) return;
+      const t = await resp.json();
+      if (Array.isArray(t.messages) && t.messages.length > 0) {
+        state.threadId = t.id;
+        state.activeSymbol = t.active_symbol || "";
+        state.messages = t.messages;
+        state.templatesCollapsed = true;
+        state.historyOpen = false;
+        saveMessages(state.messages);
+        renderAll();
+      }
+    } catch (_e) {}
+  };
+
+  window.aqCopilotDeleteThread = async function (threadId) {
+    try {
+      await fetch(`/api/copilot/threads/${encodeURIComponent(threadId)}`, { method: "DELETE" });
+      state.threadsList = state.threadsList.filter((t) => t.id !== threadId);
+      renderAll();
+    } catch (_e) {}
+  };
+
+  window.aqCopilotRunBriefing = function () {
+    markBriefingSeen();
+    _dispatchMessage("Run audit_portfolio_health, get_alerts_summary, and get_market_movers to give me a concise Morning Command Briefing.");
+  };
+
+  window.aqCopilotPrintMemo = function (idx, prefix) {
+    const m = state.messages[idx];
+    if (!m) return;
+    const specs = extractChartSpecs(m.tools_used || []);
+    const chartImgs = specs
+      .map((spec, cIdx) => {
+        const canvas = document.getElementById(`${prefix}-chart-${idx}-${cIdx}`);
+        if (!canvas || typeof canvas.toDataURL !== "function") return "";
+        try {
+          const url = canvas.toDataURL("image/png");
+          return `<div class="memo-chart"><div class="memo-chart-title">${escHtml(spec.title)}</div><img src="${url}" /></div>`;
+        } catch (_e) {
+          return "";
+        }
+      })
+      .filter(Boolean)
+      .join("");
+
+    const toolsPills = (m.tools_used || [])
+      .map((t) => `<span class="memo-pill">${escHtml(t.tool)}</span>`)
+      .join(" ");
+
+    const html = `<!doctype html><html><head><meta charset="utf-8"><title>ApexQuant Research Memo</title>
+      <style>
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #0f172a; margin: 28px; line-height: 1.5; font-size: 12.5px; }
+        .memo-hdr { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 2px solid #0284c7; padding-bottom: 10px; margin-bottom: 16px; }
+        .memo-brand { font-size: 18px; font-weight: 800; color: #0f172a; }
+        .memo-sub { font-size: 11px; color: #475569; }
+        h1, h2, h3, h4 { color: #0f172a; margin: 12px 0 6px; }
+        table { width: 100%; border-collapse: collapse; margin: 10px 0; font-size: 11px; }
+        th, td { border: 1px solid #cbd5e1; padding: 6px 8px; text-align: left; }
+        th { background: #e0f2fe; font-weight: 700; }
+        .memo-charts { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; margin-top: 14px; }
+        .memo-chart { border: 1px solid #cbd5e1; border-radius: 8px; padding: 8px; page-break-inside: avoid; }
+        .memo-chart-title { font-size: 11px; font-weight: 700; margin-bottom: 4px; }
+        .memo-chart img { width: 100%; height: auto; }
+        .memo-tools { margin-top: 14px; padding-top: 8px; border-top: 1px solid #cbd5e1; font-size: 10.5px; color: #475569; }
+        .memo-pill { display: inline-block; background: #f1f5f9; border: 1px solid #cbd5e1; border-radius: 999px; padding: 2px 7px; margin: 2px; }
+        @media print { body { margin: 14px; } }
+      </style></head><body>
+      <div class="memo-hdr">
+        <div><div class="memo-brand">ApexQuant Institutional Research Memo</div><div class="memo-sub">Grounded in Live Quantitative Tools${state.activeSymbol ? ` · Context: ${escHtml(state.activeSymbol)}` : ""}</div></div>
+        <div class="memo-sub">${escHtml(new Date().toLocaleString())}</div>
+      </div>
+      <div>${renderMarkdown(m.text)}</div>
+      ${chartImgs ? `<div class="memo-charts">${chartImgs}</div>` : ""}
+      ${toolsPills ? `<div class="memo-tools"><strong>Verified Tools:</strong> ${toolsPills}</div>` : ""}
+      </body></html>`;
+
+    const w = window.open("", "_blank", "width=960,height=760");
+    if (w) {
+      w.document.open();
+      w.document.write(html);
+      w.document.close();
+      w.focus();
+      setTimeout(() => { try { w.print(); } catch (_e) {} }, 350);
+    }
+  };
+
   window.aqCopilotClearChat = function () {
     if ("speechSynthesis" in window) window.speechSynthesis.cancel();
     state.speakingIdx = null;
     state.templatesCollapsed = false;
+    state.historyOpen = false;
+    state.threadId = `thr_${Date.now().toString(36)}`;
     state.messages = DEFAULT_WELCOME.slice();
     saveMessages(state.messages);
     renderAll();
@@ -1013,6 +1227,8 @@
     if ("speechSynthesis" in window) window.speechSynthesis.cancel();
     state.speakingIdx = null;
     state.templatesCollapsed = false;
+    state.historyOpen = false;
+    state.threadId = `thr_${Date.now().toString(36)}`;
     state.messages = [
       {
         role: "assistant",
@@ -1025,6 +1241,7 @@
   };
 
   async function _dispatchMessage(msg) {
+    markBriefingSeen();
     const history = state.messages
       .filter((m) => m.role === "user" || m.role === "assistant")
       .slice(-8)
@@ -1032,30 +1249,91 @@
 
     state.messages.push({ role: "user", text: msg });
     state.templatesCollapsed = true;
+    state.historyOpen = false;
+    state.liveStatus = "Selecting ApexQuant tools...";
+    state.liveSteps = [];
     saveMessages(state.messages);
     state.loading = true;
     renderAll();
 
     try {
-      const resp = await fetch("/api/copilot/chat", {
+      const reqBody = JSON.stringify({
+        message: msg,
+        history,
+        active_symbol: state.activeSymbol || null,
+      });
+
+      let finalData = null;
+      const resp = await fetch("/api/copilot/chat/stream", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          message: msg,
-          history,
-          active_symbol: state.activeSymbol || null,
-        }),
+        body: reqBody,
       });
-      const data = await resp.json();
+
       if (!resp.ok) {
-        throw new Error(data.detail || `HTTP ${resp.status}`);
+        const errData = await resp.json().catch(() => ({}));
+        throw new Error(errData.detail || `HTTP ${resp.status}`);
       }
+
+      if (resp.body && typeof resp.body.getReader === "function") {
+        const reader = resp.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const chunks = buffer.split("\n\n");
+          buffer = chunks.pop() || "";
+          for (const chunk of chunks) {
+            const line = chunk.trim();
+            if (!line.startsWith("data:")) continue;
+            try {
+              const ev = JSON.parse(line.slice(5).trim());
+              if (ev.type === "status") {
+                state.liveStatus = ev.message || "Processing...";
+                renderAll();
+              } else if (ev.type === "tool_start") {
+                state.liveStatus = `Calling ${ev.tool}...`;
+                state.liveSteps.push({ tool: ev.tool, args: ev.args || {}, status: "running", ok: true });
+                renderAll();
+              } else if (ev.type === "tool_done") {
+                const idx = [...state.liveSteps].reverse().findIndex((s) => s.tool === ev.tool && s.status === "running");
+                if (idx !== -1) {
+                  const realIdx = state.liveSteps.length - 1 - idx;
+                  state.liveSteps[realIdx].status = "done";
+                  state.liveSteps[realIdx].ok = !!ev.ok;
+                }
+                renderAll();
+              } else if (ev.type === "final") {
+                finalData = ev.data;
+              } else if (ev.type === "error") {
+                throw new Error(ev.detail || "Streaming error");
+              }
+            } catch (parseErr) {
+              if (parseErr && parseErr.message && parseErr.message.includes("Streaming error")) throw parseErr;
+            }
+          }
+        }
+      }
+
+      if (!finalData) {
+        const fallbackResp = await fetch("/api/copilot/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: reqBody,
+        });
+        finalData = await fallbackResp.json();
+        if (!fallbackResp.ok) throw new Error(finalData.detail || `HTTP ${fallbackResp.status}`);
+      }
+
       state.messages.push({
         role: "assistant",
-        text: data.reply || "Completed.",
-        tools_used: data.tools_used || [],
-        followups: Array.isArray(data.followups) ? data.followups : [],
+        text: finalData.reply || "Completed.",
+        tools_used: finalData.tools_used || [],
+        followups: Array.isArray(finalData.followups) ? finalData.followups : [],
       });
+      syncThreadToServer();
     } catch (err) {
       state.messages.push({
         role: "assistant",
@@ -1064,6 +1342,7 @@
       });
     } finally {
       state.loading = false;
+      state.liveSteps = [];
       saveMessages(state.messages);
       renderAll();
     }
@@ -1197,7 +1476,7 @@
         resultHtml += `<div class="aq-cp-msg-row user"><div class="aq-cp-bubble user">${escHtml(lastUser.text)}</div></div>`;
       }
       if (state.loading) {
-        resultHtml += `<div class="aq-cp-msg-row assistant"><div class="aq-cp-bubble assistant loading">⏳ Running ApexQuant tools &amp; synthesizing grounded response...</div></div>`;
+        resultHtml += buildLiveTickerHtml();
       } else if (lastMsg && lastMsg.role === "assistant") {
         const fups = Array.isArray(lastMsg.followups) ? lastMsg.followups : [];
         const fupHtml = fups.length
@@ -1269,6 +1548,8 @@
 
   document.addEventListener("DOMContentLoaded", function () {
     initDrawerResizer();
+    refreshBriefingBadge();
+    loadThreadsFromServer();
     document.addEventListener("keydown", function (e) {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();

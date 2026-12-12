@@ -10,12 +10,16 @@ import inspect
 import json
 import os
 import re
+import sqlite3
 import time
+import uuid
+from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import requests
 
 import backend.mcp_server as mcp_srv
+from backend.agent import DATABASE_PATH
 from backend.llm_config import (
     _get_gemini_keys_pool,
     _mask_key,
@@ -338,17 +342,26 @@ def run_copilot_chat(
     history: Optional[List[Dict[str, str]]] = None,
     active_symbol: Optional[str] = None,
     max_steps: int = 6,
+    on_event: Optional[Callable[[Dict[str, Any]], None]] = None,
 ) -> Dict[str, Any]:
     """
-    Runs a grounded multi-step Gemini Function Calling loop against ApexQuant's 34 tools.
+    Runs a grounded multi-step Gemini Function Calling loop against ApexQuant's 35 tools.
     Returns:
       {
         "status": "success" | "error",
         "reply": str,
         "tools_used": [{"tool": str, "args": dict, "ok": bool, "data": any}],
+        "followups": [str],
         "steps": int
       }
     """
+    def _emit(ev: Dict[str, Any]) -> None:
+        if on_event:
+            try:
+                on_event(ev)
+            except Exception:
+                pass
+
     user_msg = (message or "").strip()
     if not user_msg:
         return {"status": "error", "reply": "Please enter a question or select a workflow template.", "tools_used": [], "steps": 0}
@@ -374,6 +387,11 @@ def run_copilot_chat(
     tools_used: List[Dict[str, Any]] = []
 
     for step in range(1, max_steps + 1):
+        _emit({
+            "type": "status",
+            "message": "Selecting ApexQuant tools..." if step == 1 else "Synthesizing grounded response...",
+            "step": step,
+        })
         resp_json = _call_gemini_with_tools(contents, declarations)
         candidates = resp_json.get("candidates") or []
         if not candidates:
@@ -405,6 +423,7 @@ def run_copilot_chat(
         for fc in fn_calls:
             t_name = fc.get("name", "")
             t_args = fc.get("args") or {}
+            _emit({"type": "tool_start", "tool": t_name, "args": t_args, "step": step})
             fn = callables.get(t_name)
             if not fn:
                 tool_out: Any = {"error": f"Unknown tool '{t_name}'"}
@@ -417,6 +436,7 @@ def run_copilot_chat(
                     tool_out = {"error": f"Tool '{t_name}' failed: {e}"}
                     ok = False
 
+            _emit({"type": "tool_done", "tool": t_name, "args": t_args, "ok": ok, "step": step})
             compact = _compact_tool_payload(tool_out)
             tools_used.append({
                 "tool": t_name,
@@ -439,3 +459,112 @@ def run_copilot_chat(
         "tools_used": tools_used,
         "steps": max_steps,
     }
+
+
+# ---------------------------------------------------------------------------
+# SQLite Persistence for Saved Copilot Research Threads
+# ---------------------------------------------------------------------------
+def _ist_now_str() -> str:
+    ist = timezone(timedelta(hours=5, minutes=30))
+    return datetime.now(ist).strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _ensure_threads_table(conn: sqlite3.Connection) -> None:
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS copilot_threads (
+            id TEXT PRIMARY KEY,
+            title TEXT NOT NULL,
+            active_symbol TEXT,
+            messages_json TEXT NOT NULL,
+            message_count INTEGER NOT NULL DEFAULT 0,
+            updated_at TEXT NOT NULL
+        )
+        """
+    )
+
+
+def save_copilot_thread(
+    thread_id: Optional[str],
+    title: str,
+    active_symbol: Optional[str],
+    messages: List[Dict[str, Any]],
+) -> Dict[str, Any]:
+    tid = (thread_id or "").strip() or f"thr_{uuid.uuid4().hex[:12]}"
+    clean_title = (title or "Untitled Research").strip()[:80]
+    trimmed_msgs = (messages or [])[-30:]
+    payload_json = json.dumps(trimmed_msgs, default=str)
+    now_str = _ist_now_str()
+
+    os.makedirs(os.path.dirname(DATABASE_PATH), exist_ok=True)
+    with sqlite3.connect(DATABASE_PATH, timeout=15.0) as conn:
+        _ensure_threads_table(conn)
+        conn.execute(
+            """
+            INSERT INTO copilot_threads (id, title, active_symbol, messages_json, message_count, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+                title = excluded.title,
+                active_symbol = excluded.active_symbol,
+                messages_json = excluded.messages_json,
+                message_count = excluded.message_count,
+                updated_at = excluded.updated_at
+            """,
+            (tid, clean_title, (active_symbol or "").strip().upper() or None, payload_json, len(trimmed_msgs), now_str),
+        )
+        conn.commit()
+    return {
+        "id": tid,
+        "title": clean_title,
+        "active_symbol": (active_symbol or "").strip().upper() or None,
+        "message_count": len(trimmed_msgs),
+        "updated_at": now_str,
+    }
+
+
+def list_copilot_threads(limit: int = 20) -> List[Dict[str, Any]]:
+    if not os.path.exists(DATABASE_PATH):
+        return []
+    with sqlite3.connect(DATABASE_PATH, timeout=15.0) as conn:
+        conn.row_factory = sqlite3.Row
+        _ensure_threads_table(conn)
+        rows = conn.execute(
+            """
+            SELECT id, title, active_symbol, message_count, updated_at
+            FROM copilot_threads
+            ORDER BY updated_at DESC
+            LIMIT ?
+            """,
+            (max(1, min(limit, 50)),),
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+
+def get_copilot_thread(thread_id: str) -> Optional[Dict[str, Any]]:
+    if not os.path.exists(DATABASE_PATH):
+        return None
+    with sqlite3.connect(DATABASE_PATH, timeout=15.0) as conn:
+        conn.row_factory = sqlite3.Row
+        _ensure_threads_table(conn)
+        row = conn.execute(
+            "SELECT id, title, active_symbol, messages_json, message_count, updated_at FROM copilot_threads WHERE id = ?",
+            (thread_id,),
+        ).fetchone()
+        if not row:
+            return None
+        d = dict(row)
+        try:
+            d["messages"] = json.loads(d.pop("messages_json", "[]"))
+        except Exception:
+            d["messages"] = []
+        return d
+
+
+def delete_copilot_thread(thread_id: str) -> bool:
+    if not os.path.exists(DATABASE_PATH):
+        return False
+    with sqlite3.connect(DATABASE_PATH, timeout=15.0) as conn:
+        _ensure_threads_table(conn)
+        cur = conn.execute("DELETE FROM copilot_threads WHERE id = ?", (thread_id,))
+        conn.commit()
+        return cur.rowcount > 0

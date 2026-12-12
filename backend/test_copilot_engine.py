@@ -121,3 +121,81 @@ def test_fallback_followups_anti_repeat_and_simple_explain():
     assert all("volume profile" not in f.lower() for f in followups)
     assert any("sell" in f.lower() for f in followups)
 
+
+def test_copilot_stream_events_and_endpoint(monkeypatch):
+    monkeypatch.setattr(
+        mcp_srv,
+        "get_reverse_dcf",
+        lambda symbol: {"symbol": symbol, "cmp": 7400.0},
+    )
+    calls = {"n": 0}
+
+    def _fake_gemini(contents, declarations, model=None, timeout=90):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return {
+                "candidates": [{
+                    "content": {
+                        "parts": [{
+                            "functionCall": {
+                                "name": "get_reverse_dcf",
+                                "args": {"symbol": "POLYCAB"},
+                            }
+                        }]
+                    }
+                }]
+            }
+        return {
+            "candidates": [{
+                "content": {
+                    "parts": [{"text": "Done streaming test."}]
+                }
+            }]
+        }
+
+    monkeypatch.setattr(copilot, "_call_gemini_with_tools", _fake_gemini)
+    client = TestClient(app)
+    resp = client.post("/api/copilot/chat/stream", json={"message": "Check POLYCAB", "history": []})
+    assert resp.status_code == 200
+    assert "text/event-stream" in resp.headers.get("content-type", "")
+    body = resp.text
+    assert '"type": "tool_start"' in body
+    assert '"type": "tool_done"' in body
+    assert '"type": "final"' in body
+    assert "Done streaming test." in body
+
+
+def test_copilot_threads_sqlite_crud(tmp_path, monkeypatch):
+    db_file = str(tmp_path / "test_threads.db")
+    monkeypatch.setattr(copilot, "DATABASE_PATH", db_file)
+
+    client = TestClient(app)
+    save_resp = client.post(
+        "/api/copilot/threads",
+        json={
+            "id": "thr_test_1",
+            "title": "POLYCAB Reverse DCF",
+            "active_symbol": "POLYCAB",
+            "messages": [{"role": "user", "text": "Run DCF"}, {"role": "assistant", "text": "CMP 7400"}],
+        },
+    )
+    assert save_resp.status_code == 200
+    assert save_resp.json()["id"] == "thr_test_1"
+
+    list_resp = client.get("/api/copilot/threads")
+    assert list_resp.status_code == 200
+    threads = list_resp.json()["threads"]
+    assert len(threads) == 1
+    assert threads[0]["title"] == "POLYCAB Reverse DCF"
+
+    get_resp = client.get("/api/copilot/threads/thr_test_1")
+    assert get_resp.status_code == 200
+    assert len(get_resp.json()["messages"]) == 2
+
+    del_resp = client.delete("/api/copilot/threads/thr_test_1")
+    assert del_resp.status_code == 200
+    assert del_resp.json()["deleted"] is True
+
+    assert client.get("/api/copilot/threads/thr_test_1").status_code == 404
+
+
