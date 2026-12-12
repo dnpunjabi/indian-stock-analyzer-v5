@@ -199,3 +199,38 @@ def test_copilot_threads_sqlite_crud(tmp_path, monkeypatch):
     assert client.get("/api/copilot/threads/thr_test_1").status_code == 404
 
 
+def test_copilot_export_pdf_endpoint():
+    client = TestClient(app)
+    resp = client.post(
+        "/api/copilot/export-pdf",
+        json={
+            "markdown": "# POLYCAB Memo\n\n| Scenario | Target |\n|---|---|\n| Base | ₹22,134 |\n\n- Strong **ROCE 33%**",
+            "active_symbol": "POLYCAB",
+            "tools": ["get_reverse_dcf"],
+            "chart_images": [],
+        },
+    )
+    assert resp.status_code == 200
+    assert resp.headers.get("content-type") == "application/pdf"
+    assert resp.content.startswith(b"%PDF-")
+
+
+def test_copilot_tts_endpoint(monkeypatch):
+    import gtts
+
+    class _FakeGTTS:
+        def __init__(self, text, lang="en", slow=False):
+            self.text = text
+
+        def write_to_fp(self, fp):
+            fp.write(b"ID3FAKE_MP3_BYTES")
+
+    monkeypatch.setattr(gtts, "gTTS", _FakeGTTS)
+    client = TestClient(app)
+    resp = client.post("/api/copilot/tts", json={"text": "Polycab **CMP** is ₹7,428."})
+    assert resp.status_code == 200
+    assert resp.headers.get("content-type") == "audio/mpeg"
+    assert resp.content == b"ID3FAKE_MP3_BYTES"
+
+
+

@@ -23937,6 +23937,57 @@ async def copilot_delete_thread_endpoint(thread_id: str):
     return {"deleted": deleted}
 
 
+class CopilotTTSRequest(BaseModel):
+    text: str
+
+
+class CopilotExportPDFRequest(BaseModel):
+    markdown: str
+    active_symbol: Optional[str] = None
+    tools: List[str] = []
+    chart_images: List[dict] = []
+
+
+@app.post("/api/copilot/tts")
+async def copilot_tts_endpoint(data: CopilotTTSRequest):
+    from fastapi.responses import Response
+    from backend.copilot_engine import synthesize_copilot_tts
+    try:
+        audio_bytes = await asyncio.to_thread(synthesize_copilot_tts, data.text)
+        return Response(
+            content=audio_bytes,
+            media_type="audio/mpeg",
+            headers={"Cache-Control": "no-store"},
+        )
+    except Exception as e:
+        logger.error(f"Copilot TTS error: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"TTS unavailable: {str(e)}")
+
+
+@app.post("/api/copilot/export-pdf")
+async def copilot_export_pdf_endpoint(data: CopilotExportPDFRequest):
+    from fastapi.responses import Response
+    from backend.copilot_engine import generate_copilot_memo_pdf
+    try:
+        pdf_bytes = await asyncio.to_thread(
+            generate_copilot_memo_pdf,
+            data.markdown,
+            data.active_symbol,
+            data.tools,
+            data.chart_images,
+        )
+        sym = (data.active_symbol or "Research").strip().upper()
+        fname = f"ApexQuant_{sym}_Memo.pdf"
+        return Response(
+            content=pdf_bytes,
+            media_type="application/pdf",
+            headers={"Content-Disposition": f'attachment; filename="{fname}"'},
+        )
+    except Exception as e:
+        logger.error(f"Copilot PDF export error: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"PDF export error: {str(e)}")
+
+
 static_dir = os.path.join(os.path.dirname(__file__), "static")
 os.makedirs(static_dir, exist_ok=True)
 

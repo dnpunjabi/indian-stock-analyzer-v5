@@ -24,7 +24,7 @@
     <script type="text/javascript" src="https://s3.tradingview.com/tv.js"></script>
     <!-- Marked.js Markdown Parser -->
     <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
-    <link rel="stylesheet" href="styles.css?v=5.6.6">
+    <link rel="stylesheet" href="styles.css?v=5.6.7">
     <link rel="stylesheet" href="modernizer.css?v=5.0.7">
     <style>
         /* Light mode strategy guides visibility override */
@@ -9377,6 +9377,7 @@
                         <div style="display: flex; align-items: center; gap: 8px;">
                             <span style="font-weight: 800; font-size: 16px; color: var(--text-primary); letter-spacing: -0.3px;">📈 i-Chart Workstation</span>
                             <span style="font-size: 10.5px; padding: 2px 8px; border-radius: 6px; background: rgba(59, 130, 246, 0.15); border: 1px solid #3b82f6; color: #60a5fa; font-weight: 800; letter-spacing: 0.5px;">PRO</span>
+                            <button type="button" class="aq-cp-ctx-ask-btn" onclick="window.askApexCopilot && window.askApexCopilot('Analyze technical stage, VSA & 60D Volume Profile for ' + (window.currentActiveSymbol || 'this stock') + '.', window.currentActiveSymbol)" title="Ask AI about this chart">✨ Ask AI</button>
                         </div>
                     </div>
                     
@@ -9503,6 +9504,7 @@
                                         <span style="font-size: 13px; font-weight: 800; color: #60a5fa; letter-spacing: 0.08em; text-transform: uppercase;">INSTITUTIONAL VALUATION & DCF AUDITOR HUB</span>
                                     </div>
                                     <span style="font-size: 13.5px; color: rgba(255,255,255,0.4); font-weight: 600;">• Multi-Factor Prospectus</span>
+                                    <button type="button" class="aq-cp-ctx-ask-btn" onclick="window.askApexCopilot && window.askApexCopilot(window.currentActiveSymbol ? 'Run get_full_dossier_context and get_vsa_and_delivery_audit for ' + window.currentActiveSymbol : 'Run get_market_movers and top quant picks', window.currentActiveSymbol)" title="Ask AI Copilot">✨ Ask AI</button>
                                 </div>
                                 <h2 style="margin: 0; font-size: 22px; font-weight: 800; color: var(--text-primary); letter-spacing: -0.02em; font-family: 'Outfit', sans-serif;">Equity Research & Valuation Terminal</h2>
                                 <p style="margin: 6px 0 0 0; font-size: 12.5px; color: #94a3b8; line-height: 1.5; max-width: 660px;">Select a recommended stock below or search any NSE/BSE ticker to generate institutional fundamental valuation, DCF models, AI risk audits, and analyst targets.</p>
@@ -14967,6 +14969,7 @@
                                     <span style="font-size: 13px; font-weight: 800; color: #c084fc; letter-spacing: 0.08em; text-transform: uppercase;">PARAMETRIC & NATURAL LANGUAGE AI SCANNER</span>
                                 </div>
                                 <span style="font-size: 13.5px; color: rgba(255,255,255,0.4); font-weight: 600;">• Multi-Factor Logic</span>
+                                <button type="button" class="aq-cp-ctx-ask-btn" onclick="window.askApexCopilot && window.askApexCopilot('Run run_rule_scan for top Strong Buy stocks and compare the top 3 setups.')" title="Ask AI about Rule Scanner">✨ Ask AI</button>
                             </div>
                             <h2 style="margin: 0; font-size: 22px; font-weight: 800; color: var(--text-primary); letter-spacing: -0.02em; font-family: 'Outfit', sans-serif;">📡 Rule Scanner</h2>
                             <p style="margin: 6px 0 0 0; font-size: 12.5px; color: #94a3b8; line-height: 1.5; max-width: 660px;">Scan the entire stock universe against custom valuation and technical trigger conditions. Use AI natural language queries or configure custom parametric rules manually.</p>
@@ -16558,6 +16561,7 @@
                                     <span style="font-size: 13px; font-weight: 800; color: #34d399; letter-spacing: 0.08em; text-transform: uppercase;">INSTITUTIONAL ASSET ALLOCATION & RISK AUDITOR</span>
                                 </div>
                                 <span style="font-size: 13.5px; color: rgba(255,255,255,0.4); font-weight: 600;">• Encrypted Ledger</span>
+                                <button type="button" class="aq-cp-ctx-ask-btn" onclick="window.askApexCopilot && window.askApexCopilot('Run audit_portfolio_health and get_portfolio_tax_and_swaps to suggest rebalancing swaps for my risk flags.')" title="Ask AI about Portfolio Health">✨ Ask AI</button>
                             </div>
                             <h2 style="margin: 0; font-size: 22px; font-weight: 800; color: var(--text-primary); letter-spacing: -0.02em; font-family: 'Outfit', sans-serif;">Portfolio Optimization Doctor</h2>
                             <p style="margin: 6px 0 0 0; font-size: 12.5px; color: #94a3b8; line-height: 1.5; max-width: 660px;">Orchestrate institutional diagnostic audits, analyze concentration indices, measure sector exposure, run stress scenarios, and generate optimal Sharpe ratio rebalancing strategies.</p>
@@ -18770,7 +18774,7 @@
     <!-- Modernization Custom Layer -->
     <script src="modernizer.js?v=8.54"></script>
     <script src="fii_buying.js?v=5.0.4"></script>
-    <script src="copilot.js?v=1.1.5"></script>
+    <script src="copilot.js?v=1.1.6"></script>
 
     <!-- Global Floating AI Copilot Button & Slide-Over Drawer -->
     <button id="aq-copilot-fab" class="aq-cp-fab no-print" onclick="window.openApexCopilotDrawer && window.openApexCopilotDrawer()" title="Open ApexQuant AI Copilot (Ctrl+K for Quick Ask)">

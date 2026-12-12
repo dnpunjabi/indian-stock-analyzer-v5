@@ -59,6 +59,11 @@
       { title: "Std DCF vs Reverse DCF", desc: "Compare intrinsic fair value MoS vs implied 5Y EPS growth for {SYM}", prompt: "Compare get_stock_profile_summary('{SYM}') Standard DCF MoS against get_reverse_dcf('{SYM}') implied EPS growth and Bear/Base/Bull CAGR." },
       { title: "Drawdown & Recovery Profile", desc: "5Y max drawdown, fuzzy rules & VSA demand/supply for {SYM}", prompt: "Run get_returns_and_drawdown('{SYM}', period='5y'), run_rule_scan('{SYM}'), and get_vsa_and_delivery_audit('{SYM}') to diagnose the drawdown." },
       { title: "Confluence Memo + 6P PDF", desc: "Investment committee memo & generate 6-page PDF for {SYM}", prompt: "Run get_confluence_story_and_setups(symbol='{SYM}'), get_full_dossier_context('{SYM}'), and generate the 6-page PDF via generate_stock_dossier_pdf('{SYM}', format='full')." },
+      { title: "10Y Sales, PAT & CFO Audit", desc: "Long-term compounding, ROE/ROCE & cash conversion for {SYM}", prompt: "Fetch get_stock_financials_screener('{SYM}', section='all', live_refresh=True) and get_reverse_dcf('{SYM}') to audit 10Y compounding & cash flow quality." },
+      { title: "Quarterly Earnings Momentum", desc: "Recent quarterly OPM, EPS trajectory & upcoming catalysts for {SYM}", prompt: "Combine get_stock_financials_screener('{SYM}', section='quarterly_results') with get_stock_catalysts_and_news('{SYM}') and get_events_and_earnings(days=30)." },
+      { title: "Institutional Conviction Check", desc: "FII/DII QoQ delta + 60D VSA delivery Z-score for {SYM}", prompt: "Check get_stock_profile_summary('{SYM}') shareholding shift, get_vsa_and_delivery_audit('{SYM}'), and get_11_screener_status('{SYM}')." },
+      { title: "Pre-Buy TradePsych + Pivot", desc: "Behavioral sanity check + exact VCP pivot, SL & targets for {SYM}", prompt: "Run check_trade_psychology(symbol='{SYM}', action='BUY', horizon='swing'), get_11_screener_status('{SYM}'), and get_returns_and_drawdown('{SYM}', period='1y')." },
+      { title: "Bear Case & Risk Stress Test", desc: "Altman-Z, debt, margin compression & Stage 4 breakdown risks for {SYM}", prompt: "Run run_rule_scan('{SYM}'), get_stock_profile_summary('{SYM}'), and get_stock_catalysts_and_news('{SYM}') focusing strictly on downside risks." },
     ],
     compare: [
       { title: "Rival Battleground Showdown", desc: "Head-to-head Battleground, Reverse DCF & 5Y returns vs peers", prompt: "Run compare_stocks_battleground('{SYM},KEI,FINCABLES'), plus get_reverse_dcf and get_returns_and_drawdown on the top 2." },
@@ -67,6 +72,10 @@
       { title: "52W High Breakouts vs DCF", desc: "Check 52W high breakout leaders for valuation safety", prompt: "Take the Near 52W High leaders from run_technical_scans() and run get_reverse_dcf on the top 5." },
       { title: "Golden Cross + Quality", desc: "Filter 50/200 Golden Crossovers by fundamentals & fuzzy score", prompt: "Pull Golden Crossovers from run_technical_scans() and cross-check the top 5 with get_stock_profile_summary and run_rule_scan." },
       { title: "IPO Pipeline & Post-Listing", desc: "Bidding-open IPOs by GMP + sector momentum check", prompt: "Run get_ipo_tracker(include_upcoming=True, limit=20) and cross-check the top GMP bidding-open IPOs' sectors using get_sector_radar()." },
+      { title: "Leading Sectors + FII Flow", desc: "Top 3 strongest sectors matched against early FII buying", prompt: "Run get_sector_radar(limit_per_sector=5) and cross-reference leading sector stocks with get_smart_money_fii_dii(mode='fii', opportunity_filter='EARLY', limit=20)." },
+      { title: "Volume Shockers + VSA", desc: "Verify today's top volume shockers for genuine delivery accumulation", prompt: "Take the top 5 volume shockers from run_technical_scans() and run get_vsa_and_delivery_audit on each to separate real accumulation from churn." },
+      { title: "Battleground: Top 3 Confluence", desc: "Compare the top 3 Multi-Confluence setups side-by-side", prompt: "Run get_confluence_story_and_setups(limit=3) and run compare_stocks_battleground on those 3 symbols." },
+      { title: "Sector Rotation: IT vs Pharma vs Auto", desc: "Compare relative strength across defensive vs cyclical sectors", prompt: "Run get_sector_radar(limit_per_sector=3) and summarize 1W, 1M, 3M, and 1Y rotation trends." },
     ],
     tax: [
       { title: "Tax Harvest + Fuzzy Swaps", desc: "STCG/LTCG tax liability, harvestable losses & rotation ideas", prompt: "Run audit_portfolio_health() and get_portfolio_tax_and_swaps(include_transactions=False) to match risk-flag holdings with tax-loss harvesting and Fuzzy Swaps." },
@@ -75,12 +84,18 @@
       { title: "Recent IPO Breakout Hunt", desc: "Filter buy-signal recent IPOs by Stage 2 & VSA accumulation", prompt: "Get top buy-signal IPOs from get_ipo_tracker(signal='buy', limit=15) and run get_11_screener_status + get_vsa_and_delivery_audit on the top 3." },
       { title: "Oldest Holdings Compounding", desc: "Multi-year CAGR, drawdown & P&L check on oldest holdings", prompt: "For my 3 oldest holdings in get_portfolio_tax_and_swaps(include_transactions=True), run get_returns_and_drawdown and profit_loss." },
       { title: "RS New High + Divergence", desc: "Stocks making RS highs during pullbacks (20D divergence)", prompt: "Combine get_smart_money_and_divergence(window=20) with run_11_quant_screener(screener='rs_line_new_high')." },
+      { title: "Portfolio Earnings Guard", desc: "Check which holdings have earnings or corporate actions in 30D", prompt: "Cross-check my holdings from get_portfolio_and_watchlist() against get_events_and_earnings(days=30) and get_stock_catalysts_and_news." },
+      { title: "Watchlist vs Quant Screeners", desc: "See which watchlist stocks pass 11-Screener or Fuzzy Strong Buy", prompt: "Pull my watchlist via get_portfolio_and_watchlist() and check get_11_screener_status + run_rule_scan on each watchlist stock." },
+      { title: "Portfolio Overvaluation Trim Check", desc: "Flag holdings with negative DCF Margin of Safety & Stage 3/4", prompt: "Run audit_portfolio_health() and run_rule_scan on any holding showing negative DCF Margin of Safety." },
     ],
     actions: [
       { title: "Generate 6-Page Dossier PDF", desc: "Build the 6-page Institutional Research Dossier PDF for {SYM}", prompt: "Generate the 6-page Institutional Research Dossier PDF for {SYM} using generate_stock_dossier_pdf." },
+      { title: "Generate 1-Page Tear Sheet PDF", desc: "Build a compact 1-page executive tear sheet PDF for {SYM}", prompt: "Generate a 1-page tear sheet PDF for {SYM} using generate_stock_dossier_pdf(symbol='{SYM}', format='tear_sheet')." },
       { title: "Set Pivot & SL Alerts", desc: "Fetch pivot & stop-loss for {SYM} and create matching alerts", prompt: "Check pivot_price and stop_loss for {SYM} via get_11_screener_status, then create matching alerts with create_price_alert." },
+      { title: "Set 5% Pullback Alert", desc: "Check {SYM} CMP and create an alert 5% below current price", prompt: "Check current CMP of {SYM} via get_stock_profile_summary and create a price alert 5% below CMP via create_price_alert." },
       { title: "Add Stock to Watchlist", desc: "Check Stage 1-4 status for {SYM} and add to watchlist", prompt: "Check Stage 1-4 status for {SYM} and add it to my watchlist using add_to_watchlist." },
       { title: "Audit MCP Log & Cleanup", desc: "Review recent MCP actions and list active/triggered alerts", prompt: "Show recent get_mcp_audit_log entries and list all active/triggered alerts via get_alerts_summary." },
+      { title: "Preview Daily Wrap-up WhatsApp", desc: "Safely preview today's portfolio & market wrap-up digest", prompt: "Preview today's daily wrap-up digest using trigger_whatsapp_digest(digest_type='wrapup', preview_only=True)." },
     ],
     single: [
       { slash: "/reverse_dcf", title: "Reverse DCF (get_reverse_dcf)", desc: "Implied 5Y EPS growth, CFO/PAT & Bear/Base/Bull CAGR for {SYM}", prompt: "Run get_reverse_dcf for {SYM} and summarize implied growth, cash realization, and Bear/Base/Bull 5Y CAGR." },
@@ -89,15 +104,26 @@
       { slash: "/financials", title: "Screener.in Financials (get_stock_financials_screener)", desc: "Quarterly, Annual P&L, Balance Sheet, Cash Flow & Ratios for {SYM}", prompt: "Fetch get_stock_financials_screener(symbol='{SYM}', section='all', live_refresh=True) and summarize P&L, Balance Sheet, and Cash Flow trends." },
       { slash: "/pdf", title: "Generate Dossier PDF (generate_stock_dossier_pdf)", desc: "Generate 6-page Institutional Dossier or 1-page Tear Sheet for {SYM}", prompt: "Run generate_stock_dossier_pdf(symbol='{SYM}', format='full') and return the file details." },
       { slash: "/quant_screener", title: "Quant Screener (run_quant_screener)", desc: "Hybrid / Bottom-Up / Top-Down + Value / Growth / Contra scan", prompt: "Run run_quant_screener(strategy='hybrid', style='all', limit=15) and group results by matched investment style." },
+      { title: "Quant Screener: Bottom-Up Growth", desc: "High-growth quality stocks via bottom-up strategy", prompt: "Run run_quant_screener(strategy='bottom_up', style='growth', limit=15)." },
+      { title: "Quant Screener: Hybrid Value", desc: "Undervalued quality compounders via hybrid value strategy", prompt: "Run run_quant_screener(strategy='hybrid', style='value', limit=15)." },
+      { title: "Quant Screener: Top-Down Contra", desc: "Contrarian rebound setups via top-down strategy", prompt: "Run run_quant_screener(strategy='top_down', style='contra', limit=15)." },
       { slash: "/11_screener", title: "11-Screener Status (get_11_screener_status)", desc: "Stage 1-4, 30W MA slope, VCP, Pocket Pivot & CANSLIM for {SYM}", prompt: "Check get_11_screener_status for {SYM} and list all active/failed screeners and pivot/SL levels." },
       { slash: "/11_universe", title: "11-Screener Universe (run_11_quant_screener)", desc: "Multi-Confluence Leaderboard, VCP, Stage 2, HTF, 3WT, EP, PP", prompt: "Run run_11_quant_screener(screener='multi_confluence', limit=20) and show the top qualifying stocks." },
+      { title: "11-Screener: Tight VCP Setups", desc: "Volatility Contraction Pattern setups ready for breakout", prompt: "Run run_11_quant_screener(screener='vcp', limit=20) and highlight tightest contractions." },
+      { title: "11-Screener: Stage 2 Uptrends", desc: "Weinstein Stage 2 advancing leaders across NSE 500", prompt: "Run run_11_quant_screener(screener='stage2', limit=20)." },
+      { title: "11-Screener: Pocket Pivots", desc: "Institutional volume pocket pivot breakouts", prompt: "Run run_11_quant_screener(screener='pocket_pivot', limit=20)." },
+      { title: "11-Screener: High Tight Flag", desc: "Explosive momentum High Tight Flag candidates", prompt: "Run run_11_quant_screener(screener='high_tight_flag', limit=15)." },
       { slash: "/rule_scan", title: "Fuzzy Rule Scan (run_rule_scan)", desc: "Fuzzy Logic rating & triggered rules for {SYM} or Strong Buy list", prompt: "Run run_rule_scan(symbol='{SYM}') and also show top 10 Strong Buy stocks from run_rule_scan(rating_class='Strong Buy', limit=10)." },
       { slash: "/nl_scan", title: "NL Rule Scanner (run_nl_rule_scanner)", desc: "Plain-English AI scan across Nifty 500 (RSI, PE, Volume, 52W)", prompt: "Run run_nl_rule_scanner(prompt='Scan for mid-cap stocks with RSI below 35', limit=15)." },
+      { title: "NL Scan: Large-Cap Near 52W Low", desc: "Find large-cap value stocks trading near 52-week lows", prompt: "Run run_nl_rule_scanner(prompt='Find large cap stocks near their 52-week low', limit=15)." },
+      { title: "NL Scan: Debt-Free High ROE", desc: "Screen for quality debt-free stocks with strong ROE", prompt: "Run run_nl_rule_scanner(condition_type='COMBO_VALUE_REVERSAL', operator='<', value='35', universe='all', limit=15)." },
       { slash: "/custom_screens", title: "Custom Screens (get_saved_custom_screens)", desc: "List your saved Custom Screens Builder rules", prompt: "Show all saved screens from get_saved_custom_screens()." },
       { slash: "/external_screens", title: "Screener.in Screens (get_external_screener_screens)", desc: "List or preview your saved Screener.in screens", prompt: "Fetch my saved Screener.in screens using get_external_screener_screens()." },
       { slash: "/tech_scans", title: "Technical Scans (run_technical_scans)", desc: "52W High breakouts, Volume/Delivery shockers, Golden Cross", prompt: "Run run_technical_scans(limit_per_category=10) and summarize the strongest setups." },
       { slash: "/confluence", title: "Confluence Storyteller (get_confluence_story_and_setups)", desc: "Top multi-screener setups or memo for {SYM}", prompt: "Run get_confluence_story_and_setups(limit=5) and summarize the top 5 setups with pivot/SL/target." },
       { slash: "/fii_dii", title: "Smart Money FII/DII (get_smart_money_fii_dii)", desc: "NSE 500 QoQ FII, DII, Combined or Both buying radar", prompt: "Run get_smart_money_fii_dii(mode='fii', opportunity_filter='EARLY', limit=15) and list top early opportunities." },
+      { title: "Smart Money: Both FII + DII Buying", desc: "Stocks where BOTH FIIs and DIIs increased stakes QoQ", prompt: "Run get_smart_money_fii_dii(mode='both', opportunity_filter='ALL', limit=20)." },
+      { title: "Smart Money: DII Early Accumulation", desc: "Domestic institutional early accumulation leaders", prompt: "Run get_smart_money_fii_dii(mode='dii', opportunity_filter='EARLY', limit=15)." },
       { slash: "/divergence", title: "Index Divergence Radar (get_smart_money_and_divergence)", desc: "Relative divergence vs Nifty 50 + VCP/CANSLIM leaders", prompt: "Run get_smart_money_and_divergence(window=10, limit=15)." },
       { slash: "/vsa", title: "VSA & Delivery Audit (get_vsa_and_delivery_audit)", desc: "Volume Spread Analysis, Delivery Z-score, POC & bulk deals for {SYM}", prompt: "Run get_vsa_and_delivery_audit for {SYM} and summarize VSA pattern, POC, and delivery Z-score." },
       { slash: "/movers", title: "Market Movers (get_market_movers)", desc: "Today's top gainers, losers, indices & breadth", prompt: "Fetch today's market movers, indices, and breadth via get_market_movers()." },
@@ -248,7 +274,7 @@
         .replace(/`([^`]+)`/g, (_, code) => {
           const cleanSym = code.trim().replace(/\.(NS|BO)$/i, "");
           if (/^[A-Z0-9&-]{2,14}(\.(NS|BO))?$/.test(code.trim())) {
-            return `<button type="button" class="aq-cp-ticker-chip" onclick="window.aqCopilotSetSymbol('${escHtml(cleanSym)}')" title="Set ${escHtml(cleanSym)} as active context">${escHtml(code)}</button>`;
+            return `<button type="button" class="aq-cp-ticker-chip" onclick="window.aqCopilotOpenTickerMenu('${escHtml(cleanSym)}', event)" title="Actions for ${escHtml(cleanSym)}">${escHtml(code)}</button>`;
           }
           return `<code class="aq-cp-code">${escHtml(code)}</code>`;
         })
@@ -535,8 +561,9 @@
 
         <div class="aq-cp-mob-pill-composer">
           <div id="${prefix}-slash" class="aq-cp-slash-menu" style="display:none;"></div>
-          <button type="button" class="aq-cp-mob-zap" onclick="window.aqCopilotToggleMobSheet(true)" title="Browse 85+ Prompts & /Slash">⚡</button>
+          <button type="button" class="aq-cp-mob-zap" onclick="window.aqCopilotToggleMobSheet(true)" title="Browse 120+ Prompts & /Slash">⚡</button>
           <textarea id="${prefix}-input" class="aq-cp-mob-input" rows="1" placeholder="Ask anything or type / ..." oninput="window.aqCopilotHandleInput('${prefix}', this.value)" onkeydown="window.aqCopilotHandleKey(event, '${prefix}')">${escHtml(draftVal)}</textarea>
+          <button type="button" class="aq-cp-mob-zap ${state.listening ? "listening" : ""}" onclick="window.aqCopilotVoiceInput('${prefix}')" title="Voice Input">🎤</button>
           <button type="button" class="aq-cp-mob-send" ${state.loading ? "disabled" : ""} onclick="window.aqCopilotSend('${prefix}')" title="Send">↑</button>
         </div>
       </div>
@@ -645,6 +672,7 @@
         <div class="aq-cp-composer" style="position: relative;">
           <div id="${prefix}-slash" class="aq-cp-slash-menu" style="display:none;"></div>
           <textarea id="${prefix}-input" rows="1" placeholder="Type / for Slash Prompts, or ask anything about stocks, portfolio, sectors..." oninput="window.aqCopilotHandleInput('${prefix}', this.value)" onkeydown="window.aqCopilotHandleKey(event, '${prefix}')">${escHtml(draftVal)}</textarea>
+          <button type="button" class="aq-cp-mic-btn ${state.listening ? "listening" : ""}" onclick="window.aqCopilotVoiceInput('${prefix}')" title="Speak your query">🎤</button>
           <button type="button" class="aq-cp-send-btn" ${state.loading ? "disabled" : ""} onclick="window.aqCopilotSend('${prefix}')">${state.loading ? "Running..." : "Ask AI"}</button>
         </div>
       </div>
@@ -1200,30 +1228,75 @@
     } catch (_e) {}
   };
 
-  window.aqCopilotSpeakMsg = function (idx) {
-    if (!("speechSynthesis" in window)) return;
+  let _ttsAudio = null;
+  let _ttsAudioUrl = null;
+
+  function _stopAllTts() {
+    if ("speechSynthesis" in window) {
+      try { window.speechSynthesis.cancel(); } catch (_e) {}
+    }
+    if (_ttsAudio) {
+      try { _ttsAudio.pause(); _ttsAudio.currentTime = 0; } catch (_e) {}
+      _ttsAudio = null;
+    }
+    if (_ttsAudioUrl) {
+      try { URL.revokeObjectURL(_ttsAudioUrl); } catch (_e) {}
+      _ttsAudioUrl = null;
+    }
+  }
+
+  window.aqCopilotSpeakMsg = async function (idx) {
     if (state.speakingIdx === idx) {
-      window.speechSynthesis.cancel();
+      _stopAllTts();
       state.speakingIdx = null;
       renderAll();
       return;
     }
     const m = state.messages[idx];
     if (!m) return;
-    window.speechSynthesis.cancel();
-    const utter = new SpeechSynthesisUtterance(stripMarkdownForSpeech(m.text));
-    utter.rate = 1.02;
-    utter.onend = function () {
-      state.speakingIdx = null;
-      renderAll();
-    };
-    utter.onerror = function () {
-      state.speakingIdx = null;
-      renderAll();
-    };
+    _stopAllTts();
     state.speakingIdx = idx;
     renderAll();
-    window.speechSynthesis.speak(utter);
+
+    // Use server-side MP3 TTS on mobile / WebView or when speechSynthesis is unavailable
+    const useServerTts = isMobileView() || !("speechSynthesis" in window) || typeof SpeechSynthesisUtterance === "undefined";
+    if (!useServerTts) {
+      try {
+        const utter = new SpeechSynthesisUtterance(stripMarkdownForSpeech(m.text));
+        utter.rate = 1.02;
+        utter.onend = function () { state.speakingIdx = null; renderAll(); };
+        utter.onerror = function () { state.speakingIdx = null; renderAll(); };
+        window.speechSynthesis.speak(utter);
+        return;
+      } catch (_e) {}
+    }
+
+    try {
+      const resp = await fetch("/api/copilot/tts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: m.text || "" }),
+      });
+      if (!resp.ok) throw new Error("TTS failed");
+      const blob = await resp.blob();
+      _ttsAudioUrl = URL.createObjectURL(blob);
+      _ttsAudio = new Audio(_ttsAudioUrl);
+      _ttsAudio.onended = function () {
+        _stopAllTts();
+        state.speakingIdx = null;
+        renderAll();
+      };
+      _ttsAudio.onerror = function () {
+        _stopAllTts();
+        state.speakingIdx = null;
+        renderAll();
+      };
+      await _ttsAudio.play();
+    } catch (_err) {
+      _stopAllTts();
+      state.speakingIdx = null;
+      renderAll();
+    }
   };
 
   window.aqCopilotRegenerate = function (assistantIdx) {
@@ -1325,62 +1398,164 @@
     _dispatchMessage("Run audit_portfolio_health, get_alerts_summary, and get_market_movers to give me a concise Morning Command Briefing.");
   };
 
-  window.aqCopilotPrintMemo = function (idx, prefix) {
+  window.aqCopilotPrintMemo = async function (idx, prefix) {
     const m = state.messages[idx];
     if (!m) return;
     const specs = extractChartSpecs(m.tools_used || []);
-    const chartImgs = specs
-      .map((spec, cIdx) => {
-        const canvas = document.getElementById(`${prefix}-chart-${idx}-${cIdx}`);
-        if (!canvas || typeof canvas.toDataURL !== "function") return "";
+    const chartImages = [];
+    specs.forEach((spec, cIdx) => {
+      const canvas = document.getElementById(`${prefix}-chart-${idx}-${cIdx}`);
+      if (canvas && typeof canvas.toDataURL === "function") {
         try {
-          const url = canvas.toDataURL("image/png");
-          return `<div class="memo-chart"><div class="memo-chart-title">${escHtml(spec.title)}</div><img src="${url}" /></div>`;
-        } catch (_e) {
-          return "";
-        }
-      })
-      .filter(Boolean)
-      .join("");
+          chartImages.push({ title: spec.title || "", data_url: canvas.toDataURL("image/png") });
+        } catch (_e) {}
+      }
+    });
+    const toolsList = (m.tools_used || []).map((t) => t.tool).filter(Boolean);
 
-    const toolsPills = (m.tools_used || [])
-      .map((t) => `<span class="memo-pill">${escHtml(t.tool)}</span>`)
-      .join(" ");
+    try {
+      const resp = await fetch("/api/copilot/export-pdf", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          markdown: m.text || "",
+          active_symbol: state.activeSymbol || null,
+          tools: toolsList,
+          chart_images: chartImages,
+        }),
+      });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const blob = await resp.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `ApexQuant_${(state.activeSymbol || "Research").toUpperCase()}_Memo.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+      return;
+    } catch (_pdfErr) {
+      // Fallback to browser print preview if server PDF fails
+      const chartImgs = chartImages
+        .map((c) => `<div class="memo-chart"><div class="memo-chart-title">${escHtml(c.title)}</div><img src="${c.data_url}" /></div>`)
+        .join("");
+      const w = window.open("", "_blank", "width=960,height=760");
+      if (w) {
+        w.document.open();
+        w.document.write(`<!doctype html><html><body style="font-family:sans-serif;margin:24px;"><h2>ApexQuant Research Memo</h2>${renderMarkdown(m.text)}${chartImgs}</body></html>`);
+        w.document.close();
+        w.focus();
+        setTimeout(() => { try { w.print(); } catch (_e) {} }, 350);
+      }
+    }
+  };
 
-    const html = `<!doctype html><html><head><meta charset="utf-8"><title>ApexQuant Research Memo</title>
-      <style>
-        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #0f172a; margin: 28px; line-height: 1.5; font-size: 12.5px; }
-        .memo-hdr { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 2px solid #0284c7; padding-bottom: 10px; margin-bottom: 16px; }
-        .memo-brand { font-size: 18px; font-weight: 800; color: #0f172a; }
-        .memo-sub { font-size: 11px; color: #475569; }
-        h1, h2, h3, h4 { color: #0f172a; margin: 12px 0 6px; }
-        table { width: 100%; border-collapse: collapse; margin: 10px 0; font-size: 11px; }
-        th, td { border: 1px solid #cbd5e1; padding: 6px 8px; text-align: left; }
-        th { background: #e0f2fe; font-weight: 700; }
-        .memo-charts { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; margin-top: 14px; }
-        .memo-chart { border: 1px solid #cbd5e1; border-radius: 8px; padding: 8px; page-break-inside: avoid; }
-        .memo-chart-title { font-size: 11px; font-weight: 700; margin-bottom: 4px; }
-        .memo-chart img { width: 100%; height: auto; }
-        .memo-tools { margin-top: 14px; padding-top: 8px; border-top: 1px solid #cbd5e1; font-size: 10.5px; color: #475569; }
-        .memo-pill { display: inline-block; background: #f1f5f9; border: 1px solid #cbd5e1; border-radius: 999px; padding: 2px 7px; margin: 2px; }
-        @media print { body { margin: 14px; } }
-      </style></head><body>
-      <div class="memo-hdr">
-        <div><div class="memo-brand">ApexQuant Institutional Research Memo</div><div class="memo-sub">Grounded in Live Quantitative Tools${state.activeSymbol ? ` · Context: ${escHtml(state.activeSymbol)}` : ""}</div></div>
-        <div class="memo-sub">${escHtml(new Date().toLocaleString())}</div>
-      </div>
-      <div>${renderMarkdown(m.text)}</div>
-      ${chartImgs ? `<div class="memo-charts">${chartImgs}</div>` : ""}
-      ${toolsPills ? `<div class="memo-tools"><strong>Verified Tools:</strong> ${toolsPills}</div>` : ""}
-      </body></html>`;
+  window.aqCopilotVoiceInput = function (prefix) {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) {
+      alert("Voice input is not supported in this browser/WebView. Use the keyboard mic button on Android.");
+      return;
+    }
+    if (state.listening && window._aqCpRec) {
+      try { window._aqCpRec.stop(); } catch (_e) {}
+      state.listening = false;
+      renderAll();
+      return;
+    }
+    const rec = new SR();
+    window._aqCpRec = rec;
+    rec.lang = "en-IN";
+    rec.interimResults = false;
+    rec.maxAlternatives = 1;
+    state.listening = true;
+    renderAll();
 
-    const w = window.open("", "_blank", "width=960,height=760");
-    if (w) {
-      w.document.open();
-      w.document.write(html);
-      w.document.close();
-      w.focus();
-      setTimeout(() => { try { w.print(); } catch (_e) {} }, 350);
+    rec.onresult = function (event) {
+      const transcript = event.results?.[0]?.[0]?.transcript || "";
+      state.listening = false;
+      renderAll();
+      const el = document.getElementById(`${prefix}-input`);
+      if (el && transcript) {
+        el.value = transcript;
+        el.focus();
+      }
+    };
+    rec.onerror = function () {
+      state.listening = false;
+      renderAll();
+    };
+    rec.onend = function () {
+      state.listening = false;
+      renderAll();
+    };
+    rec.start();
+  };
+
+  window.aqCopilotCloseTickerMenu = function () {
+    const old = document.getElementById("aq-cp-ticker-menu");
+    if (old) old.remove();
+  };
+
+  window.aqCopilotOpenTickerMenu = function (sym, ev) {
+    if (ev && ev.stopPropagation) ev.stopPropagation();
+    window.aqCopilotCloseTickerMenu();
+    const clean = String(sym || "").trim().toUpperCase().replace(/\.(NS|BO)$/i, "");
+    if (!clean) return;
+    const menu = document.createElement("div");
+    menu.id = "aq-cp-ticker-menu";
+    menu.className = "aq-cp-ticker-menu";
+    menu.innerHTML = `
+      <div class="aq-cp-ticker-menu-hdr">${escHtml(clean)} Quick Actions</div>
+      <button type="button" onclick="window.aqCopilotTickerAction('${escHtml(clean)}','terminal')">📊 Open Equity Terminal</button>
+      <button type="button" onclick="window.aqCopilotTickerAction('${escHtml(clean)}','ichart')">📈 Open i-Chart</button>
+      <button type="button" onclick="window.aqCopilotTickerAction('${escHtml(clean)}','watchlist')">⭐ Add to Watchlist</button>
+      <button type="button" onclick="window.aqCopilotTickerAction('${escHtml(clean)}','alerts')">🔔 Open Price Alerts</button>
+      <button type="button" onclick="window.aqCopilotTickerAction('${escHtml(clean)}','context')">🎯 Set Copilot Context</button>
+    `;
+    document.body.appendChild(menu);
+    const rect = ev?.target?.getBoundingClientRect ? ev.target.getBoundingClientRect() : { left: 24, bottom: 120 };
+    const left = Math.min(Math.max(12, rect.left), window.innerWidth - 220);
+    const top = Math.min(rect.bottom + 6, window.innerHeight - 230);
+    menu.style.left = `${left}px`;
+    menu.style.top = `${top}px`;
+    setTimeout(() => {
+      document.addEventListener("click", window.aqCopilotCloseTickerMenu, { once: true });
+    }, 10);
+  };
+
+  window.aqCopilotTickerAction = function (sym, action) {
+    window.aqCopilotCloseTickerMenu();
+    if (action === "context") {
+      window.aqCopilotSetSymbol(sym);
+      return;
+    }
+    if (action === "watchlist") {
+      _dispatchMessage(`Add ${sym} to my ApexQuant watchlist using add_to_watchlist(symbol='${sym}').`);
+      return;
+    }
+    if (typeof window.closeApexCopilotDrawer === "function") window.closeApexCopilotDrawer();
+    if (action === "terminal") {
+      const inp = document.getElementById("stock-symbol-input") || document.getElementById("symbol-input");
+      if (inp) inp.value = sym;
+      if (window.switchTab) window.switchTab("analyzer");
+      if (typeof window.analyzeStock === "function") window.analyzeStock(sym);
+      else if (typeof window.fetchStockAnalysis === "function") window.fetchStockAnalysis(sym);
+    } else if (action === "ichart") {
+      if (window.switchTab) window.switchTab("interactive-chart");
+      if (typeof window.loadInteractiveChart === "function") window.loadInteractiveChart(sym);
+    } else if (action === "alerts") {
+      if (window.switchTab) window.switchTab("alerts");
+    }
+  };
+
+  window.askApexCopilot = function (promptText, sym) {
+    if (sym) {
+      state.activeSymbol = String(sym).trim().toUpperCase().replace(/\.(NS|BO)$/i, "");
+    }
+    window.openApexCopilotDrawer();
+    if (promptText && !state.loading) {
+      _dispatchMessage(promptText);
     }
   };
 

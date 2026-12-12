@@ -568,3 +568,167 @@ def delete_copilot_thread(thread_id: str) -> bool:
         cur = conn.execute("DELETE FROM copilot_threads WHERE id = ?", (thread_id,))
         conn.commit()
         return cur.rowcount > 0
+
+
+# ---------------------------------------------------------------------------
+# Server-Side TTS (gTTS) & Branded PDF Memo Generator (ReportLab)
+# ---------------------------------------------------------------------------
+def synthesize_copilot_tts(text: str, max_chars: int = 1800) -> bytes:
+    """Converts Copilot markdown response into clean spoken MP3 bytes via gTTS."""
+    import io
+    from gtts import gTTS
+
+    raw = str(text or "")
+    # Drop fenced code blocks & markdown tables for natural speech
+    raw = re.sub(r"```[\s\S]*?```", " ", raw)
+    lines = [ln for ln in raw.splitlines() if not (ln.strip().startswith("|") and ln.strip().endswith("|"))]
+    clean = " ".join(lines)
+    clean = re.sub(r"[#*`>_~|]+", " ", clean)
+    clean = clean.replace("₹", " Rupees ")
+    clean = re.sub(r"\s+", " ", clean).strip()[:max_chars]
+    if not clean:
+        clean = "No readable text available."
+
+    buf = io.BytesIO()
+    tts = gTTS(text=clean, lang="en", slow=False)
+    tts.write_to_fp(buf)
+    return buf.getvalue()
+
+
+def _pdf_safe_text(s: str) -> str:
+    from xml.sax.saxutils import escape
+
+    txt = str(s or "").replace("₹", "Rs. ")
+    # Strip non-Latin1/emoji characters that Helvetica cannot render
+    txt = txt.encode("latin-1", errors="ignore").decode("latin-1")
+    txt = escape(txt)
+    txt = re.sub(r"\*\*([^*]+)\*\*", r"<b>\1</b>", txt)
+    txt = re.sub(r"`([^`]+)`", r"<font name='Courier'>\1</font>", txt)
+    return txt
+
+
+def generate_copilot_memo_pdf(
+    markdown_text: str,
+    active_symbol: Optional[str] = None,
+    tools: Optional[List[str]] = None,
+    chart_images: Optional[List[Dict[str, str]]] = None,
+) -> bytes:
+    """Builds a branded A4 PDF Research Memo with tables and embedded Chart.js PNGs."""
+    import base64
+    import io
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+    from reportlab.lib.units import inch
+    from reportlab.platypus import Image as RLImage, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+    buf = io.BytesIO()
+    doc = SimpleDocTemplate(
+        buf,
+        pagesize=A4,
+        leftMargin=0.55 * inch,
+        rightMargin=0.55 * inch,
+        topMargin=0.55 * inch,
+        bottomMargin=0.55 * inch,
+        title="ApexQuant Institutional Research Memo",
+    )
+
+    styles = getSampleStyleSheet()
+    s_title = ParagraphStyle("AQTitle", parent=styles["Heading1"], fontSize=16, leading=20, textColor=colors.HexColor("#0f172a"), spaceAfter=4)
+    s_sub = ParagraphStyle("AQSub", parent=styles["Normal"], fontSize=9, leading=12, textColor=colors.HexColor("#475569"), spaceAfter=10)
+    s_h = ParagraphStyle("AQH", parent=styles["Heading2"], fontSize=12, leading=15, textColor=colors.HexColor("#0369a1"), spaceBefore=8, spaceAfter=4)
+    s_body = ParagraphStyle("AQBody", parent=styles["Normal"], fontSize=9.5, leading=13.5, textColor=colors.HexColor("#1e293b"), spaceAfter=4)
+    s_bullet = ParagraphStyle("AQBullet", parent=s_body, leftIndent=14, bulletIndent=4)
+    s_cell = ParagraphStyle("AQCell", parent=styles["Normal"], fontSize=8.2, leading=10.5, textColor=colors.HexColor("#0f172a"))
+    s_cell_hdr = ParagraphStyle("AQCellHdr", parent=s_cell, fontName="Helvetica-Bold")
+
+    story: List[Any] = []
+    ctx_part = f" | Context: {active_symbol.strip().upper()}" if active_symbol and active_symbol.strip() else ""
+    story.append(Paragraph("ApexQuant Institutional Research Memo", s_title))
+    story.append(Paragraph(f"Generated: {_ist_now_str()} IST{ctx_part}", s_sub))
+
+    lines = str(markdown_text or "").splitlines()
+    table_rows: List[List[str]] = []
+    in_code = False
+
+    def _flush_table() -> None:
+        nonlocal table_rows
+        if not table_rows:
+            return
+        col_count = max(len(r) for r in table_rows)
+        usable_w = A4[0] - 1.1 * inch
+        col_w = usable_w / max(1, col_count)
+        rl_rows = []
+        for r_idx, row in enumerate(table_rows):
+            padded = row + [""] * (col_count - len(row))
+            st = s_cell_hdr if r_idx == 0 else s_cell
+            rl_rows.append([Paragraph(_pdf_safe_text(c), st) for c in padded])
+        tbl = Table(rl_rows, colWidths=[col_w] * col_count, repeatRows=1)
+        tbl.setStyle(
+            TableStyle([
+                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#e0f2fe")),
+                ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#cbd5e1")),
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ("TOPPADDING", (0, 0), (-1, -1), 4),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+                ("LEFTPADDING", (0, 0), (-1, -1), 5),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 5),
+            ])
+        )
+        story.append(Spacer(1, 4))
+        story.append(tbl)
+        story.append(Spacer(1, 6))
+        table_rows = []
+
+    for raw in lines:
+        ln = raw.strip()
+        if ln.startswith("```"):
+            _flush_table()
+            in_code = not in_code
+            continue
+        if in_code:
+            if ln:
+                story.append(Paragraph(f"<font name='Courier'>{_pdf_safe_text(ln)}</font>", s_body))
+            continue
+        if ln.startswith("|") and ln.endswith("|"):
+            cells = [c.replace("\x00", "|").strip() for c in ln[1:-1].replace("\\|", "\x00").split("|")]
+            if all(re.match(r"^[:\- ]+$", c) for c in cells):
+                continue
+            table_rows.append(cells)
+            continue
+        _flush_table()
+        if not ln or ln == "---":
+            continue
+        if re.match(r"^#{1,6}\s+", ln):
+            txt = re.sub(r"^#+\s+", "", ln)
+            story.append(Paragraph(_pdf_safe_text(txt), s_h))
+        elif re.match(r"^([-*•]|\d+\.)\s+", ln):
+            txt = re.sub(r"^([-*•]|\d+\.)\s+", "", ln)
+            story.append(Paragraph(f"• {_pdf_safe_text(txt)}", s_bullet))
+        else:
+            story.append(Paragraph(_pdf_safe_text(ln), s_body))
+
+    _flush_table()
+
+    for ch in (chart_images or [])[:6]:
+        data_url = str(ch.get("data_url") or "")
+        if "base64," not in data_url:
+            continue
+        try:
+            img_bytes = base64.b64decode(data_url.split("base64,", 1)[1])
+            img_buf = io.BytesIO(img_bytes)
+            title = str(ch.get("title") or "")
+            if title:
+                story.append(Paragraph(_pdf_safe_text(title), s_h))
+            story.append(RLImage(img_buf, width=5.8 * inch, height=2.6 * inch, kind="proportional"))
+            story.append(Spacer(1, 6))
+        except Exception:
+            continue
+
+    if tools:
+        clean_tools = ", ".join(_pdf_safe_text(t) for t in tools if t)
+        story.append(Spacer(1, 8))
+        story.append(Paragraph(f"<b>Verified ApexQuant Tools:</b> {clean_tools}", s_sub))
+
+    doc.build(story)
+    return buf.getvalue()
