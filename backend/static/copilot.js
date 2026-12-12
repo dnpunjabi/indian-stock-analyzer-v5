@@ -379,8 +379,36 @@
     }
   }
 
+  function resolveTemplateSymbol() {
+    if (state.activeSymbol) return state.activeSymbol;
+    for (let i = state.messages.length - 1; i >= 0; i--) {
+      const m = state.messages[i];
+      if (Array.isArray(m.tools_used)) {
+        for (let j = m.tools_used.length - 1; j >= 0; j--) {
+          const t = m.tools_used[j];
+          const raw = (t && t.args && t.args.symbol) || (t && t.data && typeof t.data === "object" && t.data.symbol) || "";
+          const s = String(raw).trim().toUpperCase().replace(/\.(NS|BO)$/i, "");
+          if (s && /^[A-Z0-9&-]{2,14}$/.test(s)) return s;
+        }
+      }
+    }
+    return "<STOCK>";
+  }
+
+  function _fillPromptAndSelectPlaceholder(el, promptText) {
+    if (!el) return;
+    el.value = promptText;
+    el.focus();
+    const phIdx = promptText.indexOf("<STOCK>");
+    if (phIdx !== -1 && typeof el.setSelectionRange === "function") {
+      try {
+        el.setSelectionRange(phIdx, phIdx + 7);
+      } catch (_e) {}
+    }
+  }
+
   function buildTemplatesHtml(prefix) {
-    const sym = state.activeSymbol || "POLYCAB";
+    const sym = resolveTemplateSymbol();
     const catsHtml = CATEGORIES.map(
       (c) => `<button type="button" class="aq-cp-cat-btn ${c.id === state.activeCat ? "active" : ""}" onclick="window.aqCopilotSelectCat('${c.id}')">${escHtml(c.label)}</button>`
     ).join("");
@@ -498,7 +526,7 @@
   function renderMobileContainer(prefix, root) {
     const { catsHtml, chipsHtml } = buildTemplatesHtml(prefix);
     const msgsHtml = buildMessagesHtml(prefix);
-    const sym = state.activeSymbol || "POLYCAB";
+    const sym = resolveTemplateSymbol();
     const inputEl = document.getElementById(`${prefix}-input`);
     const draftVal = inputEl ? inputEl.value : "";
 
@@ -1085,7 +1113,7 @@
   };
 
   function getSlashMatches(qLower) {
-    const sym = state.activeSymbol || "POLYCAB";
+    const sym = resolveTemplateSymbol();
     const all = [];
     Object.entries(TEMPLATES).forEach(([cat, arr]) => {
       arr.forEach((t) => all.push({ cat, ...t }));
@@ -1131,10 +1159,7 @@
     const box = document.getElementById(`${prefix}-slash`);
     if (box) box.style.display = "none";
     const el = document.getElementById(`${prefix}-input`);
-    if (el) {
-      el.value = promptText;
-      el.focus();
-    }
+    _fillPromptAndSelectPlaceholder(el, promptText);
   };
 
   window.aqCopilotHandleKey = function (e, prefix) {
@@ -1227,10 +1252,7 @@
     state.mobileSheetOpen = false;
     if (isMobileView()) renderAll();
     const el = document.getElementById(`${prefix}-input`);
-    if (el) {
-      el.value = promptText;
-      el.focus();
-    }
+    _fillPromptAndSelectPlaceholder(el, promptText);
   };
 
   window.aqCopilotCopyMsg = async function (idx, btnId) {
