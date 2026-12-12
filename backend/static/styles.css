@@ -39789,6 +39789,41 @@ body.light-theme .valuation-modal-backdrop {
     .aq-cp-tpl-search {
         font-size: 16px !important;
     }
+    .aq-cp-thread {
+        border: none !important;
+        background: transparent !important;
+        padding: 4px 2px !important;
+    }
+    .aq-cp-md {
+        font-size: 14.5px;
+        line-height: 1.6;
+    }
+    .aq-cp-h1 {
+        font-size: 17px;
+        font-weight: 800;
+    }
+    .aq-cp-h2,
+    .aq-cp-h3 {
+        font-size: 15.5px;
+        font-weight: 800;
+    }
+    #aq-cp-drawer-root .aq-cp-table,
+    #aq-cp-page-root .aq-cp-table,
+    .aq-cp-table {
+        font-size: 13.5px;
+        font-weight: 500;
+    }
+    #aq-cp-drawer-root .aq-cp-table th,
+    #aq-cp-page-root .aq-cp-table th,
+    .aq-cp-table th {
+        font-size: 12.5px;
+        font-weight: 700;
+    }
+    .aq-cp-followup-pill,
+    .aq-cp-act-btn {
+        font-size: 13px;
+        font-weight: 600;
+    }
 }
 
 .aq-cp-mob-hdr {

@@ -1743,6 +1743,11 @@
     const sidebarBtn = document.getElementById("tab-copilot-btn");
     if (sidebarBtn) {
       sidebarBtn.addEventListener("click", function () {
+        if (isMobileView()) {
+          if (window.closeMobileSidebar) window.closeMobileSidebar();
+          window.openApexCopilotDrawer();
+          return;
+        }
         if (window.switchTab) window.switchTab("copilot");
         window.initApexCopilotPage();
       });
