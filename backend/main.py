@@ -3353,15 +3353,19 @@ async def get_stock_research_dossier_pdf_endpoint(
     symbol: str, 
     download: bool = Query(True), 
     force_refresh: bool = False,
-    format: str = Query("full")
+    format: str = Query("full"),
+    peer: str = Query("")
 ):
     """
-    Generates or retrieves the 6-page Institutional Equity Research Dossier (PDF)
-    or the 1-page Executive Tear Sheet when format=tearsheet.
+    Generates or retrieves the 6-page Institutional Equity Research Dossier (PDF),
+    1-page Executive Tear Sheet (format=tearsheet), or 1-page Peer Battle Card (format=battle_card).
     Fast L1 disk-caching serves subsequent requests in < 50ms.
     """
     clean_sym = symbol.strip().upper().replace(".NS", "").replace(".BO", "")
-    is_tearsheet = format.strip().lower() in ("tearsheet", "ts", "1page", "summary")
+    fmt_low = format.strip().lower()
+    is_battle = fmt_low in ("battle_card", "battlecard", "battle", "compare") and bool(peer.strip())
+    clean_peer = peer.strip().upper().replace(".NS", "").replace(".BO", "") if is_battle else ""
+    is_tearsheet = fmt_low in ("tearsheet", "ts", "1page", "summary")
     reports_dir = os.path.join("data", "reports", "stocks")
     os.makedirs(reports_dir, exist_ok=True)
 
@@ -3372,8 +3376,11 @@ async def get_stock_research_dossier_pdf_endpoint(
     except Exception:
         pass
 
-    suffix = "Executive_TearSheet.pdf" if is_tearsheet else "Institutional_Dossier.pdf"
-    pdf_path = os.path.join(reports_dir, f"{clean_sym}_{suffix}")
+    if is_battle:
+        pdf_path = os.path.join(reports_dir, f"{clean_sym}_vs_{clean_peer}_Battle_Card.pdf")
+    else:
+        suffix = "Executive_TearSheet.pdf" if is_tearsheet else "Institutional_Dossier.pdf"
+        pdf_path = os.path.join(reports_dir, f"{clean_sym}_{suffix}")
 
     # Check cache freshness (5 min during NSE market hours, 4 hours off-hours)
     from backend.pdf_generator import _is_nse_market_hours
@@ -3386,7 +3393,10 @@ async def get_stock_research_dossier_pdf_endpoint(
 
     if needs_gen:
         try:
-            if is_tearsheet:
+            if is_battle:
+                from backend.pdf_generator import generate_stock_battle_card_pdf
+                await asyncio.to_thread(generate_stock_battle_card_pdf, clean_sym, clean_peer, pdf_path)
+            elif is_tearsheet:
                 from backend.pdf_generator import generate_stock_tearsheet_pdf
                 await asyncio.to_thread(generate_stock_tearsheet_pdf, clean_sym, pdf_path)
             else:
@@ -3402,7 +3412,7 @@ async def get_stock_research_dossier_pdf_endpoint(
 
     from fastapi.responses import FileResponse
     disposition = "attachment" if download else "inline"
-    filename = f"{clean_sym}_{suffix}"
+    filename = os.path.basename(pdf_path)
     return FileResponse(
         path=pdf_path,
         media_type="application/pdf",

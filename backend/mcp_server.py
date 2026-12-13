@@ -823,15 +823,88 @@ def trigger_whatsapp_digest(digest_type: str = "screener", preview_only: bool = 
             return {"error": f"WhatsApp digest failed ({dtype}): {e}"}
 
 
+def _discover_auto_peers(base: str, limit: int = 3) -> List[str]:
+    """4-tier peer discovery: Screener.in -> cached_profiles peers -> industry -> sector."""
+    from backend.agent import get_db
+
+    _bad_syms = {"", "NONE", "NULL", "N/A", "NA", "NAN", "UNDEFINED"}
+    discovered: List[str] = []
+
+    def _add_peer(raw_p: Any) -> None:
+        if raw_p is None:
+            return
+        psym = str(raw_p).strip().upper().replace(".NS", "").replace(".BO", "")
+        if psym and psym not in _bad_syms and psym != base and psym not in discovered:
+            discovered.append(psym)
+
+    try:
+        with get_db() as conn:
+            try:
+                fs_row = conn.execute(
+                    "SELECT data_json FROM cached_financial_statements WHERE symbol = ? AND view = 'consolidated' LIMIT 1",
+                    (base,),
+                ).fetchone()
+                if fs_row and fs_row["data_json"]:
+                    fs_j = json.loads(fs_row["data_json"])
+                    for peer in (fs_j.get("peers") or []):
+                        raw_p = (peer.get("symbol") or peer.get("ticker")) if isinstance(peer, dict) else peer
+                        _add_peer(raw_p)
+            except Exception:
+                pass
+
+            row = conn.execute(
+                "SELECT profile_json FROM cached_profiles WHERE symbol IN (?, ?) LIMIT 1",
+                (f"{base}.NS", base),
+            ).fetchone()
+            sector, industry = "", ""
+            if row and row["profile_json"]:
+                pj = json.loads(row["profile_json"])
+                sector = str(pj.get("sector") or (pj.get("fundamentals") or {}).get("sector") or "").strip()
+                industry = str(pj.get("industry") or (pj.get("fundamentals") or {}).get("industry") or "").strip()
+                for peer in (pj.get("peers") or pj.get("peer_symbols") or []):
+                    raw_p = (peer.get("symbol") or peer.get("ticker")) if isinstance(peer, dict) else peer
+                    _add_peer(raw_p)
+
+            if len(discovered) < 2 and (industry or sector):
+                rows = conn.execute("SELECT symbol, profile_json FROM cached_profiles LIMIT 300").fetchall()
+                sector_matches: List[str] = []
+                for r in rows:
+                    csym = str(r["symbol"] or "").strip().upper().replace(".NS", "").replace(".BO", "")
+                    if not csym or csym in _bad_syms or csym == base or csym in discovered:
+                        continue
+                    try:
+                        cpj = json.loads(r["profile_json"] or "{}")
+                        cind = str(cpj.get("industry") or (cpj.get("fundamentals") or {}).get("industry") or "").strip()
+                        csec = str(cpj.get("sector") or (cpj.get("fundamentals") or {}).get("sector") or "").strip()
+                        if industry and cind and cind.lower() == industry.lower():
+                            discovered.append(csym)
+                            if len(discovered) >= limit:
+                                break
+                        elif sector and csec and csec.lower() == sector.lower() and csym not in sector_matches:
+                            sector_matches.append(csym)
+                    except Exception:
+                        continue
+                if len(discovered) < limit:
+                    for sm in sector_matches:
+                        discovered.append(sm)
+                        if len(discovered) >= limit:
+                            break
+    except Exception:
+        pass
+    return discovered[:limit]
+
+
 @mcp.tool()
 def generate_stock_dossier_pdf(
     symbol: str,
     format: str = "full",
+    peer_symbol: str = "",
     force_refresh: bool = False,
 ) -> Dict[str, Any]:
     """
-    Generates or retrieves the 6-Page Institutional Research Dossier (format='full')
-    or 1-Page Executive Tear Sheet (format='tearsheet') PDF on the server.
+    Generates or retrieves the 6-Page Institutional Research Dossier (format='full'),
+    1-Page Executive Tear Sheet (format='tearsheet'), or 1-Page Head-to-Head Peer Battle
+    Card (format='battle_card', optional peer_symbol) PDF on the server.
     Uses L1 disk cache (5 min market hours, 4 hours off-hours) unless force_refresh=True.
     """
     with contextlib.redirect_stdout(sys.stderr):
@@ -840,6 +913,7 @@ def generate_stock_dossier_pdf(
         from backend.pdf_generator import (
             _is_nse_market_hours,
             cleanup_stale_reports,
+            generate_stock_battle_card_pdf,
             generate_stock_research_dossier_pdf,
             generate_stock_tearsheet_pdf,
         )
@@ -847,8 +921,19 @@ def generate_stock_dossier_pdf(
         resolved = _resolve_symbol(symbol)
         clean_sym = resolved.replace(".NS", "").replace(".BO", "")
         fmt = (format or "full").strip().lower()
+        is_battle = fmt in ("battle_card", "battlecard", "battle", "compare")
         is_tearsheet = fmt in ("tearsheet", "ts", "1page", "summary")
-        canonical_fmt = "tearsheet" if is_tearsheet else "full"
+        canonical_fmt = "battle_card" if is_battle else ("tearsheet" if is_tearsheet else "full")
+
+        clean_peer = ""
+        if is_battle:
+            if peer_symbol and peer_symbol.strip():
+                clean_peer = _resolve_symbol(peer_symbol).replace(".NS", "").replace(".BO", "")
+            else:
+                peers = _discover_auto_peers(clean_sym, limit=1)
+                if not peers:
+                    return {"error": f"Could not auto-discover a peer for {clean_sym}. Pass peer_symbol explicitly."}
+                clean_peer = peers[0]
 
         reports_dir = os.path.join("data", "reports", "stocks")
         os.makedirs(reports_dir, exist_ok=True)
@@ -857,8 +942,14 @@ def generate_stock_dossier_pdf(
         except Exception:
             pass
 
-        suffix = "Executive_TearSheet.pdf" if is_tearsheet else "Institutional_Dossier.pdf"
-        pdf_path = os.path.join(reports_dir, f"{clean_sym}_{suffix}")
+        if is_battle:
+            filename = f"{clean_sym}_vs_{clean_peer}_Battle_Card.pdf"
+            dl_path = f"/api/stocks/{clean_sym}/pdf?format=battle_card&peer={clean_peer}&download=true"
+        else:
+            suffix = "Executive_TearSheet.pdf" if is_tearsheet else "Institutional_Dossier.pdf"
+            filename = f"{clean_sym}_{suffix}"
+            dl_path = f"/api/stocks/{clean_sym}/pdf?format={canonical_fmt}&download=true"
+        pdf_path = os.path.join(reports_dir, filename)
         cache_ttl = 300 if _is_nse_market_hours() else 14400
 
         needs_gen = bool(force_refresh) or not os.path.exists(pdf_path)
@@ -870,7 +961,9 @@ def generate_stock_dossier_pdf(
         try:
             if needs_gen:
                 status = "generated"
-                if is_tearsheet:
+                if is_battle:
+                    generate_stock_battle_card_pdf(clean_sym, clean_peer, pdf_path)
+                elif is_tearsheet:
                     generate_stock_tearsheet_pdf(clean_sym, pdf_path)
                 else:
                     generate_stock_research_dossier_pdf(clean_sym, pdf_path)
@@ -880,16 +973,19 @@ def generate_stock_dossier_pdf(
                 return {"error": f"PDF file was not created for {clean_sym}."}
 
             size_kb = round(os.path.getsize(pdf_path) / 1024.0, 1)
-            _audit_log("generate_stock_dossier_pdf", {"symbol": clean_sym, "format": canonical_fmt}, True, f"{status}:{size_kb}KB")
-            return {
+            _audit_log("generate_stock_dossier_pdf", {"symbol": clean_sym, "format": canonical_fmt, "peer": clean_peer}, True, f"{status}:{size_kb}KB")
+            out_dict: Dict[str, Any] = {
                 "status": status,
                 "symbol": clean_sym,
                 "format": canonical_fmt,
-                "filename": f"{clean_sym}_{suffix}",
+                "filename": filename,
                 "pdf_path": os.path.abspath(pdf_path),
                 "file_size_kb": size_kb,
-                "download_path": f"/api/stocks/{clean_sym}/pdf?format={canonical_fmt}&download=true",
+                "download_path": dl_path,
             }
+            if clean_peer:
+                out_dict["peer_symbol"] = clean_peer
+            return out_dict
         except Exception as e:
             _audit_log("generate_stock_dossier_pdf", {"symbol": clean_sym, "format": canonical_fmt}, False, str(e))
             return {"error": f"Failed to generate {canonical_fmt} PDF for {clean_sym}: {e}"}
@@ -995,78 +1091,11 @@ def compare_stocks_battleground(symbols: str) -> Dict[str, Any]:
         # Tier 3: Narrow industry match in cached_profiles
         # Tier 4: Broad sector match in cached_profiles
         auto_peers_used = False
-        _bad_syms = {"", "NONE", "NULL", "N/A", "NA", "NAN", "UNDEFINED"}
         if len(raw_list) == 1:
             base = raw_list[0]
-            discovered: List[str] = []
-
-            def _add_peer_candidate(raw_p: Any) -> None:
-                if raw_p is None:
-                    return
-                psym = str(raw_p).strip().upper().replace(".NS", "").replace(".BO", "")
-                if psym and psym not in _bad_syms and psym != base and psym not in discovered:
-                    discovered.append(psym)
-
-            try:
-                with get_db() as conn:
-                    # Tier 1: Screener.in cached_financial_statements peers
-                    try:
-                        fs_row = conn.execute(
-                            "SELECT data_json FROM cached_financial_statements WHERE symbol = ? AND view = 'consolidated' LIMIT 1",
-                            (base,),
-                        ).fetchone()
-                        if fs_row and fs_row["data_json"]:
-                            fs_j = json.loads(fs_row["data_json"])
-                            for peer in (fs_j.get("peers") or []):
-                                raw_p = (peer.get("symbol") or peer.get("ticker")) if isinstance(peer, dict) else peer
-                                _add_peer_candidate(raw_p)
-                    except Exception:
-                        pass
-
-                    # Tier 2: cached_profiles explicit peers
-                    row = conn.execute(
-                        "SELECT profile_json FROM cached_profiles WHERE symbol IN (?, ?) LIMIT 1",
-                        (f"{base}.NS", base),
-                    ).fetchone()
-                    sector = ""
-                    industry = ""
-                    if row and row["profile_json"]:
-                        pj = json.loads(row["profile_json"])
-                        sector = str(pj.get("sector") or (pj.get("fundamentals") or {}).get("sector") or "").strip()
-                        industry = str(pj.get("industry") or (pj.get("fundamentals") or {}).get("industry") or "").strip()
-                        for peer in (pj.get("peers") or pj.get("peer_symbols") or []):
-                            raw_p = (peer.get("symbol") or peer.get("ticker")) if isinstance(peer, dict) else peer
-                            _add_peer_candidate(raw_p)
-
-                    # Tier 3 & 4: Narrow industry match first, then broad sector match
-                    if len(discovered) < 2 and (industry or sector):
-                        rows = conn.execute("SELECT symbol, profile_json FROM cached_profiles LIMIT 300").fetchall()
-                        sector_matches: List[str] = []
-                        for r in rows:
-                            csym = str(r["symbol"] or "").strip().upper().replace(".NS", "").replace(".BO", "")
-                            if not csym or csym in _bad_syms or csym == base or csym in discovered:
-                                continue
-                            try:
-                                cpj = json.loads(r["profile_json"] or "{}")
-                                cind = str(cpj.get("industry") or (cpj.get("fundamentals") or {}).get("industry") or "").strip()
-                                csec = str(cpj.get("sector") or (cpj.get("fundamentals") or {}).get("sector") or "").strip()
-                                if industry and cind and cind.lower() == industry.lower():
-                                    discovered.append(csym)
-                                    if len(discovered) >= 3:
-                                        break
-                                elif sector and csec and csec.lower() == sector.lower() and csym not in sector_matches:
-                                    sector_matches.append(csym)
-                            except Exception:
-                                continue
-                        if len(discovered) < 3:
-                            for sm in sector_matches:
-                                discovered.append(sm)
-                                if len(discovered) >= 3:
-                                    break
-            except Exception:
-                pass
+            discovered = _discover_auto_peers(base, limit=3)
             if discovered:
-                raw_list = [base] + discovered[:3]
+                raw_list = [base] + discovered
                 auto_peers_used = True
             else:
                 return {"error": f"Provide at least 2 comma-separated stock symbols (could not auto-discover peers for '{base}')."}
@@ -1086,11 +1115,16 @@ def compare_stocks_battleground(symbols: str) -> Dict[str, Any]:
                     pm = prof.get("pe_matrix") or {}
                     m.update({
                         "cmp": prof.get("cmp"),
+                        "market_cap_cr": prof.get("market_cap_cr") or prof.get("market_cap"),
                         "pe_ratio": pm.get("current_pe") or prof.get("pe_ratio"),
+                        "peg_ratio": prof.get("peg_ratio"),
                         "pe_1y_median": pm.get("pe_1y_median"),
                         "pe_3y_median": pm.get("pe_3y_median"),
                         "pe_5y_median": pm.get("pe_5y_median"),
                         "sector_pe": pm.get("sector_pe"),
+                        "sales_growth_3y": prof.get("sales_growth_3y") or prof.get("sales_growth"),
+                        "pat_growth_3y": prof.get("profit_growth_3y") or prof.get("pat_growth"),
+                        "opm_pct": prof.get("opm_pct") or prof.get("opm"),
                         "roce_pct": prof.get("roce"),
                         "roe_pct": prof.get("roe"),
                         "debt_to_equity": prof.get("debt_to_equity"),

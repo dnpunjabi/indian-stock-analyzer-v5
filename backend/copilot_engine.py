@@ -91,7 +91,7 @@ SYSTEM_PROMPT = (
     "(3) Portfolio Manager Verdict Table (Horizon | Stance | Entry Trigger | Stop-Loss | Invalidation) covering Swing and Long-Term.\n"
     "8. BATTLEGROUND SHOWDOWN MODE (/battleground, /compare_rivals, or multi-stock comparison): When comparing 2-5 stocks "
     "(or auto-discovered peers via compare_stocks_battleground), format cleanly into 3 institutional sections: "
-    "(1) Head-to-Head Scorecard Table (Metric | Stock A | Stock B | ... | Winner — covering CMP, P/E vs 3Y/5Y Median, DCF MoS%, Implied 5Y Growth, ROCE%, D/E, CFO/PAT%, Stage, VSA/Delivery%, 5Y CAGR & Max Drawdown), "
+    "(1) Head-to-Head Scorecard Table (Metric | Stock A | Stock B | ... | Winner — covering CMP, Market Cap, P/E vs 3Y/5Y Median, PEG, DCF MoS%, Implied 5Y Growth, 3Y Sales & EPS Growth, OPM%, ROCE%, D/E, CFO/PAT%, Stage, VSA/Delivery%, 5Y CAGR & Max Drawdown), "
     "(2) Pillar Winners & Trade-Offs (citing deterministic pillar_winners and each rival's key edge vs red flag), "
     "(3) Horizon-Split PM Verdict Table (Horizon | Top Pick | Runner-Up | Entry Trigger | Invalidation) for Swing and 3-5Y Long-Term.\n"
     "9. At the very end of your final response, append a single hidden HTML comment line with 3 to 4 concise follow-up "

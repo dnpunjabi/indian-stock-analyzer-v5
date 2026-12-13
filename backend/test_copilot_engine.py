@@ -578,9 +578,9 @@ def test_battleground_v2_auto_peers_and_pillar_winners(monkeypatch, tmp_path):
     monkeypatch.setattr(main_mod, "compare_rivals", _fake_compare)
 
     fake_profiles = {
-        "POLYCAB": {"cmp": 7400, "roce": 28.0, "margin_of_safety_pct": 12.0, "pe_matrix": {"current_pe": 42}},
-        "KEI": {"cmp": 4200, "roce": 24.0, "margin_of_safety_pct": 18.0, "pe_matrix": {"current_pe": 38}},
-        "FINCABLES": {"cmp": 1100, "roce": 19.0, "margin_of_safety_pct": 25.0, "pe_matrix": {"current_pe": 25}},
+        "POLYCAB": {"cmp": 7400, "market_cap_cr": 110000, "peg_ratio": 1.4, "sales_growth_3y": 21.0, "profit_growth_3y": 26.0, "opm_pct": 14.5, "roce": 28.0, "margin_of_safety_pct": 12.0, "pe_matrix": {"current_pe": 42}},
+        "KEI": {"cmp": 4200, "market_cap_cr": 40000, "peg_ratio": 1.2, "sales_growth_3y": 18.0, "profit_growth_3y": 22.0, "opm_pct": 10.5, "roce": 24.0, "margin_of_safety_pct": 18.0, "pe_matrix": {"current_pe": 38}},
+        "FINCABLES": {"cmp": 1100, "market_cap_cr": 16000, "peg_ratio": 0.9, "sales_growth_3y": 14.0, "profit_growth_3y": 17.0, "opm_pct": 12.0, "roce": 19.0, "margin_of_safety_pct": 25.0, "pe_matrix": {"current_pe": 25}},
     }
     monkeypatch.setattr(mcp_mod, "get_stock_profile_summary", lambda s: fake_profiles.get(s, {}))
     monkeypatch.setattr(mcp_mod, "get_reverse_dcf", lambda s: {"implied_5y_growth_pct": 14.0, "cfo_pat_ratio_pct": 95.0})
@@ -596,6 +596,21 @@ def test_battleground_v2_auto_peers_and_pillar_winners(monkeypatch, tmp_path):
     assert out["pillar_winners"]["delivery_accumulation_winner"] == "KEI"
     assert out["pillar_winners"]["lowest_5y_drawdown_winner"] == "POLYCAB"
     assert out["pillar_winners"]["highest_5y_cagr_winner"] == "POLYCAB"
+    assert out["deep_metrics"][0]["market_cap_cr"] == 110000
+    assert out["deep_metrics"][0]["peg_ratio"] == 1.4
+    assert out["deep_metrics"][0]["opm_pct"] == 14.5
+
+    # Battle Card PDF auto-peer wiring
+    import backend.pdf_generator as pdf_mod
+    def _fake_bc(s1, s2, out_path):
+        with open(out_path, "wb") as f:
+            f.write(b"%PDF-1.4\n%FAKE")
+        return out_path
+    monkeypatch.setattr(pdf_mod, "generate_stock_battle_card_pdf", _fake_bc)
+    bc_res = mcp_mod.generate_stock_dossier_pdf("POLYCAB", format="battle_card", force_refresh=True)
+    assert bc_res["format"] == "battle_card"
+    assert bc_res["peer_symbol"] == "KEI"
+    assert "format=battle_card&peer=KEI" in bc_res["download_path"]
 
 
 

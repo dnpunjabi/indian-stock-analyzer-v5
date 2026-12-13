@@ -15,7 +15,7 @@
     { id: "tax", label: "Portfolio & Tax (6)" },
     { id: "whatif", label: "🧪 What-If Sim (16)" },
     { id: "watchdogs", label: "🛡️ Watchdogs (108)" },
-    { id: "actions", label: "Actions & PDF (4)" },
+    { id: "actions", label: "Actions & PDF (5)" },
     { id: "single", label: "🔧 Single-Tool (38)" },
   ];
 
@@ -243,6 +243,7 @@
     actions: [
       { title: "Generate 6-Page Dossier PDF", desc: "Build the 6-page Institutional Research Dossier PDF for {SYM}", prompt: "Generate the 6-page Institutional Research Dossier PDF for {SYM} using generate_stock_dossier_pdf." },
       { title: "Generate 1-Page Tear Sheet PDF", desc: "Build a compact 1-page executive tear sheet PDF for {SYM}", prompt: "Generate a 1-page tear sheet PDF for {SYM} using generate_stock_dossier_pdf(symbol='{SYM}', format='tear_sheet')." },
+      { title: "Generate 1-Page Battle Card PDF", desc: "Build a head-to-head 1-page Peer Battle Card PDF ({SYM} vs top peer)", prompt: "Generate a 1-page Head-to-Head Peer Battle Card PDF for {SYM} vs its top sector peer using generate_stock_dossier_pdf(symbol='{SYM}', format='battle_card') and provide the download link." },
       { title: "Set Pivot & SL Alerts", desc: "Fetch pivot & stop-loss for {SYM} and create matching alerts", prompt: "Check pivot_price and stop_loss for {SYM} via get_11_screener_status, then create matching alerts with create_price_alert." },
       { title: "Set 5% Pullback Alert", desc: "Check {SYM} CMP and create an alert 5% below current price", prompt: "Check current CMP of {SYM} via get_stock_profile_summary and create a price alert 5% below CMP via create_price_alert." },
       { title: "Add Stock to Watchlist", desc: "Check Stage 1-4 status for {SYM} and add to watchlist", prompt: "Check Stage 1-4 status for {SYM} and add it to my watchlist using add_to_watchlist." },
