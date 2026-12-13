@@ -302,5 +302,93 @@ def test_verify_reply_groundedness_modes():
     assert "₹9,999" in partial["unverified"]
 
 
+def test_simulate_portfolio_whatif_rotation_and_stress(monkeypatch, tmp_path):
+    import json
+    import sqlite3
+    from contextlib import contextmanager
+    import backend.agent as agent_mod
+    import backend.daily_wrapup as dw_mod
+    import backend.mcp_server as mcp_mod
+
+    db_file = tmp_path / "test_whatif.db"
+    conn = sqlite3.connect(db_file)
+    conn.row_factory = sqlite3.Row
+    conn.execute("CREATE TABLE cached_profiles (symbol TEXT PRIMARY KEY, profile_json TEXT)")
+    conn.execute(
+        "INSERT INTO cached_profiles VALUES (?, ?)",
+        (
+            "TRENT.NS",
+            json.dumps({
+                "sector": "Retail",
+                "fundamentals": {"pe_ratio": 90.0, "roce": 25.0, "beta": 1.2},
+                "dcf_model": {"margin_of_safety": -30.0},
+                "technicals": {"stage": "Stage 2"},
+                "current_price": 6000.0,
+            }),
+        ),
+    )
+    conn.execute(
+        "INSERT INTO cached_profiles VALUES (?, ?)",
+        (
+            "TCS.NS",
+            json.dumps({
+                "sector": "IT",
+                "fundamentals": {"pe_ratio": 28.0, "roce": 45.0, "beta": 0.8},
+                "dcf_model": {"margin_of_safety": 15.0},
+                "technicals": {"stage": "Stage 2"},
+                "current_price": 4000.0,
+            }),
+        ),
+    )
+    conn.commit()
+    conn.close()
+
+    @contextmanager
+    def _fake_db():
+        c = sqlite3.connect(db_file)
+        c.row_factory = sqlite3.Row
+        try:
+            yield c
+        finally:
+            c.close()
+
+    monkeypatch.setattr(agent_mod, "get_db", _fake_db)
+    monkeypatch.setattr(
+        dw_mod,
+        "fetch_portfolio_summary",
+        lambda: {
+            "active": True,
+            "total_value": 100000.0,
+            "enriched_holdings": [
+                {"symbol": "TRENT.NS", "name": "Trent", "qty": 10, "cost": 40000.0, "value": 60000.0},
+                {"symbol": "TCS.NS", "name": "TCS", "qty": 10, "cost": 35000.0, "value": 40000.0},
+            ],
+        },
+    )
+
+    # 1. Rotation: sell 50% TRENT -> buy TCS
+    rot = mcp_mod.simulate_portfolio_whatif(
+        trades=[
+            {"action": "SELL", "symbol": "TRENT", "pct": 50},
+            {"action": "BUY", "symbol": "TCS", "use_sale_proceeds": True},
+        ]
+    )
+    assert rot["active"] is True
+    assert rot["before"]["top1_weight_pct"] == 60.0
+    assert rot["after"]["weighted_mos_pct"] > rot["before"]["weighted_mos_pct"]
+    assert rot["tax_impact"]["estimated_realized_gain"] == 10000.0
+    assert rot["tax_impact"]["estimated_tax"] == 2000.0
+
+    # 2. Rule: trim_overvalued (MoS < -20%)
+    trimmed = mcp_mod.simulate_portfolio_whatif(rule="trim_overvalued", mos_threshold_pct=-20.0)
+    assert trimmed["after"]["holdings_count"] == 1
+    assert trimmed["after"]["cash_value"] == 56000.0  # 60k proceeds - 4k tax on 20k gain
+
+    # 3. Stress test: -10% market shock
+    shocked = mcp_mod.simulate_portfolio_whatif(market_shock_pct=-10.0)
+    assert shocked["after"]["total_value"] < shocked["before"]["total_value"]
+    assert shocked["deltas"]["total_value_delta"] < 0
+
+
 
 

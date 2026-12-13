@@ -12,7 +12,7 @@ Usage (local or over SSH from Windows laptop to Oracle VM):
 import contextlib
 import json
 import sys
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 try:
     from mcp.server.mcpserver import MCPServer
@@ -1824,6 +1824,328 @@ def get_saved_custom_screens() -> Dict[str, Any]:
             return {"count": len(screens) if isinstance(screens, list) else 0, "screens": screens}
         except Exception as e:
             return {"error": f"Failed to load saved custom screens: {e}"}
+
+
+@mcp.tool()
+def simulate_portfolio_whatif(
+    trades: Optional[List[Dict[str, Any]]] = None,
+    rule: Optional[str] = None,
+    max_weight_pct: float = 10.0,
+    mos_threshold_pct: float = -20.0,
+    fresh_cash: float = 0.0,
+    market_shock_pct: float = 0.0,
+    tax_rate_pct: float = 20.0,
+) -> Dict[str, Any]:
+    """
+    100% read-only dry-run Portfolio What-If & Rotation Simulator.
+    Simulates trades (SELL/BUY rotations, fresh cash deployment), rule-based rebalances
+    ('trim_overvalued', 'exit_stage4', 'cap_weight', 'equal_weight', 'trim_top_sector',
+    'tax_loss_harvest'), or market crash stress-tests (market_shock_pct < 0).
+    Returns deterministic Before vs. After metrics, sector shifts, and estimated tax impact.
+    """
+    with contextlib.redirect_stdout(sys.stderr):
+        from backend.agent import get_db
+        from backend.daily_wrapup import fetch_portfolio_summary
+
+        portfolio = fetch_portfolio_summary() or {}
+        if not portfolio.get("active"):
+            return {"active": False, "error": "No active portfolio holdings found to simulate."}
+
+        def _enrich_symbol(sym: str, p_json: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+            p = p_json or {}
+            if not p:
+                try:
+                    prof = get_stock_profile_summary(sym)
+                    if isinstance(prof, dict) and not prof.get("error"):
+                        pm = prof.get("pe_matrix") or {}
+                        return {
+                            "sector": prof.get("sector") or "Other",
+                            "pe_ratio": pm.get("current_pe") or prof.get("pe_ratio"),
+                            "roce": prof.get("roce"),
+                            "dcf_mos_pct": prof.get("margin_of_safety_pct"),
+                            "stage": str(prof.get("stage") or ""),
+                            "beta": float(prof.get("beta") or 1.0),
+                            "cmp": float(prof.get("cmp") or 0.0),
+                        }
+                except Exception:
+                    pass
+            f = p.get("fundamentals") or {}
+            dcf = p.get("dcf_model") or {}
+            t = p.get("technicals") or p.get("stage_analysis") or {}
+            return {
+                "sector": p.get("sector") or f.get("sector") or "Other",
+                "pe_ratio": f.get("pe_ratio"),
+                "roce": f.get("roce"),
+                "dcf_mos_pct": dcf.get("margin_of_safety"),
+                "stage": str(t.get("stage") or p.get("stage") or ""),
+                "beta": float(f.get("beta") or p.get("beta") or 1.0),
+                "cmp": float(p.get("current_price") or f.get("cmp") or 0.0),
+            }
+
+        holdings: Dict[str, Dict[str, Any]] = {}
+        for h in (portfolio.get("enriched_holdings") or []):
+            sym = _resolve_symbol(h.get("symbol") or "")
+            if not sym:
+                continue
+            if sym not in holdings:
+                holdings[sym] = {
+                    "symbol": sym,
+                    "name": h.get("name") or sym,
+                    "qty": 0.0,
+                    "cost": 0.0,
+                    "value": 0.0,
+                }
+            holdings[sym]["qty"] += float(h.get("qty") or 0.0)
+            holdings[sym]["cost"] += float(h.get("cost") or 0.0)
+            holdings[sym]["value"] += float(h.get("value") or 0.0)
+
+        with get_db() as conn:
+            cur = conn.cursor()
+            for sym, pos in holdings.items():
+                cur.execute("SELECT profile_json FROM cached_profiles WHERE symbol = ? LIMIT 1", (sym,))
+                row = cur.fetchone()
+                p_json = json.loads(row["profile_json"]) if row and row["profile_json"] else {}
+                meta = _enrich_symbol(sym, p_json)
+                pos.update(meta)
+                if pos["qty"] > 0 and pos["value"] > 0:
+                    pos["cmp"] = pos["value"] / pos["qty"]
+
+        def _snapshot(pos_map: Dict[str, Dict[str, Any]], cash_val: float) -> Dict[str, Any]:
+            active_pos = [p for p in pos_map.values() if p["value"] > 1.0]
+            eq_val = sum(p["value"] for p in active_pos)
+            tot_val = eq_val + max(0.0, cash_val)
+            sorted_pos = sorted(active_pos, key=lambda x: x["value"], reverse=True)
+            top1 = round((sorted_pos[0]["value"] / tot_val) * 100.0, 2) if sorted_pos and tot_val > 0 else 0.0
+            top3 = round((sum(p["value"] for p in sorted_pos[:3]) / tot_val) * 100.0, 2) if sorted_pos and tot_val > 0 else 0.0
+
+            def _wavg(field: str) -> Optional[float]:
+                num, den = 0.0, 0.0
+                for p in active_pos:
+                    v = p.get(field)
+                    if v is not None and isinstance(v, (int, float)):
+                        num += float(v) * p["value"]
+                        den += p["value"]
+                return round(num / den, 2) if den > 0 else None
+
+            stage2_val = sum(
+                p["value"] for p in active_pos if "2" in str(p.get("stage") or "")
+            )
+            sectors: Dict[str, float] = {}
+            for p in active_pos:
+                sec = str(p.get("sector") or "Other")
+                sectors[sec] = sectors.get(sec, 0.0) + p["value"]
+            sector_pcts = {
+                k: round((v / tot_val) * 100.0, 2)
+                for k, v in sorted(sectors.items(), key=lambda kv: kv[1], reverse=True)[:6]
+            } if tot_val > 0 else {}
+
+            return {
+                "equity_value": round(eq_val, 2),
+                "cash_value": round(cash_val, 2),
+                "total_value": round(tot_val, 2),
+                "holdings_count": len(active_pos),
+                "top1_weight_pct": top1,
+                "top3_weight_pct": top3,
+                "weighted_pe": _wavg("pe_ratio"),
+                "weighted_roce_pct": _wavg("roce"),
+                "weighted_mos_pct": _wavg("dcf_mos_pct"),
+                "stage2_pct": round((stage2_val / eq_val) * 100.0, 2) if eq_val > 0 else 0.0,
+                "sector_weights_pct": sector_pcts,
+            }
+
+        before_snap = _snapshot(holdings, 0.0)
+
+        # Deep copy for dry-run simulation
+        sim_pos: Dict[str, Dict[str, Any]] = {k: dict(v) for k, v in holdings.items()}
+        sim_cash = max(0.0, float(fresh_cash or 0.0))
+        realized_gain = 0.0
+        sale_proceeds_pool = 0.0
+        actions_applied: List[str] = []
+
+        if fresh_cash and float(fresh_cash) > 0:
+            actions_applied.append(f"Added ₹{float(fresh_cash):,.0f} fresh cash")
+
+        # 1. Apply rule-based simulation presets
+        norm_rule = (rule or "").strip().lower()
+        if norm_rule == "trim_overvalued":
+            for sym, p in list(sim_pos.items()):
+                mos = p.get("dcf_mos_pct")
+                if mos is not None and float(mos) < float(mos_threshold_pct):
+                    sell_val = p["value"]
+                    gain = sell_val - p["cost"]
+                    realized_gain += gain
+                    sale_proceeds_pool += sell_val
+                    sim_cash += sell_val
+                    p["value"] = 0.0
+                    p["cost"] = 0.0
+                    p["qty"] = 0.0
+                    actions_applied.append(f"TRIM {sym} (MoS {mos:.1f}% < {mos_threshold_pct}%): ₹{sell_val:,.0f}")
+        elif norm_rule == "exit_stage4":
+            for sym, p in list(sim_pos.items()):
+                if "4" in str(p.get("stage") or ""):
+                    sell_val = p["value"]
+                    realized_gain += sell_val - p["cost"]
+                    sale_proceeds_pool += sell_val
+                    sim_cash += sell_val
+                    p["value"] = 0.0
+                    p["cost"] = 0.0
+                    p["qty"] = 0.0
+                    actions_applied.append(f"EXIT {sym} (Stage 4): ₹{sell_val:,.0f}")
+        elif norm_rule == "cap_weight":
+            cap_val = before_snap["total_value"] * (float(max_weight_pct) / 100.0)
+            for sym, p in list(sim_pos.items()):
+                if p["value"] > cap_val > 0:
+                    sell_val = p["value"] - cap_val
+                    ratio = sell_val / p["value"]
+                    realized_gain += sell_val - (p["cost"] * ratio)
+                    sale_proceeds_pool += sell_val
+                    sim_cash += sell_val
+                    p["cost"] -= p["cost"] * ratio
+                    p["qty"] -= p["qty"] * ratio
+                    p["value"] = cap_val
+                    actions_applied.append(f"CAP {sym} to {max_weight_pct}%: freed ₹{sell_val:,.0f}")
+        elif norm_rule == "equal_weight":
+            active_syms = [s for s, p in sim_pos.items() if p["value"] > 1.0]
+            if active_syms:
+                target_val = (before_snap["equity_value"] + sim_cash) / len(active_syms)
+                for sym in active_syms:
+                    p = sim_pos[sym]
+                    diff = target_val - p["value"]
+                    if diff < -1.0:
+                        sell_val = -diff
+                        ratio = sell_val / p["value"]
+                        realized_gain += sell_val - (p["cost"] * ratio)
+                        p["cost"] -= p["cost"] * ratio
+                    elif diff > 1.0:
+                        p["cost"] += diff
+                    p["value"] = target_val
+                sim_cash = 0.0
+                actions_applied.append(f"EQUAL-WEIGHT across {len(active_syms)} holdings (₹{target_val:,.0f} each)")
+        elif norm_rule == "trim_top_sector" and before_snap["sector_weights_pct"]:
+            top_sec = next(iter(before_snap["sector_weights_pct"]))
+            cap_sec_pct = max(15.0, min(40.0, float(max_weight_pct) if max_weight_pct > 15 else 25.0))
+            sec_holdings = [p for p in sim_pos.values() if str(p.get("sector") or "Other") == top_sec]
+            sec_val = sum(p["value"] for p in sec_holdings)
+            target_sec_val = before_snap["total_value"] * (cap_sec_pct / 100.0)
+            if sec_val > target_sec_val > 0:
+                trim_ratio = (sec_val - target_sec_val) / sec_val
+                for p in sec_holdings:
+                    sell_val = p["value"] * trim_ratio
+                    realized_gain += sell_val - (p["cost"] * trim_ratio)
+                    sale_proceeds_pool += sell_val
+                    sim_cash += sell_val
+                    p["value"] -= sell_val
+                    p["cost"] -= p["cost"] * trim_ratio
+                    p["qty"] -= p["qty"] * trim_ratio
+                actions_applied.append(f"TRIM sector '{top_sec}' to {cap_sec_pct:.0f}%: freed ₹{sale_proceeds_pool:,.0f}")
+        elif norm_rule == "tax_loss_harvest":
+            for sym, p in list(sim_pos.items()):
+                if p["value"] < p["cost"]:
+                    sell_val = p["value"]
+                    loss = sell_val - p["cost"]
+                    realized_gain += loss
+                    sale_proceeds_pool += sell_val
+                    sim_cash += sell_val
+                    p["value"] = 0.0
+                    p["cost"] = 0.0
+                    p["qty"] = 0.0
+                    actions_applied.append(f"HARVEST LOSS {sym} (Loss ₹{abs(loss):,.0f}): freed ₹{sell_val:,.0f}")
+
+        # 2. Apply explicit SELL then BUY trades
+        sell_legs = [t for t in (trades or []) if str(t.get("action") or "").upper() == "SELL"]
+        buy_legs = [t for t in (trades or []) if str(t.get("action") or "").upper() == "BUY"]
+
+        for leg in sell_legs:
+            sym = _resolve_symbol(leg.get("symbol") or "")
+            p = sim_pos.get(sym)
+            if not p or p["value"] <= 0:
+                actions_applied.append(f"SKIP SELL {sym}: not in current portfolio")
+                continue
+            if leg.get("amount"):
+                sell_val = min(p["value"], float(leg["amount"]))
+            else:
+                pct = min(100.0, max(0.0, float(leg.get("pct") or 100.0)))
+                sell_val = p["value"] * (pct / 100.0)
+            ratio = sell_val / p["value"] if p["value"] > 0 else 0.0
+            realized_gain += sell_val - (p["cost"] * ratio)
+            sale_proceeds_pool += sell_val
+            sim_cash += sell_val
+            p["value"] -= sell_val
+            p["cost"] -= p["cost"] * ratio
+            p["qty"] -= p["qty"] * ratio
+            actions_applied.append(f"SELL {sym}: ₹{sell_val:,.0f}")
+
+        est_tax = round(max(0.0, realized_gain) * (float(tax_rate_pct) / 100.0), 2)
+        if est_tax > 0 and sim_cash >= est_tax:
+            sim_cash -= est_tax
+
+        for idx_b, leg in enumerate(buy_legs):
+            sym = _resolve_symbol(leg.get("symbol") or "")
+            if not sym:
+                continue
+            if leg.get("amount"):
+                buy_val = float(leg["amount"])
+            elif leg.get("use_sale_proceeds"):
+                pct = float(leg.get("pct") or (100.0 / max(1, len(buy_legs))))
+                buy_val = max(0.0, (sale_proceeds_pool - est_tax) * (pct / 100.0))
+            else:
+                buy_val = sim_cash / max(1, len(buy_legs) - idx_b)
+            if buy_val <= 0:
+                continue
+            sim_cash = max(0.0, sim_cash - buy_val)
+            if sym not in sim_pos:
+                meta = _enrich_symbol(sym)
+                sim_pos[sym] = {
+                    "symbol": sym,
+                    "name": sym,
+                    "qty": 0.0,
+                    "cost": 0.0,
+                    "value": 0.0,
+                    **meta,
+                }
+            sim_pos[sym]["value"] += buy_val
+            sim_pos[sym]["cost"] += buy_val
+            cmp_val = float(sim_pos[sym].get("cmp") or 0.0)
+            if cmp_val > 0:
+                sim_pos[sym]["qty"] += buy_val / cmp_val
+            actions_applied.append(f"BUY {sym}: ₹{buy_val:,.0f}")
+
+        # 3. Apply Market Shock Stress Test if requested
+        if market_shock_pct and float(market_shock_pct) != 0.0:
+            shock = float(market_shock_pct) / 100.0
+            for sym, p in sim_pos.items():
+                if p["value"] > 0:
+                    beta = max(0.4, min(2.0, float(p.get("beta") or 1.0)))
+                    p["value"] = max(0.0, p["value"] * (1.0 + shock * beta))
+            actions_applied.append(f"STRESS TEST: Market shock {float(market_shock_pct):+.1f}% (beta-adjusted)")
+
+        after_snap = _snapshot(sim_pos, sim_cash)
+        return {
+            "active": True,
+            "simulation_mode": norm_rule or ("stress_test" if market_shock_pct else "custom_trades"),
+            "actions_applied": actions_applied,
+            "before": before_snap,
+            "after": after_snap,
+            "tax_impact": {
+                "estimated_realized_gain": round(realized_gain, 2),
+                "tax_rate_pct": float(tax_rate_pct),
+                "estimated_tax": est_tax,
+            },
+            "deltas": {
+                "top1_weight_delta_pct": round(after_snap["top1_weight_pct"] - before_snap["top1_weight_pct"], 2),
+                "mos_delta_pct": (
+                    round(after_snap["weighted_mos_pct"] - before_snap["weighted_mos_pct"], 2)
+                    if after_snap["weighted_mos_pct"] is not None and before_snap["weighted_mos_pct"] is not None
+                    else None
+                ),
+                "pe_delta": (
+                    round(after_snap["weighted_pe"] - before_snap["weighted_pe"], 2)
+                    if after_snap["weighted_pe"] is not None and before_snap["weighted_pe"] is not None
+                    else None
+                ),
+                "total_value_delta": round(after_snap["total_value"] - before_snap["total_value"], 2),
+            },
+        }
 
 
 if __name__ == "__main__":

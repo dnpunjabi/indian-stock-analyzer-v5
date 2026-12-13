@@ -7,14 +7,15 @@
   const STORAGE_KEY = "aq_copilot_messages_v1";
 
   const CATEGORIES = [
-    { id: "slash", label: "⚡ Slash (11)" },
+    { id: "slash", label: "⚡ Slash (12)" },
     { id: "morning", label: "Morning (6)" },
     { id: "ideas", label: "Idea Hunter (10)" },
     { id: "deepdive", label: "Deep Dive (8)" },
     { id: "compare", label: "Compare & Sectors (6)" },
     { id: "tax", label: "Portfolio & Tax (6)" },
+    { id: "whatif", label: "🧪 What-If Sim (16)" },
     { id: "actions", label: "Actions & PDF (4)" },
-    { id: "single", label: "🔧 Single-Tool (35)" },
+    { id: "single", label: "🔧 Single-Tool (36)" },
   ];
 
   const TEMPLATES = {
@@ -30,6 +31,7 @@
       { slash: "/smart_money_breakouts", title: "/smart_money_breakouts", desc: "FII/DII accumulation overlapping with VCP & Confluence setups", prompt: "Run get_smart_money_fii_dii(mode='both', opportunity_filter='ALL', limit=25), run_11_quant_screener(screener='vcp', limit=15), and get_confluence_story_and_setups(limit=5)." },
       { slash: "/oversold_quality_hunt", title: "/oversold_quality_hunt", desc: "Oversold RSI < 35 scan + Contra screener + Reverse DCF check", prompt: "Run run_nl_rule_scanner(condition_type='RSI', operator='<', value='35', universe='all', limit=15) and run_quant_screener(strategy='bottom_up', style='contra', limit=15), then check get_reverse_dcf on top 3." },
       { slash: "/ipo_and_movers_pulse", title: "/ipo_and_movers_pulse", desc: "Upcoming/recent IPOs, today's market movers & leading sectors", prompt: "Run get_ipo_tracker(include_upcoming=True, limit=15), get_market_movers(), and get_sector_radar(limit_per_sector=3)." },
+      { slash: "/whatif", title: "/whatif", desc: "Dry-run Portfolio What-If rotation, trim, cash deploy or crash stress-test", prompt: "Run simulate_portfolio_whatif to simulate rotating 50% of my largest overvalued holding into {SYM} and show Before vs After concentration, MoS%, P/E, and tax impact." },
     ],
     morning: [
       { title: "Morning Command Briefing", desc: "Portfolio P&L, risk flags, triggered alerts, 14D events & market breadth", prompt: "Run audit_portfolio_health, get_alerts_summary, get_events_and_earnings(days=14), and get_market_movers to give me today's portfolio P&L, risk flags, triggered alerts, and market breadth." },
@@ -97,6 +99,24 @@
       { title: "Portfolio Overvaluation Trim Check", desc: "Flag holdings with negative DCF Margin of Safety & Stage 3/4", prompt: "Run audit_portfolio_health() and run_rule_scan on any holding showing negative DCF Margin of Safety." },
       { title: "Pre-Earnings Distribution Guard", desc: "Holdings with 14D earnings checked for VSA distribution", prompt: "Match my holdings from get_portfolio_and_watchlist() against get_events_and_earnings(days=14) and run get_vsa_and_delivery_audit to spot pre-earnings distribution." },
     ],
+    whatif: [
+      { title: "Rotate 50% Largest → {SYM}", desc: "Sell 50% of your biggest holding and rotate net proceeds into {SYM}", prompt: "Run audit_portfolio_health() to find my largest holding by value, then run simulate_portfolio_whatif(trades=[{'action':'SELL','symbol':'<LARGEST>','pct':50},{'action':'BUY','symbol':'{SYM}','use_sale_proceeds':True}]) and show Before vs After." },
+      { title: "Full Exit Most Overvalued → {SYM}", desc: "Sell 100% of most negative-MoS holding and rotate into {SYM}", prompt: "Use audit_portfolio_health() to identify my most overvalued holding, then run simulate_portfolio_whatif to sell 100% of it and buy {SYM} with sale proceeds." },
+      { title: "Deploy ₹1,00,000 Fresh Cash → {SYM}", desc: "Simulate adding ₹1L new capital into {SYM} and check weight/sector shift", prompt: "Run simulate_portfolio_whatif(fresh_cash=100000, trades=[{'action':'BUY','symbol':'{SYM}','amount':100000}]) and summarize Before vs After metrics." },
+      { title: "Deploy ₹2.5L Split 50/50 (Top Idea + {SYM})", desc: "Split ₹2.5L fresh cash between {SYM} and top Hybrid screener pick", prompt: "Find the top Hybrid idea via run_quant_screener(strategy='hybrid', limit=5), then run simulate_portfolio_whatif(fresh_cash=250000, trades=[{'action':'BUY','symbol':'{SYM}','amount':125000},{'action':'BUY','symbol':'<TOP_PICK>','amount':125000}])." },
+      { title: "Trim Overvalued (MoS < -20%)", desc: "Dry-run exiting all holdings with DCF Margin of Safety below -20%", prompt: "Run simulate_portfolio_whatif(rule='trim_overvalued', mos_threshold_pct=-20) and summarize cash freed, tax impact, and Before vs After MoS%." },
+      { title: "Strict Valuation Trim (MoS < -10%)", desc: "Dry-run exiting all holdings with DCF Margin of Safety below -10%", prompt: "Run simulate_portfolio_whatif(rule='trim_overvalued', mos_threshold_pct=-10) and summarize Before vs After valuation and concentration." },
+      { title: "Exit All Stage 4 Breakdowns", desc: "Simulate selling every holding currently in Stage 4 downtrend", prompt: "Run simulate_portfolio_whatif(rule='exit_stage4') and show which holdings get exited, cash raised, and Before vs After Stage 2%." },
+      { title: "Cap Single-Stock Weight at 10%", desc: "Trim oversized positions above 10% weight down to 10% max", prompt: "Run simulate_portfolio_whatif(rule='cap_weight', max_weight_pct=10) and summarize concentration reduction and tax impact." },
+      { title: "Cap Single-Stock Weight at 15%", desc: "Trim oversized positions above 15% weight down to 15% max", prompt: "Run simulate_portfolio_whatif(rule='cap_weight', max_weight_pct=15) and summarize Before vs After top-1 and top-3 weights." },
+      { title: "Equal-Weight Portfolio Rebalance", desc: "Simulate rebalancing all current holdings to equal portfolio weights", prompt: "Run simulate_portfolio_whatif(rule='equal_weight') and compare Before vs After concentration, P/E, ROCE, and MoS%." },
+      { title: "Trim Top Sector to 25% Cap", desc: "Reduce your largest sector exposure down to 25% max weight", prompt: "Run simulate_portfolio_whatif(rule='trim_top_sector', max_weight_pct=25) and show Before vs After sector weights." },
+      { title: "Tax-Loss Harvesting Dry-Run", desc: "Simulate selling unrealized loss positions to offset capital gains", prompt: "Run simulate_portfolio_whatif(rule='tax_loss_harvest') and summarize harvested losses and cash freed for rotation." },
+      { title: "Overvalued Trim → Top Fuzzy Swaps", desc: "Trim MoS < -20% holdings and rotate into top Fuzzy Swap candidates", prompt: "Run get_portfolio_tax_and_swaps() and simulate_portfolio_whatif(rule='trim_overvalued', mos_threshold_pct=-20) plus rotating freed proceeds into the top suggested swap." },
+      { title: "Stress Test: -10% Market Correction", desc: "Simulate a -10% Nifty pullback across holdings (beta-adjusted)", prompt: "Run simulate_portfolio_whatif(market_shock_pct=-10) and show estimated ₹ drawdown and post-shock portfolio value." },
+      { title: "Stress Test: -15% Market Crash", desc: "Simulate a -15% market correction across your portfolio", prompt: "Run simulate_portfolio_whatif(market_shock_pct=-15) and show Before vs After value and worst-hit exposure." },
+      { title: "Stress Test: -25% Mid/Smallcap Bear Shock", desc: "Simulate a severe -25% bear drawdown stress-test on holdings", prompt: "Run simulate_portfolio_whatif(market_shock_pct=-25) and evaluate portfolio resilience and cash buffer needs." },
+    ],
     actions: [
       { title: "Generate 6-Page Dossier PDF", desc: "Build the 6-page Institutional Research Dossier PDF for {SYM}", prompt: "Generate the 6-page Institutional Research Dossier PDF for {SYM} using generate_stock_dossier_pdf." },
       { title: "Generate 1-Page Tear Sheet PDF", desc: "Build a compact 1-page executive tear sheet PDF for {SYM}", prompt: "Generate a 1-page tear sheet PDF for {SYM} using generate_stock_dossier_pdf(symbol='{SYM}', format='tear_sheet')." },
@@ -163,13 +183,14 @@
       { slash: "/del_alert", title: "Delete Alert (delete_price_alert)", desc: "Delete an alert by its ID from SQLite", prompt: "List my alerts via get_alerts_summary() and ask me which alert_id to delete with delete_price_alert." },
       { slash: "/whatsapp", title: "WhatsApp Digest (trigger_whatsapp_digest)", desc: "Preview Screener Delta or Daily Wrap-up digest safely", prompt: "Preview today's screener WhatsApp digest using trigger_whatsapp_digest(digest_type='screener', preview_only=True)." },
       { slash: "/audit_log", title: "MCP Audit Log (get_mcp_audit_log)", desc: "Inspect recent MCP tool calls and write actions", prompt: "Show the last 20 entries from get_mcp_audit_log(limit=20)." },
+      { slash: "/whatif_sim", title: "Portfolio What-If (simulate_portfolio_whatif)", desc: "Dry-run portfolio trades, rule trims, or market crash stress-tests", prompt: "Run simulate_portfolio_whatif(rule='cap_weight', max_weight_pct=10) and compare Before vs After." },
     ],
   };
 
   const DEFAULT_WELCOME = [
     {
       role: "assistant",
-      text: "Welcome to **ApexQuant AI Copilot**. Ask any market-wide, portfolio, or stock-specific question — or pick a pre-defined workflow template above. Every answer is grounded in live calls to your 35 ApexQuant tools.",
+      text: "Welcome to **ApexQuant AI Copilot**. Ask any market-wide, portfolio, or stock-specific question — or pick a pre-defined workflow template above. Every answer is grounded in live calls to your 36 ApexQuant tools.",
       tools_used: [],
     },
   ];
@@ -1219,6 +1240,45 @@
             },
           });
         }
+      }
+
+      // 12. Portfolio What-If Simulator: Before vs. After Key Ratios & Sector Shift
+      if (t.tool === "simulate_portfolio_whatif" && d.before && d.after) {
+        const b = d.before;
+        const a = d.after;
+        specs.push({
+          title: "🧪 What-If Impact: Before vs. After (%)",
+          type: "bar",
+          data: {
+            labels: ["Top-1 Wt%", "Top-3 Wt%", "Weighted MoS%", "Weighted ROCE%", "Stage 2%"],
+            datasets: [
+              {
+                label: "Before",
+                data: [
+                  Number(b.top1_weight_pct || 0),
+                  Number(b.top3_weight_pct || 0),
+                  Number(b.weighted_mos_pct || 0),
+                  Number(b.weighted_roce_pct || 0),
+                  Number(b.stage2_pct || 0),
+                ],
+                backgroundColor: "#64748b",
+                borderRadius: 4,
+              },
+              {
+                label: "After",
+                data: [
+                  Number(a.top1_weight_pct || 0),
+                  Number(a.top3_weight_pct || 0),
+                  Number(a.weighted_mos_pct || 0),
+                  Number(a.weighted_roce_pct || 0),
+                  Number(a.stage2_pct || 0),
+                ],
+                backgroundColor: "#38bdf8",
+                borderRadius: 4,
+              },
+            ],
+          },
+        });
       }
     }
     return specs.slice(0, 6);

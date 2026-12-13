@@ -66,6 +66,7 @@ COPILOT_TOOL_NAMES: List[str] = [
     "remove_from_watchlist",
     "run_nl_rule_scanner",
     "get_saved_custom_screens",
+    "simulate_portfolio_whatif",
 ]
 
 SYSTEM_PROMPT = (
