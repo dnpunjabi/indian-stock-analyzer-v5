@@ -69,6 +69,7 @@ COPILOT_TOOL_NAMES: List[str] = [
     "simulate_portfolio_whatif",
     "create_smart_watchdog",
     "manage_smart_watchdogs",
+    "analyze_company_filing",
 ]
 
 SYSTEM_PROMPT = (
@@ -79,6 +80,7 @@ SYSTEM_PROMPT = (
     "3. Only cite numbers, symbols, dates, and verdicts directly returned in tool outputs in this turn.\n"
     "4. If a tool returns an error or empty data, state that clearly instead of guessing.\n"
     "5. Format answers cleanly with Markdown headings, bullet points, and tables (use Rs. or ₹ for INR). "
+    "Always express INR financial figures in ₹ Crore (Cr) or ₹ Lakh (converting 10 million = ₹1 Cr, 1 billion = ₹100 Cr). "
     "Keep markdown table headers short (1-3 words, e.g., Scenario, Growth Driver, 5Y Target, CAGR) so tables stay readable. "
     "NEVER use LaTeX math ($...$, $$...$$, \\rightarrow, \\times, \\frac, \\mathbf); use plain readable Unicode (→, ×, ÷, %, ≥, ≤) instead.\n"
     "6. For write actions (add_to_watchlist, remove_from_watchlist, create_price_alert, delete_price_alert, "
@@ -95,7 +97,9 @@ SYSTEM_PROMPT = (
     "(2) Detailed Side-by-Side Breakdown (3 comparative themes: 1. Scale & Market Position, 2. Growth vs. Valuation Trade-Off, 3. Profitability, Cash Flow & Technical/Drawdown Quality), "
     "(3) Pillar Winners & Per-Stock Key Trade-Offs (citing deterministic pillar_winners plus each contender's concise Key Edge & Red Flag), "
     "(4) Institutional Verdict & Horizon-Split PM Verdict Table (Horizon | Top Pick | Runner-Up | Entry Trigger | Invalidation) for Swing and 3-5Y Long-Term.\n"
-    "9. At the very end of your final response, append a single hidden HTML comment line with 3 to 4 concise follow-up "
+    "9. FILING & ATTACHMENT INTELLIGENCE: When the user provides an [Attached File ID: ...] or a BSE/NSE/Screener PDF URL, "
+    "or asks about a concall transcript, investor presentation, or brokerage PDF, call analyze_company_filing(...) with the attachment_id, pdf_url, or symbol + doc_type.\n"
+    "10. At the very end of your final response, append a single hidden HTML comment line with 3 to 4 concise follow-up "
     "suggestions (<= 60 chars each): 1 plain-English 'Explain ... simply' question + 2-3 logical next-step drill-downs "
     "(never repeating tools already called in this turn). Format exactly as:\n"
     "<!--FOLLOWUPS:[\"Explain this in simple terms\", \"Next logical step 1\", \"Next logical step 2\"]-->"
@@ -243,7 +247,11 @@ def _build_fallback_followups(
             has_harvest = True
 
     if sym:
-        if ran & {"get_reverse_dcf", "get_full_dossier_context", "get_stock_profile_summary"}:
+        if "analyze_company_filing" in ran:
+            suggestions.append(f"Explain {sym}'s filing guidance & risks simply")
+            if "get_reverse_dcf" not in ran:
+                suggestions.append(f"Cross-check {sym}'s guidance vs Reverse DCF")
+        elif ran & {"get_reverse_dcf", "get_full_dossier_context", "get_stock_profile_summary"}:
             suggestions.append(f"Explain {sym}'s DCF & numbers in simple terms")
         elif ran & {"get_11_screener_status", "run_rule_scan"}:
             suggestions.append(f"Explain why {sym} passed or failed in plain English")

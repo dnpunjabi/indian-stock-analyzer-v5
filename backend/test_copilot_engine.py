@@ -613,5 +613,45 @@ def test_battleground_v2_auto_peers_and_pillar_winners(monkeypatch, tmp_path):
     assert "format=battle_card&peer=KEI" in bc_res["download_path"]
 
 
+def test_filing_analyzer_upload_and_analyze(monkeypatch, tmp_path):
+    import requests as req_lib
+    from fastapi.testclient import TestClient
+    import backend.filing_analyzer as fa_mod
+    import backend.mcp_server as mcp_mod
+    from backend.main import app
+
+    monkeypatch.setattr(fa_mod, "FILINGS_CACHE_DIR", str(tmp_path))
+
+    # Reject non-PDF/image and untrusted URLs
+    bad = fa_mod.save_uploaded_attachment("bad.txt", b"hello world")
+    assert "error" in bad
+    assert fa_mod._is_allowed_filing_url("https://www.bseindia.com/xml-data/corpfiling/AttachHis/test.pdf") is True
+    assert fa_mod._is_allowed_filing_url("https://evil.example.com/test.pdf") is False
+
+    # Upload valid PDF via REST endpoint
+    client = TestClient(app)
+    up = client.post(
+        "/api/copilot/upload-attachment",
+        files={"file": ("bosch_concall.pdf", b"%PDF-1.6\n%test content", "application/pdf")},
+    )
+    assert up.status_code == 200
+    att_id = up.json()["attachment_id"]
+
+    # Mock Gemini multimodal call
+    monkeypatch.setattr(copilot, "_get_gemini_keys_pool", lambda: ["KEY_TEST_123456"])
+    monkeypatch.setattr(copilot, "_select_gemini_key", lambda keys: (keys[0], copilot._mask_key(keys[0])))
+
+    class _FakeResp:
+        status_code = 200
+        def json(self):
+            return {"candidates": [{"content": {"parts": [{"text": "Bosch Q2 FY27 Revenue: ₹7,655.1 Cr"}]}}]}
+
+    monkeypatch.setattr(req_lib, "post", lambda *a, **kw: _FakeResp())
+
+    out = mcp_mod.analyze_company_filing(symbol="BOSCHLTD", attachment_id=att_id, question="Summarize revenue in Cr")
+    assert out["symbol"] == "BOSCHLTD"
+    assert "7,655.1 Cr" in out["analysis"]
+
+
 
 

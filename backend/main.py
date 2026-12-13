@@ -23831,6 +23831,8 @@ class CopilotChatRequest(BaseModel):
     message: str
     history: List[dict] = []
     active_symbol: Optional[str] = None
+    attachment_id: Optional[str] = None
+    attachment_name: Optional[str] = None
 
 
 class CopilotThreadSaveRequest(BaseModel):
@@ -23840,14 +23842,29 @@ class CopilotThreadSaveRequest(BaseModel):
     messages: List[dict] = []
 
 
+@app.post("/api/copilot/upload-attachment")
+async def copilot_upload_attachment_endpoint(file: UploadFile = File(...)):
+    """Uploads and caches a PDF (<=15MB) or chart image (<=5MB) for Copilot Q&A."""
+    from backend.filing_analyzer import save_uploaded_attachment
+    raw = await file.read()
+    res = await asyncio.to_thread(save_uploaded_attachment, file.filename or "attachment", raw)
+    if "error" in res:
+        raise HTTPException(status_code=400, detail=res["error"])
+    return res
+
+
 @app.post("/api/copilot/chat")
 async def copilot_chat_endpoint(data: CopilotChatRequest):
-    """Runs ApexQuant AI Copilot (Gemini Function Calling + 35 deterministic tools)."""
+    """Runs ApexQuant AI Copilot (Gemini Function Calling + 39 deterministic tools)."""
     from backend.copilot_engine import run_copilot_chat
+    msg_in = data.message
+    if data.attachment_id:
+        att_lbl = data.attachment_name or data.attachment_id
+        msg_in = f"[Attached File ID: {data.attachment_id} ({att_lbl})]\n{msg_in}"
     try:
         return await asyncio.to_thread(
             run_copilot_chat,
-            data.message,
+            msg_in,
             data.history,
             data.active_symbol,
         )
@@ -23865,11 +23882,15 @@ async def copilot_chat_stream_endpoint(data: CopilotChatRequest):
     from backend.copilot_engine import run_copilot_chat
 
     ev_queue: "_queue.Queue[Optional[dict]]" = _queue.Queue()
+    msg_in = data.message
+    if data.attachment_id:
+        att_lbl = data.attachment_name or data.attachment_id
+        msg_in = f"[Attached File ID: {data.attachment_id} ({att_lbl})]\n{msg_in}"
 
     def _worker():
         try:
             res = run_copilot_chat(
-                data.message,
+                msg_in,
                 data.history,
                 data.active_symbol,
                 on_event=lambda ev: ev_queue.put(ev),

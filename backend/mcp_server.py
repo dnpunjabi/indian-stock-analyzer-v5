@@ -2454,5 +2454,35 @@ def manage_smart_watchdogs(
         return {"error": f"Unknown action '{action}'. Use list, run_now, pause, resume, or delete."}
 
 
+@mcp.tool()
+def analyze_company_filing(
+    symbol: str = "",
+    pdf_url: str = "",
+    attachment_id: str = "",
+    doc_type: str = "concall",
+    question: str = "",
+) -> Dict[str, Any]:
+    """
+    Analyzes a Concall Transcript, Investor Presentation (PPT), Brokerage PDF, or
+    Chart Screenshot natively via Gemini multimodal understanding (0 RAG needed).
+    - Pass `attachment_id` for an uploaded file, OR
+    - Pass `pdf_url` for a direct BSE/NSE/Screener PDF link, OR
+    - Pass `symbol` + `doc_type` ('concall' | 'ppt' | 'annual_report' | 'results') to
+      auto-fetch the latest filing from Screener.in / BSE India.
+    """
+    with contextlib.redirect_stdout(sys.stderr):
+        from backend.filing_analyzer import analyze_filing_with_gemini
+
+        res = analyze_filing_with_gemini(
+            symbol=symbol,
+            pdf_url=pdf_url,
+            attachment_id=attachment_id,
+            doc_type=doc_type,
+            question=question,
+        )
+        _audit_log("analyze_company_filing", {"symbol": symbol, "doc_type": doc_type, "has_url": bool(pdf_url), "has_att": bool(attachment_id)}, "error" not in res, str(res.get("doc_title") or res.get("error") or ""))
+        return res
+
+
 if __name__ == "__main__":
     mcp.run()

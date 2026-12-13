@@ -39180,6 +39180,32 @@ body.light-theme .valuation-modal-backdrop {
     border-color: rgba(56, 189, 248, 0.5);
     color: #38bdf8;
 }
+.aq-cp-att-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 4px 8px 2px;
+}
+.aq-cp-att-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 600;
+    background: rgba(56, 189, 248, 0.14);
+    border: 1px solid rgba(56, 189, 248, 0.4);
+    color: #7dd3fc;
+}
+.aq-cp-att-chip button {
+    background: transparent;
+    border: none;
+    color: inherit;
+    cursor: pointer;
+    font-weight: 700;
+    padding: 0 2px;
+}
 [data-theme="light"] .aq-cp-kpi-tile,
 [data-mode="light"] .aq-cp-kpi-tile,
 [data-theme="light"] .aq-cp-ev-card,

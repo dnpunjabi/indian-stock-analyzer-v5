@@ -10,13 +10,13 @@
     { id: "slash", label: "⚡ Slash (13)" },
     { id: "morning", label: "Morning (6)" },
     { id: "ideas", label: "Idea Hunter (10)" },
-    { id: "deepdive", label: "Deep Dive (8)" },
+    { id: "deepdive", label: "Deep Dive (9)" },
     { id: "compare", label: "Compare & Sectors (6)" },
     { id: "tax", label: "Portfolio & Tax (6)" },
     { id: "whatif", label: "🧪 What-If Sim (16)" },
     { id: "watchdogs", label: "🛡️ Watchdogs (108)" },
     { id: "actions", label: "Actions & PDF (5)" },
-    { id: "single", label: "🔧 Single-Tool (38)" },
+    { id: "single", label: "🔧 Single-Tool (39)" },
   ];
 
   const TEMPLATES = {
@@ -75,6 +75,7 @@
       { title: "Bear Case & Risk Stress Test", desc: "Altman-Z, debt, margin compression & Stage 4 breakdown risks for {SYM}", prompt: "Run run_rule_scan('{SYM}'), get_stock_profile_summary('{SYM}'), and get_stock_catalysts_and_news('{SYM}') focusing strictly on downside risks." },
       { title: "Capex-to-Earnings Turnaround", desc: "Balance sheet CWIP expansion + cash flow + Reverse DCF for {SYM}", prompt: "For {SYM}, check get_stock_financials_screener('{SYM}', section='balance_sheet', live_refresh=True) for rising CWIP/fixed assets, cash_flow, and get_reverse_dcf('{SYM}')." },
       { title: "Working Capital & Efficiency Audit", desc: "Debtor days, inventory days, cash conversion & ROCE trend for {SYM}", prompt: "Fetch get_stock_financials_screener('{SYM}', section='ratios', live_refresh=True) and summarize working capital days, debtor days, and ROCE trajectory." },
+      { title: "Concall / Investor PPT PDF Deep Dive", desc: "Auto-fetch latest Concall/PPT PDF for {SYM} & cross-check Reverse DCF", prompt: "Run analyze_company_filing(symbol='{SYM}', doc_type='concall') to extract guidance, capex, margins & risks in ₹ Cr, then cross-check against get_reverse_dcf('{SYM}')." },
     ],
     compare: [
       { title: "Rival Battleground Showdown + Catalysts", desc: "Battleground v2 vs sector peers + 30D news catalysts on top 2 for {SYM}", prompt: "Run compare_stocks_battleground('{SYM}') to benchmark vs sector peers, then run get_stock_catalysts_and_news on the top 2 contenders and deliver the full Scorecard, Pillar Winners, Catalysts, and Swing vs Long-Term Verdict." },
@@ -310,13 +311,14 @@
       { slash: "/whatif_sim", title: "Portfolio What-If (simulate_portfolio_whatif)", desc: "Dry-run portfolio trades, rule trims, or market crash stress-tests", prompt: "Run simulate_portfolio_whatif(rule='cap_weight', max_weight_pct=10) and compare Before vs After." },
       { slash: "/create_watchdog", title: "Create Watchdog (create_smart_watchdog)", desc: "Create a multi-condition autonomous watchdog with WhatsApp alerts", prompt: "Create a watchdog via create_smart_watchdog(name='Watchlist Stage 2 Value', scope='WATCHLIST', conditions={'stage': 2, 'mos_pct_min': 15}, notify_whatsapp=True)." },
       { slash: "/manage_watchdogs", title: "Manage Watchdogs (manage_smart_watchdogs)", desc: "List, dry-run test, pause, resume, or delete saved watchdogs", prompt: "Run manage_smart_watchdogs(action='list') to inspect my active watchdogs." },
+      { slash: "/filing", title: "Analyze Concall / PPT PDF (analyze_company_filing)", desc: "Read uploaded PDF, BSE/NSE PDF URL, or auto-fetch {SYM} concall", prompt: "Run analyze_company_filing(symbol='{SYM}', doc_type='concall') and summarize key numbers in ₹ Cr, capex, guidance & risks." },
     ],
   };
 
   const DEFAULT_WELCOME = [
     {
       role: "assistant",
-      text: "Welcome to **ApexQuant AI Copilot**. Ask any market-wide, portfolio, or stock-specific question — or pick a pre-defined workflow template above. Every answer is grounded in live calls to your 38 ApexQuant tools.",
+      text: "Welcome to **ApexQuant AI Copilot**. Ask any market-wide, portfolio, or stock-specific question — or pick a pre-defined workflow template above. Every answer is grounded in live calls to your 39 ApexQuant tools.",
       tools_used: [],
     },
   ];
@@ -342,6 +344,8 @@
     activeCat: "morning",
     activeWatchdogSub: "all",
     cardsCollapsed: false,
+    pendingAttachment: null,
+    uploadingAttachment: false,
     tplQuery: "",
     templatesCollapsed: false,
     drawerOpen: false,
@@ -962,10 +966,20 @@
           ${bodyHtml}
         </div>
 
+        ${state.pendingAttachment || state.uploadingAttachment ? `
+          <div class="aq-cp-att-bar">
+            ${state.uploadingAttachment
+              ? `<span class="aq-cp-att-chip">⏳ Uploading file...</span>`
+              : `<span class="aq-cp-att-chip">📎 ${escHtml(state.pendingAttachment.filename)} (${escHtml(state.pendingAttachment.size_kb)} KB) <button type="button" onclick="window.aqCopilotClearAttachment()" title="Remove attachment">✕</button></span>`
+            }
+          </div>
+        ` : ""}
         <div class="aq-cp-mob-pill-composer">
           <div id="${prefix}-slash" class="aq-cp-slash-menu" style="display:none;"></div>
-          <button type="button" class="aq-cp-mob-zap" onclick="window.aqCopilotToggleMobSheet(true)" title="Browse 120+ Prompts & /Slash">⚡</button>
-          <textarea id="${prefix}-input" class="aq-cp-mob-input" rows="1" placeholder="Ask anything..." oninput="window.aqCopilotHandleInput('${prefix}', this.value)" onkeydown="window.aqCopilotHandleKey(event, '${prefix}')">${escHtml(draftVal)}</textarea>
+          <input type="file" id="${prefix}-file-input" accept=".pdf,image/png,image/jpeg,image/webp" style="display:none;" onchange="window.aqCopilotHandleFile('${prefix}', this)" />
+          <button type="button" class="aq-cp-mob-zap" onclick="window.aqCopilotToggleMobSheet(true)" title="Browse Prompts & /Slash">⚡</button>
+          <button type="button" class="aq-cp-mob-zap" onclick="window.aqCopilotPickFile('${prefix}')" title="Attach PDF or Chart Screenshot">📎</button>
+          <textarea id="${prefix}-input" class="aq-cp-mob-input" rows="1" placeholder="Ask anything or paste BSE PDF link..." oninput="window.aqCopilotHandleInput('${prefix}', this.value)" onkeydown="window.aqCopilotHandleKey(event, '${prefix}')">${escHtml(draftVal)}</textarea>
           <button type="button" class="aq-cp-mob-zap ${state.listening ? "listening" : ""}" onclick="window.aqCopilotVoiceInput('${prefix}')" title="Voice Input">🎤</button>
           <button type="button" class="aq-cp-mob-send" ${state.loading ? "disabled" : ""} onclick="window.aqCopilotSend('${prefix}')" title="Send">↑</button>
         </div>
@@ -1072,9 +1086,19 @@
           ${state.loading ? buildLiveTickerHtml() : ""}
         </div>
 
+        ${state.pendingAttachment || state.uploadingAttachment ? `
+          <div class="aq-cp-att-bar">
+            ${state.uploadingAttachment
+              ? `<span class="aq-cp-att-chip">⏳ Uploading PDF / image...</span>`
+              : `<span class="aq-cp-att-chip">📎 ${escHtml(state.pendingAttachment.filename)} (${escHtml(state.pendingAttachment.size_kb)} KB) <button type="button" onclick="window.aqCopilotClearAttachment()" title="Remove attachment">✕</button></span>`
+            }
+          </div>
+        ` : ""}
         <div class="aq-cp-composer" style="position: relative;">
           <div id="${prefix}-slash" class="aq-cp-slash-menu" style="display:none;"></div>
-          <textarea id="${prefix}-input" rows="1" placeholder="Type / for Slash Prompts, or ask anything about stocks, portfolio, sectors..." oninput="window.aqCopilotHandleInput('${prefix}', this.value)" onkeydown="window.aqCopilotHandleKey(event, '${prefix}')">${escHtml(draftVal)}</textarea>
+          <input type="file" id="${prefix}-file-input" accept=".pdf,image/png,image/jpeg,image/webp" style="display:none;" onchange="window.aqCopilotHandleFile('${prefix}', this)" />
+          <button type="button" class="aq-cp-mic-btn" onclick="window.aqCopilotPickFile('${prefix}')" title="Attach Concall/Brokerage PDF or Chart Screenshot">📎</button>
+          <textarea id="${prefix}-input" rows="1" placeholder="Type / for Slash Prompts, paste a BSE PDF URL, or ask anything..." oninput="window.aqCopilotHandleInput('${prefix}', this.value)" onkeydown="window.aqCopilotHandleKey(event, '${prefix}')">${escHtml(draftVal)}</textarea>
           <button type="button" class="aq-cp-mic-btn ${state.listening ? "listening" : ""}" onclick="window.aqCopilotVoiceInput('${prefix}')" title="Speak your query">🎤</button>
           <button type="button" class="aq-cp-send-btn" ${state.loading ? "disabled" : ""} onclick="window.aqCopilotSend('${prefix}')">${state.loading ? "Running..." : "Ask AI"}</button>
         </div>
@@ -2087,7 +2111,10 @@
       .slice(-8)
       .map((m) => ({ role: m.role, content: m.text }));
 
-    state.messages.push({ role: "user", text: msg });
+    const att = state.pendingAttachment;
+    const displayMsg = att ? `📎 ${att.filename}\n${msg}` : msg;
+    state.messages.push({ role: "user", text: displayMsg });
+    state.pendingAttachment = null;
     state.templatesCollapsed = true;
     state.historyOpen = false;
     state.liveStatus = "Selecting ApexQuant tools...";
@@ -2101,6 +2128,8 @@
         message: msg,
         history,
         active_symbol: state.activeSymbol || null,
+        attachment_id: att ? att.attachment_id : null,
+        attachment_name: att ? att.filename : null,
       });
 
       let finalData = null;
@@ -2194,6 +2223,38 @@
     const msg = String(text || "").trim();
     if (!msg) return;
     _dispatchMessage(msg);
+  };
+
+  window.aqCopilotPickFile = function (prefix) {
+    const inp = document.getElementById(`${prefix}-file-input`);
+    if (inp) inp.click();
+  };
+
+  window.aqCopilotClearAttachment = function () {
+    state.pendingAttachment = null;
+    renderAll();
+  };
+
+  window.aqCopilotHandleFile = async function (_prefix, inputEl) {
+    const file = inputEl && inputEl.files && inputEl.files[0];
+    if (!file) return;
+    state.uploadingAttachment = true;
+    renderAll();
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const resp = await fetch("/api/copilot/upload-attachment", { method: "POST", body: fd });
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data.detail || `HTTP ${resp.status}`);
+      state.pendingAttachment = data;
+    } catch (err) {
+      alert(`Attachment upload failed: ${err.message}`);
+      state.pendingAttachment = null;
+    } finally {
+      state.uploadingAttachment = false;
+      if (inputEl) inputEl.value = "";
+      renderAll();
+    }
   };
 
   window.aqCopilotClickFollowup = function (msgIdx, fIdx) {
