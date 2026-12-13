@@ -2160,9 +2160,13 @@ def create_smart_watchdog(
     """
     Creates an Autonomous Multi-Condition AI Watchdog persisted in SQLite (smart_watchdogs).
     scope: 'PORTFOLIO' | 'WATCHLIST' | 'CUSTOM'
-    conditions keys supported: stage (1-4), mos_pct_min, mos_pct_max, rsi_min, rsi_max,
-    roce_min, pe_max, altman_z_max, piotroski_max, delivery_pct_min, vsa_signal
-    ('ACCUMULATION'|'DISTRIBUTION'), price_vs_sma50_max_pct, price_vs_sma200_max_pct, price_vs_sma200_min_pct.
+    conditions keys supported: stage (1-4), mos_pct_min/max, pe_min/max, pb_max, peg_max,
+    ev_ebitda_max, implied_growth_max_pct, rsi_min/max, adx_min, roce_min, roe_min,
+    debt_to_equity_max, sales_growth_min_pct, pat_growth_min_pct, opm_min_pct, cfo_pat_min_pct,
+    altman_z_min/max, piotroski_min/max, delivery_pct_min, vsa_signal ('ACCUMULATION'|'DISTRIBUTION'),
+    fii_delta_qoq_min, dii_delta_qoq_min, promoter_pledge_max_pct, price_vs_sma50_max_pct/min_pct,
+    price_vs_sma200_max_pct/min_pct, dist_52w_high_max_pct, day_change_pct_min/max,
+    weight_pct_min, pnl_pct_min/max.
     """
     with contextlib.redirect_stdout(sys.stderr):
         from backend.watchdog_engine import create_watchdog

@@ -182,22 +182,37 @@ def update_watchdog_status(watchdog_id: str, action: str) -> Dict[str, Any]:
     return {"error": f"Unsupported action '{action}'."}
 
 
-def _resolve_scope_symbols(conn: sqlite3.Connection, scope: str, custom_symbols: List[str]) -> List[str]:
+def _resolve_scope_symbols(
+    conn: sqlite3.Connection, scope: str, custom_symbols: List[str]
+) -> Tuple[List[str], Dict[str, Dict[str, float]]]:
+    """Returns (symbols_list, portfolio_meta_by_symbol) for weight_pct / pnl_pct checks."""
     if scope == "CUSTOM":
-        return custom_symbols
+        return custom_symbols, {}
     if scope == "PORTFOLIO":
         try:
             from backend.daily_wrapup import fetch_portfolio_summary
 
             port = fetch_portfolio_summary() or {}
-            syms = []
+            total_val = float(port.get("total_value") or 0.0)
+            agg: Dict[str, Dict[str, float]] = {}
+            syms: List[str] = []
             for h in (port.get("enriched_holdings") or []):
                 s = str(h.get("symbol") or "").strip().upper()
-                if s and s not in syms:
+                if not s:
+                    continue
+                if s not in agg:
+                    agg[s] = {"cost": 0.0, "value": 0.0, "day_change_pct": float(h.get("day_change_pct") or 0.0)}
                     syms.append(s)
-            return syms
+                agg[s]["cost"] += float(h.get("cost") or 0.0)
+                agg[s]["value"] += float(h.get("value") or 0.0)
+            meta: Dict[str, Dict[str, float]] = {}
+            for s, d in agg.items():
+                w = round((d["value"] / total_val) * 100.0, 2) if total_val > 0 else 0.0
+                pnl = round(((d["value"] - d["cost"]) / d["cost"]) * 100.0, 2) if d["cost"] > 0 else 0.0
+                meta[s] = {"weight_pct": w, "pnl_pct": pnl, "day_change_pct": d["day_change_pct"]}
+            return syms, meta
         except Exception:
-            return []
+            return [], {}
     # WATCHLIST
     try:
         rows = conn.execute("SELECT DISTINCT symbol FROM watchlist_items").fetchall()
@@ -206,9 +221,9 @@ def _resolve_scope_symbols(conn: sqlite3.Connection, scope: str, custom_symbols:
             s = str(r["symbol"] or "").strip().upper()
             if s and s not in out:
                 out.append(s)
-        return out
+        return out, {}
     except Exception:
-        return []
+        return [], {}
 
 
 def _extract_stage_num(stage_raw: Any) -> Optional[int]:
@@ -221,24 +236,47 @@ def _extract_stage_num(stage_raw: Any) -> Optional[int]:
     return None
 
 
-def _evaluate_symbol(sym: str, conds: Dict[str, Any], conn: sqlite3.Connection) -> Tuple[bool, Dict[str, Any]]:
+def _evaluate_symbol(
+    sym: str,
+    conds: Dict[str, Any],
+    conn: sqlite3.Connection,
+    port_meta: Optional[Dict[str, float]] = None,
+) -> Tuple[bool, Dict[str, Any]]:
     row = conn.execute("SELECT profile_json FROM cached_profiles WHERE symbol = ? LIMIT 1", (sym,)).fetchone()
     p = json.loads(row["profile_json"]) if row and row["profile_json"] else {}
     f = p.get("fundamentals") or {}
     eq = p.get("earnings_quality") or {}
     dcf = p.get("dcf_model") or {}
     t = p.get("technicals") or p.get("stage_analysis") or {}
+    sh = p.get("shareholding") or {}
 
     cmp_val = p.get("current_price") or f.get("cmp") or t.get("cmp")
     pe = f.get("pe_ratio")
+    pb = f.get("pb_ratio") or f.get("price_to_book")
+    peg = f.get("peg_ratio")
+    ev_ebitda = f.get("ev_ebitda")
     roce = f.get("roce")
+    roe = f.get("roe")
+    de = f.get("debt_to_equity")
+    sales_g = f.get("sales_growth_3y") or f.get("sales_growth")
+    pat_g = f.get("profit_growth_3y") or f.get("pat_growth")
+    opm = f.get("opm_pct") or f.get("opm")
     altman_z = eq.get("altman_z_score")
     piotroski = eq.get("piotroski_score")
+    cfo_pat = eq.get("cfo_pat_ratio_pct")
     mos_pct = dcf.get("margin_of_safety")
     rsi = t.get("rsi_14") or t.get("rsi")
+    adx = t.get("adx_14") or t.get("adx")
     sma50 = t.get("sma_50")
     sma200 = t.get("sma_200")
+    high_52w = t.get("high_52w") or p.get("high_52w")
+    day_chg = (port_meta or {}).get("day_change_pct") or t.get("day_change_pct") or p.get("day_change_pct")
+    fii_delta = sh.get("fii_delta_qoq") or sh.get("fii_change")
+    dii_delta = sh.get("dii_delta_qoq") or sh.get("dii_change")
+    pledge = sh.get("promoter_pledge_pct") or sh.get("pledged_pct")
     stage_num = _extract_stage_num(t.get("stage") or p.get("stage"))
+    weight_pct = (port_meta or {}).get("weight_pct")
+    pnl_pct = (port_meta or {}).get("pnl_pct")
 
     # Lazy-enrich VSA / delivery only if condition requires it
     vsa_sig = None
@@ -253,67 +291,97 @@ def _evaluate_symbol(sym: str, conds: Dict[str, Any], conn: sqlite3.Connection) 
         except Exception:
             pass
 
-    if ("mos_pct_min" in conds or "mos_pct_max" in conds) and mos_pct is None:
+    implied_g = None
+    if (
+        ("mos_pct_min" in conds or "mos_pct_max" in conds) and mos_pct is None
+    ) or "implied_growth_max_pct" in conds or "cfo_pat_min_pct" in conds:
         try:
             from backend.valuation_expectations import generate_valuation_expectations
 
             rev = generate_valuation_expectations(sym) or {}
-            mos_pct = (rev.get("margin_of_safety") or {}).get("pct")
+            if mos_pct is None:
+                mos_pct = (rev.get("margin_of_safety") or {}).get("pct")
+            implied_g = rev.get("implied_5y_growth_pct")
+            if cfo_pat is None:
+                cfo_pat = (rev.get("cash_realization") or {}).get("cfo_pat_ratio_pct")
         except Exception:
             pass
 
-    # Evaluate every requested condition
-    if "stage" in conds:
-        if stage_num != int(conds["stage"]):
-            return False, {}
-    if "mos_pct_min" in conds:
-        if mos_pct is None or float(mos_pct) < float(conds["mos_pct_min"]):
-            return False, {}
-    if "mos_pct_max" in conds:
-        if mos_pct is None or float(mos_pct) > float(conds["mos_pct_max"]):
-            return False, {}
-    if "rsi_min" in conds:
-        if rsi is None or float(rsi) < float(conds["rsi_min"]):
-            return False, {}
-    if "rsi_max" in conds:
-        if rsi is None or float(rsi) > float(conds["rsi_max"]):
-            return False, {}
-    if "roce_min" in conds:
-        if roce is None or float(roce) < float(conds["roce_min"]):
-            return False, {}
-    if "pe_max" in conds:
-        if pe is None or float(pe) <= 0 or float(pe) > float(conds["pe_max"]):
-            return False, {}
-    if "altman_z_max" in conds:
-        if altman_z is None or float(altman_z) >= float(conds["altman_z_max"]):
-            return False, {}
-    if "piotroski_max" in conds:
-        if piotroski is None or float(piotroski) >= float(conds["piotroski_max"]):
-            return False, {}
-    if "delivery_pct_min" in conds:
-        if delivery_pct is None or float(delivery_pct) < float(conds["delivery_pct_min"]):
-            return False, {}
+    def _fail_min(val, key):
+        return key in conds and (val is None or float(val) < float(conds[key]))
+
+    def _fail_max(val, key, require_pos: bool = False):
+        if key not in conds:
+            return False
+        if val is None or (require_pos and float(val) <= 0):
+            return True
+        return float(val) > float(conds[key])
+
+    if "stage" in conds and stage_num != int(conds["stage"]):
+        return False, {}
+    if _fail_min(mos_pct, "mos_pct_min") or _fail_max(mos_pct, "mos_pct_max"):
+        return False, {}
+    if _fail_min(pe, "pe_min", ) or _fail_max(pe, "pe_max", require_pos=True):
+        return False, {}
+    if _fail_max(pb, "pb_max", require_pos=True) or _fail_max(peg, "peg_max", require_pos=True):
+        return False, {}
+    if _fail_max(ev_ebitda, "ev_ebitda_max", require_pos=True):
+        return False, {}
+    if _fail_max(implied_g, "implied_growth_max_pct"):
+        return False, {}
+    if _fail_min(rsi, "rsi_min") or _fail_max(rsi, "rsi_max"):
+        return False, {}
+    if _fail_min(adx, "adx_min"):
+        return False, {}
+    if _fail_min(roce, "roce_min") or _fail_min(roe, "roe_min"):
+        return False, {}
+    if _fail_max(de, "debt_to_equity_max"):
+        return False, {}
+    if _fail_min(sales_g, "sales_growth_min_pct") or _fail_min(pat_g, "pat_growth_min_pct"):
+        return False, {}
+    if _fail_min(opm, "opm_min_pct") or _fail_min(cfo_pat, "cfo_pat_min_pct"):
+        return False, {}
+    if _fail_min(altman_z, "altman_z_min") or ("altman_z_max" in conds and (altman_z is None or float(altman_z) >= float(conds["altman_z_max"]))):
+        return False, {}
+    if _fail_min(piotroski, "piotroski_min") or ("piotroski_max" in conds and (piotroski is None or float(piotroski) >= float(conds["piotroski_max"]))):
+        return False, {}
+    if _fail_min(delivery_pct, "delivery_pct_min"):
+        return False, {}
+    if _fail_min(fii_delta, "fii_delta_qoq_min") or _fail_min(dii_delta, "dii_delta_qoq_min"):
+        return False, {}
+    if _fail_max(pledge, "promoter_pledge_max_pct"):
+        return False, {}
+    if _fail_min(weight_pct, "weight_pct_min"):
+        return False, {}
+    if _fail_min(pnl_pct, "pnl_pct_min") or _fail_max(pnl_pct, "pnl_pct_max"):
+        return False, {}
+    if _fail_min(day_chg, "day_change_pct_min") or _fail_max(day_chg, "day_change_pct_max"):
+        return False, {}
     if "vsa_signal" in conds:
         want = str(conds["vsa_signal"]).strip().upper()
         if not vsa_sig or want not in vsa_sig:
             return False, {}
-    if "price_vs_sma50_max_pct" in conds:
+    if "price_vs_sma50_max_pct" in conds or "price_vs_sma50_min_pct" in conds:
         if not cmp_val or not sma50 or float(sma50) <= 0:
             return False, {}
-        dist = ((float(cmp_val) - float(sma50)) / float(sma50)) * 100.0
-        if dist > float(conds["price_vs_sma50_max_pct"]) or dist < -5.0:
+        dist50 = ((float(cmp_val) - float(sma50)) / float(sma50)) * 100.0
+        if "price_vs_sma50_max_pct" in conds and (dist50 > float(conds["price_vs_sma50_max_pct"]) or dist50 < -5.0):
             return False, {}
-    if "price_vs_sma200_max_pct" in conds:
+        if "price_vs_sma50_min_pct" in conds and dist50 < float(conds["price_vs_sma50_min_pct"]):
+            return False, {}
+    if "price_vs_sma200_max_pct" in conds or "price_vs_sma200_min_pct" in conds:
         if not cmp_val or not sma200 or float(sma200) <= 0:
             return False, {}
         dist200 = ((float(cmp_val) - float(sma200)) / float(sma200)) * 100.0
-        if dist200 > float(conds["price_vs_sma200_max_pct"]):
+        if "price_vs_sma200_max_pct" in conds and dist200 > float(conds["price_vs_sma200_max_pct"]):
             return False, {}
-    if "price_vs_sma200_min_pct" in conds:
-        if not cmp_val or not sma200 or float(sma200) <= 0:
+        if "price_vs_sma200_min_pct" in conds and dist200 < float(conds["price_vs_sma200_min_pct"]):
             return False, {}
-        dist200 = ((float(cmp_val) - float(sma200)) / float(sma200)) * 100.0
-        if dist200 < float(conds["price_vs_sma200_min_pct"]):
+    if "dist_52w_high_max_pct" in conds:
+        if not cmp_val or not high_52w or float(high_52w) <= 0:
+            return False, {}
+        dist_h = ((float(high_52w) - float(cmp_val)) / float(high_52w)) * 100.0
+        if dist_h > float(conds["dist_52w_high_max_pct"]):
             return False, {}
 
     return True, {
@@ -362,11 +430,11 @@ def run_smart_watchdogs(dry_run: bool = False, watchdog_id: Optional[str] = None
 
             conds = json.loads(r["conditions_json"] or "{}")
             custom_syms = json.loads(r["symbols_json"] or "[]")
-            target_syms = _resolve_scope_symbols(conn, r["scope"], custom_syms)
+            target_syms, port_meta_map = _resolve_scope_symbols(conn, r["scope"], custom_syms)
 
             matched_items: List[Dict[str, Any]] = []
             for sym in target_syms:
-                ok, metrics = _evaluate_symbol(sym, conds, conn)
+                ok, metrics = _evaluate_symbol(sym, conds, conn, port_meta_map.get(sym))
                 if ok:
                     matched_items.append(metrics)
 

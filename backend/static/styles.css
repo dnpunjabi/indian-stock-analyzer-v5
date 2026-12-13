@@ -39158,6 +39158,28 @@ body.light-theme .valuation-modal-backdrop {
     font-size: 11px;
     color: var(--text-secondary, #94a3b8);
 }
+.aq-cp-subfilter-bar {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    margin-bottom: 4px;
+}
+.aq-cp-subfilter-btn {
+    padding: 3px 9px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    border: 1px solid rgba(148, 163, 184, 0.25);
+    background: rgba(15, 23, 42, 0.45);
+    color: var(--text-secondary, #94a3b8);
+}
+.aq-cp-subfilter-btn.active {
+    background: rgba(56, 189, 248, 0.18);
+    border-color: rgba(56, 189, 248, 0.5);
+    color: #38bdf8;
+}
 [data-theme="light"] .aq-cp-kpi-tile,
 [data-mode="light"] .aq-cp-kpi-tile,
 [data-theme="light"] .aq-cp-ev-card,

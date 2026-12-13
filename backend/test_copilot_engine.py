@@ -467,5 +467,81 @@ def test_smart_watchdogs_create_evaluate_and_lifecycle(monkeypatch, tmp_path):
     assert deleted["status"] == "deleted"
 
 
+def test_smart_watchdogs_expanded_vocabulary(monkeypatch, tmp_path):
+    import json
+    import sqlite3
+    from contextlib import contextmanager
+    import backend.agent as agent_mod
+    import backend.daily_wrapup as dw_mod
+    import backend.mcp_server as mcp_mod
+
+    db_file = tmp_path / "test_wd_vocab.db"
+    conn = sqlite3.connect(db_file)
+    conn.row_factory = sqlite3.Row
+    conn.execute("CREATE TABLE watchlist_items (id INTEGER PRIMARY KEY, symbol TEXT)")
+    conn.execute("INSERT INTO watchlist_items (symbol) VALUES ('KPITTECH.NS')")
+    conn.execute("CREATE TABLE cached_profiles (symbol TEXT PRIMARY KEY, profile_json TEXT)")
+    conn.execute(
+        "INSERT INTO cached_profiles VALUES (?, ?)",
+        (
+            "KPITTECH.NS",
+            json.dumps({
+                "current_price": 1480.0,
+                "fundamentals": {
+                    "pe_ratio": 38.0, "pb_ratio": 9.0, "peg_ratio": 0.9, "ev_ebitda": 24.0,
+                    "roce": 32.0, "roe": 27.0, "debt_to_equity": 0.05,
+                    "sales_growth_3y": 24.0, "profit_growth_3y": 30.0, "opm_pct": 21.0,
+                },
+                "earnings_quality": {"altman_z_score": 6.5, "piotroski_score": 8, "cfo_pat_ratio_pct": 105.0},
+                "dcf_model": {"margin_of_safety": 12.0},
+                "technicals": {"stage": "Stage 2", "rsi_14": 48.0, "adx_14": 26.0, "sma_50": 1465.0, "sma_200": 1350.0, "high_52w": 1500.0},
+                "shareholding": {"fii_delta_qoq": 0.8, "dii_delta_qoq": 0.4, "promoter_pledge_pct": 0.0},
+            }),
+        ),
+    )
+    conn.commit()
+    conn.close()
+
+    @contextmanager
+    def _fake_db():
+        c = sqlite3.connect(db_file)
+        c.row_factory = sqlite3.Row
+        try:
+            yield c
+        finally:
+            c.close()
+
+    monkeypatch.setattr(agent_mod, "get_db", _fake_db)
+    monkeypatch.setattr(
+        dw_mod,
+        "fetch_portfolio_summary",
+        lambda: {
+            "active": True,
+            "total_value": 100000.0,
+            "enriched_holdings": [{"symbol": "KPITTECH.NS", "name": "KPIT", "qty": 10, "cost": 20000.0, "value": 14800.0}],
+        },
+    )
+
+    # Watchlist multi-dimension GARP + Smart Money rule
+    w1 = mcp_mod.create_smart_watchdog(
+        name="GARP Smart Money",
+        scope="WATCHLIST",
+        conditions={
+            "peg_max": 1.0, "roce_min": 25, "debt_to_equity_max": 0.1,
+            "fii_delta_qoq_min": 0.5, "dist_52w_high_max_pct": 3.0, "stage": 2,
+        },
+    )
+    # Portfolio weight + drawdown rule (14.8% weight, -26% PnL)
+    w2 = mcp_mod.create_smart_watchdog(
+        name="Core Drawdown",
+        scope="PORTFOLIO",
+        conditions={"weight_pct_min": 10.0, "pnl_pct_max": -15.0},
+    )
+    res = mcp_mod.manage_smart_watchdogs(action="run_now", dry_run=True)
+    by_id = {r["id"]: r for r in res["results"]}
+    assert by_id[w1["id"]]["matches"][0]["symbol"] == "KPITTECH"
+    assert by_id[w2["id"]]["matches"][0]["symbol"] == "KPITTECH"
+
+
 
 
