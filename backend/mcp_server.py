@@ -837,8 +837,38 @@ def _discover_auto_peers(base: str, limit: int = 3) -> List[str]:
         if psym and psym not in _bad_syms and psym != base and psym not in discovered:
             discovered.append(psym)
 
+    def _add_screener_peers(peers_obj: Any) -> None:
+        if not peers_obj:
+            return
+        if isinstance(peers_obj, list):
+            for peer in peers_obj:
+                raw_p = (peer.get("symbol") or peer.get("ticker")) if isinstance(peer, dict) else peer
+                _add_peer(raw_p)
+            return
+        if isinstance(peers_obj, dict) and isinstance(peers_obj.get("rows"), list):
+            try:
+                from backend.financial_utils import resolve_company_ticker
+            except Exception:
+                resolve_company_ticker = None
+            for row_item in peers_obj["rows"][:8]:
+                if not isinstance(row_item, dict):
+                    continue
+                lbl = str(row_item.get("label") or row_item.get("symbol") or "").strip()
+                if not lbl or any(x in lbl.lower() for x in ("median", "s.no", "average", "total")):
+                    continue
+                if row_item.get("symbol") or row_item.get("ticker"):
+                    _add_peer(row_item.get("symbol") or row_item.get("ticker"))
+                elif resolve_company_ticker:
+                    try:
+                        sym_guess, _ = resolve_company_ticker(lbl)
+                        if sym_guess:
+                            _add_peer(sym_guess)
+                    except Exception:
+                        pass
+
     try:
         with get_db() as conn:
+            # Tier 1: cached Screener.in peers
             try:
                 fs_row = conn.execute(
                     "SELECT data_json FROM cached_financial_statements WHERE symbol = ? AND view = 'consolidated' LIMIT 1",
@@ -846,12 +876,11 @@ def _discover_auto_peers(base: str, limit: int = 3) -> List[str]:
                 ).fetchone()
                 if fs_row and fs_row["data_json"]:
                     fs_j = json.loads(fs_row["data_json"])
-                    for peer in (fs_j.get("peers") or []):
-                        raw_p = (peer.get("symbol") or peer.get("ticker")) if isinstance(peer, dict) else peer
-                        _add_peer(raw_p)
+                    _add_screener_peers(fs_j.get("peers"))
             except Exception:
                 pass
 
+            # Tier 2: cached_profiles explicit peers
             row = conn.execute(
                 "SELECT profile_json FROM cached_profiles WHERE symbol IN (?, ?) LIMIT 1",
                 (f"{base}.NS", base),
@@ -864,6 +893,16 @@ def _discover_auto_peers(base: str, limit: int = 3) -> List[str]:
                 for peer in (pj.get("peers") or pj.get("peer_symbols") or []):
                     raw_p = (peer.get("symbol") or peer.get("ticker")) if isinstance(peer, dict) else peer
                     _add_peer(raw_p)
+
+            # Tier 3: On-demand Screener.in scrape only if Tiers 1-2 found < 2 peers
+            if len(discovered) < 2:
+                try:
+                    from backend.financial_statements_scraper import scrape_financial_statements
+
+                    live_fs = scrape_financial_statements(base) or {}
+                    _add_screener_peers(live_fs.get("peers"))
+                except Exception:
+                    pass
 
             if len(discovered) < 2 and (industry or sector):
                 rows = conn.execute("SELECT symbol, profile_json FROM cached_profiles LIMIT 300").fetchall()
