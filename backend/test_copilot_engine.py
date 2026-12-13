@@ -557,7 +557,7 @@ def test_battleground_v2_auto_peers_and_pillar_winners(monkeypatch, tmp_path):
     conn.execute("CREATE TABLE cached_profiles (symbol TEXT PRIMARY KEY, profile_json TEXT)")
     conn.execute(
         "INSERT INTO cached_profiles VALUES (?, ?)",
-        ("POLYCAB.NS", json.dumps({"sector": "Cables", "peers": ["KEI", "FINCABLES"]})),
+        ("POLYCAB.NS", json.dumps({"sector": "Cables", "peers": [None, {"symbol": None}, "NONE", "KEI", "FINCABLES"]})),
     )
     conn.commit()
     conn.close()

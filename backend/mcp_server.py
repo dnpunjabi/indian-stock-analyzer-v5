@@ -991,6 +991,7 @@ def compare_stocks_battleground(symbols: str) -> Dict[str, Any]:
 
         # Auto-peer discovery when only 1 symbol is given
         auto_peers_used = False
+        _bad_syms = {"", "NONE", "NULL", "N/A", "NA", "NAN", "UNDEFINED"}
         if len(raw_list) == 1:
             base = raw_list[0]
             discovered: List[str] = []
@@ -1005,14 +1006,17 @@ def compare_stocks_battleground(symbols: str) -> Dict[str, Any]:
                         pj = json.loads(row["profile_json"])
                         sector = str(pj.get("sector") or (pj.get("fundamentals") or {}).get("sector") or "").strip()
                         for peer in (pj.get("peers") or pj.get("peer_symbols") or []):
-                            psym = str(peer.get("symbol") if isinstance(peer, dict) else peer).strip().upper().replace(".NS", "").replace(".BO", "")
-                            if psym and psym != base and psym not in discovered:
+                            raw_p = (peer.get("symbol") or peer.get("ticker")) if isinstance(peer, dict) else peer
+                            if raw_p is None:
+                                continue
+                            psym = str(raw_p).strip().upper().replace(".NS", "").replace(".BO", "")
+                            if psym and psym not in _bad_syms and psym != base and psym not in discovered:
                                 discovered.append(psym)
                     if len(discovered) < 2 and sector:
                         rows = conn.execute("SELECT symbol, profile_json FROM cached_profiles LIMIT 250").fetchall()
                         for r in rows:
-                            csym = str(r["symbol"] or "").upper().replace(".NS", "").replace(".BO", "")
-                            if not csym or csym == base or csym in discovered:
+                            csym = str(r["symbol"] or "").strip().upper().replace(".NS", "").replace(".BO", "")
+                            if not csym or csym in _bad_syms or csym == base or csym in discovered:
                                 continue
                             try:
                                 cpj = json.loads(r["profile_json"] or "{}")
