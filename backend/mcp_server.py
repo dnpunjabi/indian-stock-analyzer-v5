@@ -62,9 +62,11 @@ def _audit_log(tool_name: str, args: Dict[str, Any], ok: bool = True, detail: st
 @mcp.tool()
 def get_reverse_dcf(symbol: str) -> Dict[str, Any]:
     """
-    Runs ApexQuant's 5-Year Reverse DCF & Expectations Engine for an Indian stock.
+    Runs ApexQuant's 5-Year Reverse DCF & Expectations Engine plus the full Tripartite 5-Year DCF Model for an Indian stock.
     Returns implied 5Y EPS growth, historical 5Y compounding, 5Y CFO/PAT cash realization,
-    Bear/Base/Bull 5Y target prices & CAGRs, and Standard DCF vs Reverse DCF cross-check.
+    Bear/Base/Bull 5Y target prices & CAGRs, Standard DCF vs Reverse DCF cross-check,
+    and tripartite_dcf (Cost of Capital breakdown, FY27E-FY31E cash flow schedule,
+    EV-to-Equity bridge, 4x4 WACC x Exit sensitivity matrix, and Dual-Horizon Swing vs Long-Term verdicts).
     """
     with contextlib.redirect_stdout(sys.stderr):
         from backend.agent import get_db
@@ -82,6 +84,7 @@ def get_reverse_dcf(symbol: str) -> Dict[str, Any]:
         dcf_base_target = 0.0
         dcf_wacc = None
         dcf_rating = None
+        base_sym = symbol.strip().upper().replace(".NS", "").replace(".BO", "")
         try:
             resolved = _resolve_symbol(symbol)
             base_sym = resolved.replace(".NS", "").replace(".BO", "")
@@ -130,6 +133,13 @@ def get_reverse_dcf(symbol: str) -> Dict[str, Any]:
                 "relationship_summary": rel_txt,
             }
 
+        tripartite_dcf = None
+        try:
+            from backend.pdf_generator import extract_tripartite_dcf_summary
+            tripartite_dcf = extract_tripartite_dcf_summary(base_sym)
+        except Exception:
+            tripartite_dcf = None
+
         return {
             "symbol": data.get("symbol"),
             "company_name": data.get("company_name"),
@@ -148,6 +158,7 @@ def get_reverse_dcf(symbol: str) -> Dict[str, Any]:
             },
             "scenarios": scens,
             "standard_dcf_vs_reverse_dcf": cross_check,
+            "tripartite_dcf": tripartite_dcf,
             "layman_summary": data.get("layman_summary"),
         }
 

@@ -4337,6 +4337,218 @@ def _build_dcf_sensitivity_table(
     return tbl
 
 
+def extract_tripartite_dcf_summary(clean_sym: str, info: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Extracts the full Tripartite 5-Year DCF Schedule, 4x4 Sensitivity Matrix, and Dual-Horizon Verdicts for MCP/Copilot."""
+    if info is None:
+        info = _extract_dossier_intelligence(clean_sym)
+
+    cmp_val = float(info.get("cmp") or 0.0)
+    pe_val = float(info.get("pe_val") or 0.0)
+    base_eps = float(info.get("base_eps") or 0.0)
+    wacc = float(info.get("wacc") or 11.5)
+    beta = float(info.get("beta") or 1.0)
+    growth_rate = float(info.get("growth_rate") or 0.12)
+    y_rev = info.get("y_rev") or []
+    y_op = info.get("y_op") or []
+    ttm_sales = float(info.get("ttm_sales") or 0.0)
+    ttm_op = float(info.get("ttm_op") or 0.0)
+    borrowings = float(info.get("borrowings") or 0.0)
+    investments = float(info.get("investments") or 0.0)
+    shares_count = max(float(info.get("shares_count") or 1.0), 1.0)
+    net_cash = float(info.get("net_cash") or 0.0)
+    pv_5y_val = float(info.get("pv_5y") or 0.0)
+    gordon_target = float(info.get("gordon_target") or 0.0)
+    dcf_targets = info.get("dcf_targets") or {}
+    fcf_proj = info.get("fcf_proj") or []
+    pv_proj = info.get("pv_proj") or []
+
+    is_lending_fin = bool(dcf_targets.get("is_lending_fin", False))
+    exit_metric = "P/E" if is_lending_fin else "EV/EBITDA"
+    base_exit_mult = float(dcf_targets.get("base_mult", 30.0))
+    bear_exit_mult = float(dcf_targets.get("bear_mult", 28.0))
+    bull_low_mult = float(dcf_targets.get("bull_low_mult", 38.0))
+    bull_high_mult = float(dcf_targets.get("bull_high_mult", 40.0))
+
+    base_target = float(dcf_targets.get("base", dcf_targets.get(30.0, 0.0)))
+    bear_floor_val = float(dcf_targets.get("bear", dcf_targets.get(28.0, 0.0)))
+    bull_target_low = float(dcf_targets.get("bull_low", dcf_targets.get(38.0, 0.0)))
+    bull_target_high = float(dcf_targets.get("bull_high", dcf_targets.get(40.0, 0.0)))
+
+    rev_proj = [round((y_rev[-1] if y_rev else ttm_sales) * ((1.0 + growth_rate) ** i), 1) for i in range(1, 6)]
+    while len(rev_proj) < 5:
+        rev_proj.append(rev_proj[-1] if rev_proj else 1000.0)
+
+    fcf_vals = [round(float(v), 1) for v in fcf_proj[:5]]
+    while len(fcf_vals) < 5:
+        fcf_vals.append(fcf_vals[-1] if fcf_vals else 100.0)
+
+    pv_fcf_vals = [round(float(v), 1) for v in pv_proj[:5]]
+    while len(pv_fcf_vals) < 5:
+        pv_fcf_vals.append(pv_fcf_vals[-1] if pv_fcf_vals else 80.0)
+
+    term_op_val = float(info.get("term_op") or (y_op[-1] * ((1.0 + growth_rate) ** 5) if y_op else (ttm_op * ((1.0 + growth_rate) ** 5))))
+    tv_base = term_op_val * base_exit_mult
+    pv_tv_base = tv_base / ((1.0 + wacc / 100.0) ** 5)
+    ev_val = pv_5y_val + pv_tv_base
+    net_cash_val = 0.0 if is_lending_fin else net_cash
+    if is_lending_fin:
+        eq_val_base = max(ev_val, shares_count * 10.0)
+        cap_basis = "equity_lender"
+    elif borrowings > investments:
+        eq_val_base = max(ev_val - (borrowings - investments), shares_count * 10.0)
+        cap_basis = "net_debt"
+    else:
+        eq_val_base = ev_val + (investments - borrowings)
+        cap_basis = "net_cash"
+
+    # 4x4 Sensitivity Matrix (exact match to _build_dcf_sensitivity_table)
+    waccs_m = [round(max(wacc - 2.0, 9.0), 1), round(max(wacc - 1.0, 10.0), 1), round(wacc, 1), round(wacc + 1.0, 1)]
+    bm = round(min(max(base_exit_mult, 10.0), 36.0), 1)
+    mults_m = [
+        round(max(bm - (3.0 if bm <= 16.0 else 4.0), 8.0), 1),
+        round(max(bm - (1.5 if bm <= 16.0 else 2.0), 9.0), 1),
+        bm,
+        round(bm + (3.0 if bm <= 16.0 else 4.0), 1),
+    ]
+    safe_cmp_m = max(cmp_val, 1.0)
+    grid = []
+    for ri, w_m in enumerate(waccs_m, start=1):
+        row_cells = []
+        for ci, m_m in enumerate(mults_m, start=1):
+            tv_m = term_op_val * m_m
+            pv_tv_m = tv_m / ((1.0 + w_m / 100.0) ** 5)
+            adj_pv5y_m = pv_5y_val if ri == 3 else pv_5y_val * ((wacc / max(w_m, 1.0)) ** 0.35)
+            eq_m = max(adj_pv5y_m + pv_tv_m + net_cash_val, shares_count * 10.0)
+            val_m = round(eq_m / shares_count)
+            pct_m = round((val_m - safe_cmp_m) / safe_cmp_m * 100.0, 1)
+            row_cells.append({
+                "exit_mult": m_m,
+                "is_base_cell": (ri == 3 and ci == 3),
+                "fair_value": val_m,
+                "upside_pct": pct_m,
+            })
+        grid.append({
+            "wacc_pct": w_m,
+            "is_base_wacc": (ri == 3),
+            "cells": row_cells,
+        })
+
+    # Dual-Horizon Verdicts (Swing 2-8W + Long-Term 1-3Y & Forward 1Y/3Y/5Y targets)
+    sma20 = float(info.get("sma20") or cmp_val)
+    sma50 = float(info.get("sma50") or cmp_val)
+    sma200 = float(info.get("sma200") or cmp_val * 0.85)
+    low_52w = float(info.get("low_52w") or cmp_val * 0.75)
+    high_52w = float(info.get("high_52w") or cmp_val * 1.15)
+    sw = _compute_swing_setup(cmp_val, sma20, sma50, sma200, low_52w, high_52w)
+
+    prem_to_dcf = ((cmp_val - base_target) / base_target * 100.0) if base_target > 0 else 0.0
+    if prem_to_dcf > 15.0:
+        inv_title = "FULLY VALUED / HOLD CORE (ACCUMULATE ON DEEP DIPS)"
+    elif prem_to_dcf < -15.0:
+        inv_title = (
+            "UNDERVALUED (LONG-TERM VALUE — WAIT FOR 200 SMA RECLAIM)"
+            if cmp_val < sma200
+            else "UNDERVALUED / STRONG BUY (ACCUMULATE CORE)"
+        )
+    else:
+        inv_title = "ACCUMULATE ON INSTITUTIONAL DIPS"
+
+    term_pe = min(max(round(base_target / max(base_eps, 0.1) * 0.65, 1), 28.0), 35.0)
+    c_pat_raw = info.get("cagr_pat", 12.0)
+    c_sales_raw = info.get("cagr_sales", 12.0)
+    c_pat = c_pat_raw.real if isinstance(c_pat_raw, complex) else float(c_pat_raw)
+    c_sales = c_sales_raw.real if isinstance(c_sales_raw, complex) else float(c_sales_raw)
+    proj_cagr = max(min(max(c_pat / 100.0, c_sales / 100.0), 0.16), -0.9)
+
+    if pe_val > term_pe:
+        pe_1y = round(pe_val - (pe_val - term_pe) * 0.25, 1)
+        pe_3y = round(pe_val - (pe_val - term_pe) * 0.60, 1)
+    else:
+        pe_1y = round(pe_val, 1)
+        pe_3y = round(term_pe, 1)
+    pe_5y = round(term_pe, 1)
+
+    fwd_1y = round(base_eps * (1.0 + proj_cagr) * pe_1y)
+    fwd_3y = round(base_eps * ((1.0 + proj_cagr) ** 3) * pe_3y)
+    fwd_5y = round(base_eps * ((1.0 + proj_cagr) ** 5) * pe_5y)
+    fwd_5y_pv = round(fwd_5y / ((1.0 + wacc / 100.0) ** 5))
+
+    de_val = float(info.get("de_val") or 0.0)
+    opm_val = float(info.get("opm_val") or 0.0)
+    roe_val = float(info.get("roe_val") or 0.0)
+    pb_val = float(info.get("pb_val") or 1.0)
+    if is_lending_fin:
+        thesis_invalidation = f"ROE < {max(roe_val * 0.70, 10.0):.1f}% or P/B < {max(pb_val * 0.65, 1.0):.2f}x"
+    else:
+        de_lim = max(de_val * 2.5, 0.25) if de_val <= 0.80 else min(de_val * 1.5, 3.50)
+        thesis_invalidation = f"Operating Margins < {opm_val * 0.75:.1f}% (25% margin contraction from TTM {opm_val:.1f}%) or Debt/Equity > {de_lim:.2f}x"
+
+    return {
+        "cost_of_capital": {
+            "wacc_pct": round(wacc, 2),
+            "terminal_growth_pct": 4.5,
+            "cost_of_equity_pct": round(wacc, 2),
+            "beta": round(beta, 2),
+            "risk_free_rate_pct": 6.85,
+            "erp_pct": 6.50,
+            "base_exit_multiple": round(base_exit_mult, 1),
+            "exit_metric": exit_metric,
+        },
+        "cash_flow_schedule_5y": {
+            "years": ["FY27E", "FY28E", "FY29E", "FY30E", "FY31E"],
+            "projected_revenue_cr": rev_proj[:5],
+            "cash_flow_label": "Distributable Earnings (FCFE)" if is_lending_fin else "Free Cash Flow to Firm (FCFF)",
+            "fcff_cr": fcf_vals[:5],
+            "pv_fcff_cr": pv_fcf_vals[:5],
+            "terminal_value_cr": round(tv_base, 1),
+            "pv_terminal_value_cr": round(pv_tv_base, 1),
+        },
+        "ev_to_equity_bridge": {
+            "pv_5y_cr": round(pv_5y_val, 1),
+            "pv_tv_cr": round(pv_tv_base, 1),
+            "enterprise_value_cr": round(ev_val, 1),
+            "capital_basis": cap_basis,
+            "net_debt_cr": round(borrowings - investments, 1),
+            "implied_equity_value_cr": round(eq_val_base, 1),
+            "diluted_shares_cr": round(shares_count, 4),
+            "base_fair_value": round(base_target, 1),
+            "bear_floor_value": round(bear_floor_val, 1),
+            "bull_target_low": round(bull_target_low, 1),
+            "bull_target_high": round(bull_target_high, 1),
+            "gordon_4_5pct_cross_check": round(gordon_target, 1),
+        },
+        "sensitivity_matrix_4x4": {
+            "exit_metric": exit_metric,
+            "wacc_steps_pct": waccs_m,
+            "exit_mult_steps": mults_m,
+            "grid": grid,
+        },
+        "dual_horizon_verdicts": {
+            "swing_2_8w": {
+                "action": sw["action_title"],
+                "mode": sw["mode"],
+                "entry_zone": [round(sw["entry_low"], 1), round(sw["entry_high"], 1)],
+                "stop_loss": round(sw["stop_loss"], 1),
+                "t1": round(sw["t1"], 1),
+                "t2": round(sw["t2"], 1),
+                "rr_ratio": round(sw["rr_avg"], 1),
+            },
+            "long_term_1_3y": {
+                "action": inv_title,
+                "premium_to_dcf_pct": round(prem_to_dcf, 1),
+                "sma200_floor": round(sma200, 1),
+                "bear_dcf_floor": round(bear_floor_val, 1),
+                "forward_targets": {
+                    "1y": {"price": fwd_1y, "upside_pct": round((fwd_1y - safe_cmp_m) / safe_cmp_m * 100.0, 1), "exit_pe": pe_1y},
+                    "3y": {"price": fwd_3y, "upside_pct": round((fwd_3y - safe_cmp_m) / safe_cmp_m * 100.0, 1), "exit_pe": pe_3y},
+                    "5y": {"price": fwd_5y, "upside_pct": round((fwd_5y - safe_cmp_m) / safe_cmp_m * 100.0, 1), "exit_pe": pe_5y, "discounted_pv": fwd_5y_pv},
+                },
+                "thesis_invalidation": thesis_invalidation,
+            },
+        },
+    }
+
+
 def _pdf_safe_xml(val: Any) -> str:
     """Sanitizes text for ReportLab Helvetica (already XML-escaped by _sanitize_pdf_text)."""
     return _sanitize_pdf_text(val)

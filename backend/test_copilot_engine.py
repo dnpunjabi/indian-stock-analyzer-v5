@@ -747,5 +747,108 @@ def test_reverse_dcf_includes_standard_dcf_relationship(monkeypatch, tmp_path):
     assert "Both models align positively" in rel["relationship_summary"]
 
 
+def test_extract_tripartite_dcf_summary_and_mcp_wire(monkeypatch, tmp_path):
+    import json
+    import sqlite3
+    from contextlib import contextmanager
+    import backend.agent as agent_mod
+    import backend.mcp_server as mcp_mod
+    import backend.pdf_generator as pdf_mod
+    import backend.valuation_expectations as ve_mod
+
+    fake_info = {
+        "cmp": 330.0,
+        "pe_val": 50.4,
+        "base_eps": 6.5,
+        "wacc": 11.7,
+        "beta": 1.13,
+        "growth_rate": 0.16,
+        "y_rev": [5361.0],
+        "y_op": [2600.0],
+        "ttm_sales": 5361.0,
+        "ttm_op": 2600.0,
+        "borrowings": 8412.0,
+        "investments": 1024.0,
+        "shares_count": 232.7505,
+        "net_cash": -7388.0,
+        "pv_5y": 8602.0,
+        "gordon_target": 121.0,
+        "dcf_targets": {
+            "is_lending_fin": False,
+            "base_mult": 24.0,
+            "bear_mult": 20.0,
+            "bull_low_mult": 30.0,
+            "bull_high_mult": 32.0,
+            "base": 334.0,
+            "bear": 279.0,
+            "bull_low": 416.0,
+            "bull_high": 443.0,
+        },
+        "fcf_proj": [1779.0, 2064.0, 2394.0, 2777.0, 3221.0],
+        "pv_proj": [1593.0, 1655.0, 1718.0, 1785.0, 1853.0],
+        "term_op": 5536.0,
+        "sma20": 347.0,
+        "sma50": 340.0,
+        "sma200": 311.0,
+        "low_52w": 233.0,
+        "high_52w": 360.0,
+        "cagr_pat": 25.0,
+        "cagr_sales": 20.0,
+        "de_val": 0.47,
+        "opm_val": 47.6,
+        "roe_val": 18.0,
+        "pb_val": 6.5,
+    }
+
+    tri = pdf_mod.extract_tripartite_dcf_summary("JSWINFRA", info=fake_info)
+    assert tri["cost_of_capital"]["wacc_pct"] == 11.7
+    assert tri["cost_of_capital"]["exit_metric"] == "EV/EBITDA"
+    assert tri["cash_flow_schedule_5y"]["years"] == ["FY27E", "FY28E", "FY29E", "FY30E", "FY31E"]
+    assert len(tri["cash_flow_schedule_5y"]["fcff_cr"]) == 5
+    assert tri["ev_to_equity_bridge"]["base_fair_value"] == 334.0
+    assert tri["ev_to_equity_bridge"]["gordon_4_5pct_cross_check"] == 121.0
+    mat = tri["sensitivity_matrix_4x4"]
+    assert len(mat["wacc_steps_pct"]) == 4
+    assert len(mat["exit_mult_steps"]) == 4
+    assert len(mat["grid"]) == 4
+    assert all(len(row["cells"]) == 4 for row in mat["grid"])
+    assert mat["grid"][2]["cells"][2]["is_base_cell"] is True
+    assert "1y" in tri["dual_horizon_verdicts"]["long_term_1_3y"]["forward_targets"]
+    assert "5y" in tri["dual_horizon_verdicts"]["long_term_1_3y"]["forward_targets"]
+    assert "Operating Margins <" in tri["dual_horizon_verdicts"]["long_term_1_3y"]["thesis_invalidation"]
+
+    db_file = tmp_path / "test_tri_mcp.db"
+    conn = sqlite3.connect(db_file)
+    conn.row_factory = sqlite3.Row
+    conn.execute("CREATE TABLE cached_profiles (symbol TEXT PRIMARY KEY, profile_json TEXT)")
+    conn.execute(
+        "INSERT INTO cached_profiles VALUES (?, ?)",
+        ("JSWINFRA.NS", json.dumps({"dcf_model": {"intrinsic_value": 334.0, "wacc": 11.7, "valuation_rating": "Fairly Valued"}})),
+    )
+    conn.commit()
+    conn.close()
+
+    @contextmanager
+    def _fake_db():
+        c = sqlite3.connect(db_file)
+        c.row_factory = sqlite3.Row
+        try:
+            yield c
+        finally:
+            c.close()
+
+    monkeypatch.setattr(agent_mod, "get_db", _fake_db)
+    monkeypatch.setattr(
+        ve_mod,
+        "generate_valuation_expectations",
+        lambda sym: {"symbol": "JSWINFRA.NS", "cmp": 330.0, "current_pe": 50.4, "scenarios": {"base": {"cagr_pct": 26.5, "growth_pct": 34.0}}},
+    )
+    monkeypatch.setattr(pdf_mod, "extract_tripartite_dcf_summary", lambda sym: tri)
+
+    res = mcp_mod.get_reverse_dcf("JSWINFRA")
+    assert res["tripartite_dcf"] == tri
+
+
+
 
 
