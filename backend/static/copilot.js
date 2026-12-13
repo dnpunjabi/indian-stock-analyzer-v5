@@ -340,6 +340,7 @@
   const state = {
     activeCat: "morning",
     activeWatchdogSub: "all",
+    cardsCollapsed: false,
     tplQuery: "",
     templatesCollapsed: false,
     drawerOpen: false,
@@ -601,11 +602,14 @@
 
   function buildTemplatesHtml(prefix) {
     const sym = resolveTemplateSymbol();
+    const q = (state.tplQuery || "").trim().toLowerCase();
     const catsHtml = CATEGORIES.map(
-      (c) => `<button type="button" class="aq-cp-cat-btn ${c.id === state.activeCat ? "active" : ""}" onclick="window.aqCopilotSelectCat('${c.id}')">${escHtml(c.label)}</button>`
+      (c) => {
+        const isActive = c.id === state.activeCat && (!state.cardsCollapsed || !!q);
+        return `<button type="button" class="aq-cp-cat-btn ${isActive ? "active" : ""}" onclick="window.aqCopilotSelectCat('${c.id}')">${escHtml(c.label)}</button>`;
+      }
     ).join("");
 
-    const q = (state.tplQuery || "").trim().toLowerCase();
     let list = TEMPLATES[state.activeCat] || [];
     let subBarHtml = "";
     if (q) {
@@ -970,7 +974,7 @@
               <strong style="font-size:14px;">📚 Prompts &amp; /Slash Commands</strong>
               <button type="button" class="aq-cp-mob-pill" onclick="window.aqCopilotToggleMobSheet(false)">✕</button>
             </div>
-            <input type="text" id="${prefix}-tpl-search" class="aq-cp-tpl-search" style="width:100%;" placeholder="🔍 Search 140+ prompts..." value="${escHtml(state.tplQuery)}" oninput="window.aqCopilotFilterTemplates('${prefix}', this.value)" />
+            <input type="text" id="${prefix}-tpl-search" class="aq-cp-tpl-search" style="width:100%;" placeholder="🔍 Search 270+ prompts..." value="${escHtml(state.tplQuery)}" oninput="window.aqCopilotFilterTemplates('${prefix}', this.value)" />
             <div class="aq-cp-cat-strip">${catsHtml}</div>
             <div class="aq-cp-mob-sheet-list">${chipsHtml}</div>
           </div>
@@ -1053,9 +1057,9 @@
         ${state.templatesCollapsed ? "" : `
           <div class="aq-cp-tpl-toolbar">
             <div class="aq-cp-cat-strip">${catsHtml}</div>
-            <input type="text" id="${prefix}-tpl-search" class="aq-cp-tpl-search" placeholder="🔍 Search 140+ prompts..." value="${escHtml(state.tplQuery)}" oninput="window.aqCopilotFilterTemplates('${prefix}', this.value)" />
+            <input type="text" id="${prefix}-tpl-search" class="aq-cp-tpl-search" placeholder="🔍 Search 270+ prompts..." value="${escHtml(state.tplQuery)}" oninput="window.aqCopilotFilterTemplates('${prefix}', this.value)" />
           </div>
-          <div class="aq-cp-tpl-grid">${chipsHtml}</div>
+          ${(!state.cardsCollapsed || (state.tplQuery || "").trim()) ? `<div class="aq-cp-tpl-grid">${chipsHtml}</div>` : ""}
         `}
 
         <div id="${prefix}-thread" class="aq-cp-thread">
@@ -1492,8 +1496,14 @@
   }
 
   window.aqCopilotSelectCat = function (catId) {
-    state.activeCat = catId;
-    state.templatesCollapsed = false;
+    const hasQuery = Boolean((state.tplQuery || "").trim());
+    if (!state.templatesCollapsed && state.activeCat === catId && !hasQuery) {
+      state.cardsCollapsed = !state.cardsCollapsed;
+    } else {
+      state.activeCat = catId;
+      state.templatesCollapsed = false;
+      state.cardsCollapsed = false;
+    }
     renderAll();
   };
 
@@ -1504,6 +1514,7 @@
 
   window.aqCopilotToggleTemplates = function () {
     state.templatesCollapsed = !state.templatesCollapsed;
+    if (!state.templatesCollapsed) state.cardsCollapsed = false;
     renderAll();
   };
 
