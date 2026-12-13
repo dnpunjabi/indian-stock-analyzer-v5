@@ -9831,7 +9831,10 @@ async def save_llm_keys_settings(payload: dict):
         cursor.execute("INSERT OR REPLACE INTO alert_settings (key, value) VALUES ('serpapi_api_key', ?)", (encoded_serpapi,))
         cursor.execute("INSERT OR REPLACE INTO alert_settings (key, value) VALUES ('tavily_api_key', ?)", (encoded_tavily,))
         conn.commit()
-        
+
+    from backend.llm_config import clear_serpapi_key_state
+    clear_serpapi_key_state(serpapi_keys)
+
     return {"status": "success"}
 
 @app.get("/api/settings/llm-health")
@@ -15358,26 +15361,8 @@ async def get_news_impact(symbol: str, refresh: bool = False, run_llm: bool = Fa
 
 
 def get_serpapi_keys_pool():
-    keys = []
-    # 1. Check os.environ
-    for k, v in os.environ.items():
-        if k.startswith("SERPAPI") and v.strip():
-            for subk in v.split(","):
-                sk = subk.strip()
-                if sk and sk not in keys:
-                    keys.append(sk)
-    # 2. Check SQLite alert_settings
-    try:
-        with get_db() as conn:
-            row = conn.execute("SELECT value FROM alert_settings WHERE key = 'serpapi_api_key'").fetchone()
-            if row and row[0]:
-                for subk in row[0].split(","):
-                    sk = subk.strip()
-                    if sk and sk not in keys:
-                        keys.append(sk)
-    except Exception as db_err:
-        print(f"[SerpApi Key Pool] DB fetch error: {db_err}")
-    return keys
+    from backend.llm_config import get_serpapi_keys_pool as _shared_serpapi_pool
+    return _shared_serpapi_pool()
 
 
 @app.get("/api/google-ai-overview-clear-cache")
@@ -15414,11 +15399,14 @@ def get_google_ai_followup(symbol: str, prompt: str):
     answer_html = None
 
     if serpapi_keys:
+        from backend.llm_config import mark_serpapi_key_failed
         for serp_key in serpapi_keys:
             try:
                 url1 = f"https://serpapi.com/search.json?engine=google&q={encoded_query}&gl=in&hl=en&api_key={serp_key}"
                 r1 = requests.get(url1, timeout=12)
                 if r1.status_code != 200:
+                    if r1.status_code in (401, 403, 429):
+                        mark_serpapi_key_failed(serp_key, r1.status_code)
                     continue
                 data1 = r1.json()
 
@@ -15433,6 +15421,9 @@ def get_google_ai_followup(symbol: str, prompt: str):
                         data2 = r2.json()
                         res_ov = data2.get("ai_overview", {})
                         blocks = res_ov.get("text_blocks", [])
+                    elif r2.status_code in (401, 403, 429):
+                        mark_serpapi_key_failed(serp_key, r2.status_code)
+                        continue
                 elif "text_blocks" in ai_ov:
                     blocks = ai_ov.get("text_blocks", [])
 
@@ -19709,20 +19700,11 @@ def get_stock_catalysts(
         from backend.llm_config import call_llm, TASK_FAST
         
         # Load SerpApi and Tavily keys from SQLite Database or .env fallback
-        serpapi_keys = []
+        serpapi_keys = get_serpapi_keys_pool()
         tavily_keys = []
         try:
             with get_db() as conn:
                 cursor = conn.cursor()
-                cursor.execute("SELECT value FROM alert_settings WHERE key = 'serpapi_api_key'")
-                row = cursor.fetchone()
-                if row:
-                    decoded = decode_key(row["value"])
-                    if decoded.startswith("["):
-                        serpapi_keys = json.loads(decoded)
-                    elif decoded:
-                        serpapi_keys = [k.strip() for k in decoded.split(",") if k and k.strip()]
-                
                 cursor.execute("SELECT value FROM alert_settings WHERE key = 'tavily_api_key'")
                 row = cursor.fetchone()
                 if row:
@@ -19736,11 +19718,7 @@ def get_stock_catalysts(
             
         # Merge with .env pools
         for k, v in os.environ.items():
-            if k.startswith("SERPAPI_API_KEY"):
-                val = v.strip()
-                if val and val not in serpapi_keys:
-                    serpapi_keys.append(val)
-            elif k.startswith("TAVILY_API_KEY"):
+            if k.startswith("TAVILY_API_KEY"):
                 val = v.strip()
                 if val and val not in tavily_keys:
                     tavily_keys.append(val)

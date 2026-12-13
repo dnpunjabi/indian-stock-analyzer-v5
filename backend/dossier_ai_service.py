@@ -108,14 +108,9 @@ def _init_ai_cache_table():
 
 
 def _get_serpapi_keys() -> List[str]:
-    """Retrieves all configured SerpApi keys with rotation."""
-    keys = []
-    for k, v in os.environ.items():
-        if k.startswith("SERPAPI_API_KEY"):
-            val = v.strip()
-            if val and val not in keys:
-                keys.append(val)
-    return keys
+    """Retrieves all active SerpApi keys from the unified .env + SQLite DB pool."""
+    from backend.llm_config import get_serpapi_keys_pool
+    return get_serpapi_keys_pool()
 
 
 def _query_serpapi_snippets(
@@ -154,6 +149,8 @@ def _query_serpapi_snippets(
                 if snippets:
                     return snippets
             elif r.status_code in (401, 403, 429):
+                from backend.llm_config import mark_serpapi_key_failed
+                mark_serpapi_key_failed(sk, r.status_code)
                 continue
         except Exception:
             continue

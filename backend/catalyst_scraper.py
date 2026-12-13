@@ -5,6 +5,7 @@ import requests
 import urllib.parse
 from typing import Optional, List, Dict, Any
 from bs4 import BeautifulSoup
+from backend.llm_config import get_serpapi_keys_pool, mark_serpapi_key_failed
 
 def fetch_latest_news_for_query(
     query: str, 
@@ -36,18 +37,8 @@ def fetch_latest_news_for_query(
     }
     qdr = timeframe_map_qdr.get(timeframe.lower().strip(), "w")
     
-    # Get all configured API keys
-    serpapi_keys = []
-    if isinstance(serpapi_api_key, list):
-        serpapi_keys = serpapi_api_key
-    elif isinstance(serpapi_api_key, str) and serpapi_api_key:
-        serpapi_keys = [k.strip() for k in serpapi_api_key.split(",") if k and k.strip()]
-    else:
-        for k, v in os.environ.items():
-            if k.startswith("SERPAPI_API_KEY"):
-                val = v.strip()
-                if val and val not in serpapi_keys:
-                    serpapi_keys.append(val)
+    # Get all configured API keys (from caller, or shared .env + SQLite DB pool with cooldown filtering)
+    serpapi_keys = get_serpapi_keys_pool(extra_keys=serpapi_api_key) if use_serpapi else []
             
     tavily_keys = []
     if isinstance(tavily_api_key, list):
@@ -96,6 +87,8 @@ def fetch_latest_news_for_query(
                         return snippets, "SerpApi Search"
                 else:
                     print(f"[Catalyst Scraper] SerpApi key {masked_sk} returned status {r.status_code}. Rotating key.")
+                    if r.status_code in (401, 403, 429):
+                        mark_serpapi_key_failed(sk, r.status_code)
                     continue
             except Exception as e:
                 print(f"[Catalyst Scraper] SerpApi query failed for key {masked_sk}: {e}. Rotating key.")
@@ -282,14 +275,10 @@ def fetch_serpapi_google_ai_overview(query: str, serpapi_keys: Optional[list] = 
     Google AI generated follow-up prompts.
     Supports both direct response and page_token google_ai_overview engine with key rotation.
     """
-    if not serpapi_keys:
-        serpapi_keys = []
-        for k, v in sorted(os.environ.items()):
-            if k.startswith("SERPAPI_API_KEY") and v.strip() and v.strip() not in serpapi_keys:
-                serpapi_keys.append(v.strip())
+    serpapi_keys = get_serpapi_keys_pool(extra_keys=serpapi_keys)
 
     if not serpapi_keys:
-        print("[Catalyst Scraper] No SerpApi keys found in environment.")
+        print("[Catalyst Scraper] No active SerpApi keys found in pool.")
         return {}
 
     for sk in serpapi_keys:
@@ -392,6 +381,8 @@ def fetch_serpapi_google_ai_overview(query: str, serpapi_keys: Optional[list] = 
                     print(f"[Catalyst Scraper] SerpApi returned HTTP 200 but no 'ai_overview' block for key {masked_sk}.")
             else:
                 print(f"[Catalyst Scraper] SerpApi key {masked_sk} returned status {r.status_code}. Rotating to next key.")
+                if r.status_code in (401, 403, 429):
+                    mark_serpapi_key_failed(sk, r.status_code)
                 continue
         except Exception as e:
             print(f"[Catalyst Scraper] SerpApi SGE query failed for key {masked_sk}: {e}. Rotating to next key.")
@@ -548,12 +539,7 @@ def fetch_stock_news_headlines(
     Returns a tuple of (list_of_news_dicts, provider_name).
     Each dict contains: {'title': str, 'source': str, 'date': str, 'date_label': str, 'link': str}
     """
-    serpapi_keys = []
-    for k, v in os.environ.items():
-        if k.startswith("SERPAPI_API_KEY"):
-            val = v.strip()
-            if val and val not in serpapi_keys:
-                serpapi_keys.append(val)
+    serpapi_keys = get_serpapi_keys_pool() if use_serpapi else []
 
     clean_comp, clean_sym = _clean_company_for_news(comp_name, symbol)
     query_terms = f'"{clean_comp}" OR "{clean_sym}"' if (clean_sym and clean_sym.lower() != clean_comp.lower()) else f'"{clean_comp}"'
@@ -625,6 +611,7 @@ def fetch_stock_news_headlines(
                     break  # Key worked; let Google News RSS top up recent 14d coverage if sparse
                 elif r.status_code in (401, 403, 429):
                     print(f"[Catalyst Scraper] SerpApi key {masked_sk} returned {r.status_code}. Rotating.")
+                    mark_serpapi_key_failed(sk, r.status_code)
                     continue
             except Exception as e:
                 print(f"[Catalyst Scraper] SerpApi google_news exception: {e}")
@@ -706,12 +693,7 @@ def fetch_macro_news_headlines(
     Returns (list_of_news_dicts, provider_name).
     """
     # Get all configured SerpApi keys
-    serpapi_keys = []
-    for k, v in os.environ.items():
-        if k.startswith("SERPAPI_API_KEY"):
-            val = v.strip()
-            if val and val not in serpapi_keys:
-                serpapi_keys.append(val)
+    serpapi_keys = get_serpapi_keys_pool() if use_serpapi else []
 
     query_str = "Nifty Sensex market news"
 
@@ -762,6 +744,7 @@ def fetch_macro_news_headlines(
                             print(f"[Catalyst Scraper] SerpApi macro news returned {len(headlines)} headlines with key {masked_sk}.")
                             return headlines, "SerpApi Google News"
                 elif r.status_code in (401, 403, 429):
+                    mark_serpapi_key_failed(sk, r.status_code)
                     continue
             except Exception as e:
                 print(f"[Catalyst Scraper] SerpApi macro news error: {e}")

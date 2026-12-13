@@ -18,6 +18,11 @@ _active_key_index = 0
 GEMINI_KEYS_COOLDOWN = {}   # key_mask -> datetime
 GEMINI_KEYS_BLACKLIST = set() # key_mask
 
+# SerpAPI Dynamic Key Rotation State Manager Structures
+_serpapi_lock = threading.Lock()
+SERPAPI_KEYS_COOLDOWN = {}    # key_mask -> datetime
+SERPAPI_KEYS_BLACKLIST = set()  # key_mask
+
 def _decode_key(encoded_str: str) -> str:
     if not encoded_str:
         return ""
@@ -69,6 +74,118 @@ def _get_gemini_keys_pool() -> list:
             print(f"[LLM Rotation] Error loading keys from database: {e}")
             
     return pool
+
+
+def _parse_serpapi_raw_keys(raw_value) -> list:
+    """Normalizes a SerpAPI key string, JSON list string, or list into a clean list of keys."""
+    if not raw_value:
+        return []
+    if isinstance(raw_value, list):
+        items = raw_value
+    else:
+        s = str(raw_value).strip()
+        if not s:
+            return []
+        if s.startswith("["):
+            try:
+                parsed = json.loads(s)
+                items = parsed if isinstance(parsed, list) else [s]
+            except Exception:
+                items = s.split(",")
+        else:
+            items = s.split(",")
+    out = []
+    for item in items:
+        k = str(item).strip()
+        if k and k not in out:
+            out.append(k)
+    return out
+
+
+def get_serpapi_keys_pool(extra_keys=None, include_cooldown: bool = False) -> list:
+    """
+    Aggregates all SerpAPI keys from .env (SERPAPI_API_KEY*) and SQLite alert_settings,
+    filtering out blacklisted (401/403) and cooled-down (429) keys unless include_cooldown=True.
+    If extra_keys is explicitly provided and non-empty, those keys are used (still filtered
+    against blacklist/cooldown) before falling back to env/DB only when extra_keys is empty.
+    """
+    pool = []
+
+    def _add_many(candidates):
+        for k in _parse_serpapi_raw_keys(candidates):
+            if k not in pool:
+                pool.append(k)
+
+    if extra_keys:
+        _add_many(extra_keys)
+    else:
+        # 1. Load from environment variables in deterministic sorted order
+        for env_name, env_val in sorted(os.environ.items()):
+            if env_name.startswith("SERPAPI_API_KEY") and env_val and env_val.strip():
+                _add_many(env_val)
+
+        # 2. Load from SQLite database (saved via Settings UI)
+        db_dir = os.environ.get("DATABASE_DIR", os.path.join(os.path.dirname(__file__), "data"))
+        db_path = os.path.join(db_dir, "watchlist_database.db")
+        if os.path.exists(db_path):
+            try:
+                conn = sqlite3.connect(db_path)
+                conn.row_factory = sqlite3.Row
+                cursor = conn.cursor()
+                cursor.execute("SELECT value FROM alert_settings WHERE key = 'serpapi_api_key'")
+                row = cursor.fetchone()
+                if row and row["value"]:
+                    decoded = _decode_key(row["value"])
+                    _add_many(decoded)
+                conn.close()
+            except Exception as e:
+                print(f"[SerpApi Key Pool] DB fetch error: {e}")
+
+    if include_cooldown:
+        return pool
+
+    now = datetime.now()
+    active = []
+    with _serpapi_lock:
+        for k in pool:
+            mask = _mask_key(k)
+            if mask in SERPAPI_KEYS_BLACKLIST:
+                continue
+            exp = SERPAPI_KEYS_COOLDOWN.get(mask)
+            if exp:
+                if exp > now:
+                    continue
+                SERPAPI_KEYS_COOLDOWN.pop(mask, None)
+            active.append(k)
+    return active
+
+
+def mark_serpapi_key_failed(key: str, status_code: int) -> None:
+    """Marks a SerpAPI key in cooldown (429 quota) or blacklist (401/403 invalid)."""
+    if not key:
+        return
+    mask = _mask_key(key)
+    cooldown_mins = int(os.environ.get("SERPAPI_COOLDOWN_MINUTES", "60"))
+    with _serpapi_lock:
+        if status_code in (401, 403):
+            SERPAPI_KEYS_BLACKLIST.add(mask)
+            print(f"[SerpApi Key Pool] Blacklisted invalid key {mask} (HTTP {status_code}).")
+        elif status_code == 429:
+            SERPAPI_KEYS_COOLDOWN[mask] = datetime.now() + timedelta(minutes=cooldown_mins)
+            print(f"[SerpApi Key Pool] Key {mask} quota exhausted (HTTP 429). Cooldown for {cooldown_mins}m.")
+
+
+def clear_serpapi_key_state(keys=None) -> None:
+    """Clears cooldown/blacklist state for specific keys (e.g. after UI save) or all keys."""
+    with _serpapi_lock:
+        if keys is None:
+            SERPAPI_KEYS_COOLDOWN.clear()
+            SERPAPI_KEYS_BLACKLIST.clear()
+            return
+        for k in _parse_serpapi_raw_keys(keys):
+            mask = _mask_key(k)
+            SERPAPI_KEYS_COOLDOWN.pop(mask, None)
+            SERPAPI_KEYS_BLACKLIST.discard(mask)
 
 def get_gemini_keys_health() -> list:
     """Returns the masked status of all configured keys for dynamic health API."""
@@ -819,7 +936,7 @@ def get_llm_config() -> dict:
     except Exception:
         pass
         
-    has_serp = bool(db_serpapi or os.environ.get("SERPAPI_API_KEY", ""))
+    has_serp = bool(db_serpapi or get_serpapi_keys_pool(include_cooldown=True))
     has_tav = bool(db_tavily or os.environ.get("TAVILY_API_KEY", ""))
     
     # Determine active provider and label

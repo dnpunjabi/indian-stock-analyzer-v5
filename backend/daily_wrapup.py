@@ -291,10 +291,8 @@ async def fetch_global_news_summary() -> list:
     import requests
     from datetime import datetime, timedelta
 
-    serp_keys = [
-        v.strip() for k, v in os.environ.items()
-        if k.startswith("SERPAPI_API_KEY") and v and v.strip()
-    ]
+    from backend.llm_config import get_serpapi_keys_pool, mark_serpapi_key_failed
+    serp_keys = get_serpapi_keys_pool()
     serp_formatted = []
     if serp_keys:
         try:
@@ -354,6 +352,8 @@ async def fetch_global_news_summary() -> list:
                 )
                 resp = await asyncio.to_thread(requests.get, url, timeout=10)
                 if resp.status_code != 200:
+                    if resp.status_code in (401, 403, 429):
+                        mark_serpapi_key_failed(sk, resp.status_code)
                     continue
                 items = resp.json().get("news_results", [])
                 candidates = []

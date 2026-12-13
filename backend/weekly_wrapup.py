@@ -386,10 +386,8 @@ def fetch_weekly_serpapi_triggers(limit: int = 3) -> List[str]:
     import urllib.parse
     from datetime import timedelta
 
-    serp_keys = [
-        v.strip() for k, v in os.environ.items()
-        if k.startswith("SERPAPI_API_KEY") and v and v.strip()
-    ]
+    from backend.llm_config import get_serpapi_keys_pool, mark_serpapi_key_failed
+    serp_keys = get_serpapi_keys_pool()
     if not serp_keys:
         return []
 
@@ -416,6 +414,8 @@ def fetch_weekly_serpapi_triggers(limit: int = 3) -> List[str]:
             )
             r = requests.get(url, timeout=12)
             if r.status_code != 200:
+                if r.status_code in (401, 403, 429):
+                    mark_serpapi_key_failed(sk, r.status_code)
                 continue
             items = r.json().get("news_results", [])
             candidates = []

@@ -518,10 +518,8 @@ def fetch_overnight_market_news(limit: int = 5) -> dict:
         })
 
     # 1. Primary: 1 refined SerpAPI call (last 24h, India-focused macro & market catalysts)
-    serp_keys = [
-        v.strip() for k, v in os.environ.items()
-        if k.startswith("SERPAPI_API_KEY") and v and v.strip()
-    ]
+    from backend.llm_config import get_serpapi_keys_pool, mark_serpapi_key_failed
+    serp_keys = get_serpapi_keys_pool()
     if serp_keys:
         now_ist = datetime.utcnow() + timedelta(hours=5, minutes=30)
         date_str = now_ist.strftime("%B %d %Y")
@@ -539,6 +537,8 @@ def fetch_overnight_market_news(limit: int = 5) -> dict:
                 )
                 r = requests.get(url, timeout=10)
                 if r.status_code != 200:
+                    if r.status_code in (401, 403, 429):
+                        mark_serpapi_key_failed(sk, r.status_code)
                     continue
                 data = r.json()
                 for nr in data.get("news_results", [])[:10]:
