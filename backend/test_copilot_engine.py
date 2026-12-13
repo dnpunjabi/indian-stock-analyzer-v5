@@ -233,4 +233,43 @@ def test_copilot_tts_endpoint(monkeypatch):
     assert resp.content == b"ID3FAKE_MP3_BYTES"
 
 
+def test_call_gemini_rotates_key_on_429_and_fails_over_on_503(monkeypatch):
+    import requests as req_lib
+
+    monkeypatch.setattr(copilot, "_get_gemini_keys_pool", lambda: ["KEY_ONE_123456", "KEY_TWO_654321"])
+    monkeypatch.setattr(copilot, "GEMINI_KEYS_COOLDOWN", {})
+    monkeypatch.setattr(copilot, "GEMINI_KEYS_BLACKLIST", set())
+    monkeypatch.setattr(copilot, "_select_gemini_key", lambda keys: (keys[0], copilot._mask_key(keys[0])))
+    monkeypatch.setattr(copilot.time, "sleep", lambda _s: None)
+
+    seen_urls = []
+
+    class _Resp:
+        def __init__(self, status_code, payload=None, text=""):
+            self.status_code = status_code
+            self._payload = payload or {}
+            self.text = text
+
+        def json(self):
+            return self._payload
+
+    def _fake_post(url, json=None, timeout=None):
+        seen_urls.append(url)
+        if "KEY_ONE_123456" in url:
+            return _Resp(429, text="quota exceeded")
+        if "gemini-2.5-flash:" in url:
+            return _Resp(503, text="model overloaded")
+        return _Resp(200, payload={"candidates": [{"content": {"parts": [{"text": "OK"}]}}]})
+
+    monkeypatch.setattr(req_lib, "post", _fake_post)
+
+    out = copilot._call_gemini_with_tools([{"role": "user", "parts": [{"text": "hi"}]}], [], model="gemini-2.5-flash")
+    assert out["candidates"][0]["content"]["parts"][0]["text"] == "OK"
+    assert any("KEY_ONE_123456" in u for u in seen_urls)
+    assert any("KEY_TWO_654321" in u for u in seen_urls)
+    assert any("gemini-2.5-flash-lite" in u for u in seen_urls)
+    assert copilot._mask_key("KEY_ONE_123456") in copilot.GEMINI_KEYS_COOLDOWN
+
+
+
 

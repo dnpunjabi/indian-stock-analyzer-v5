@@ -21,8 +21,11 @@ import requests
 import backend.mcp_server as mcp_srv
 from backend.agent import DATABASE_PATH
 from backend.llm_config import (
+    GEMINI_KEYS_BLACKLIST,
+    GEMINI_KEYS_COOLDOWN,
     _get_gemini_keys_pool,
     _mask_key,
+    _rotation_lock,
     _select_gemini_key,
 )
 
@@ -301,12 +304,17 @@ def _call_gemini_with_tools(
     model: Optional[str] = None,
     timeout: int = 90,
 ) -> Dict[str, Any]:
-    """Calls Gemini generateContent with tool declarations, key rotation, and transient retry."""
+    """Calls Gemini generateContent with tool declarations, true key rotation on 429, and model failover on 503."""
     keys = _get_gemini_keys_pool()
     if not keys:
         raise RuntimeError("No Gemini API keys configured on server.")
 
-    model_name = model or os.environ.get("GEMINI_FAST_MODEL", "gemini-2.5-flash")
+    primary_model = model or os.environ.get("GEMINI_FAST_MODEL", "gemini-2.5-flash")
+    fallback_models = []
+    for m in [primary_model, "gemini-2.5-flash-lite", "gemini-2.0-flash"]:
+        if m and m not in fallback_models:
+            fallback_models.append(m)
+
     payload = {
         "systemInstruction": {"parts": [{"text": SYSTEM_PROMPT}]},
         "contents": contents,
@@ -316,32 +324,62 @@ def _call_gemini_with_tools(
     }
 
     last_err = "Unknown Gemini error"
-    tried = set()
-    max_attempts = max(len(keys), 2)
-    for attempt in range(max_attempts):
-        key, mask = _select_gemini_key(keys)
-        if not key:
+
+    for m_idx, model_name in enumerate(fallback_models):
+        tried_keys = set()
+        # Try every key in the pool (starting with _select_gemini_key, then remaining keys)
+        max_key_tries = max(len(keys), 2) if m_idx == 0 else len(keys)
+        saw_503_or_429 = False
+
+        for attempt in range(max_key_tries):
+            key, mask = _select_gemini_key(keys)
+            if not key or key in tried_keys:
+                # Pick next untried non-blacklisted key directly if sequential mode returned same key
+                next_k = next((k for k in keys if k not in tried_keys and _mask_key(k) not in GEMINI_KEYS_BLACKLIST), None)
+                if next_k:
+                    key, mask = next_k, _mask_key(next_k)
+                elif len(keys) == 1 and attempt > 0 and saw_503_or_429:
+                    key, mask = keys[0], _mask_key(keys[0])
+                else:
+                    break
+
+            tried_keys.add(key)
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={key}"
+            try:
+                resp = requests.post(url, json=payload, timeout=(15, timeout))
+                if resp.status_code == 200:
+                    return resp.json()
+
+                last_err = f"HTTP {resp.status_code} ({mask}, {model_name}): {resp.text[:300]}"
+                if resp.status_code == 429:
+                    saw_503_or_429 = True
+                    with _rotation_lock:
+                        GEMINI_KEYS_COOLDOWN[mask] = datetime.now() + timedelta(seconds=120)
+                    continue
+                if resp.status_code in (401, 403):
+                    with _rotation_lock:
+                        GEMINI_KEYS_BLACKLIST.add(mask)
+                    continue
+                if resp.status_code in (400, 404):
+                    # Bad request or model not found — break key loop and try next fallback model if 404
+                    if resp.status_code == 404:
+                        saw_503_or_429 = True
+                    break
+                if resp.status_code in (500, 502, 503, 504):
+                    saw_503_or_429 = True
+                    if attempt + 1 < max_key_tries:
+                        time.sleep(1.0)
+                    continue
+            except (requests.exceptions.Timeout, requests.exceptions.ConnectionError) as e:
+                saw_503_or_429 = True
+                last_err = f"Request error ({mask}, {model_name}): {e}"
+                if attempt + 1 < max_key_tries:
+                    time.sleep(1.0)
+            except Exception as e:
+                last_err = f"Request error ({mask}, {model_name}): {e}"
+
+        if not saw_503_or_429:
             break
-        if key in tried and len(keys) > 1 and attempt < len(keys):
-            continue
-        tried.add(key)
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={key}"
-        try:
-            resp = requests.post(url, json=payload, timeout=(15, timeout))
-            if resp.status_code == 200:
-                return resp.json()
-            last_err = f"HTTP {resp.status_code} ({_mask_key(key)}): {resp.text[:300]}"
-            if resp.status_code in (400, 404):
-                # Bad request / invalid model — don't spin through all keys
-                break
-            if resp.status_code in (500, 502, 503, 504) and attempt + 1 < max_attempts:
-                time.sleep(1.2)
-        except (requests.exceptions.Timeout, requests.exceptions.ConnectionError) as e:
-            last_err = f"Request error ({mask}): {e}"
-            if attempt + 1 < max_attempts:
-                time.sleep(1.2)
-        except Exception as e:
-            last_err = f"Request error ({mask}): {e}"
 
     raise RuntimeError(f"Gemini Copilot request failed: {last_err}")
 
