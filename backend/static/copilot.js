@@ -280,8 +280,29 @@
       .trim();
   }
 
+  function cleanLatex(str) {
+    let s = String(str || "");
+    if (!/[\$\\]/.test(s)) return s;
+    s = s
+      .replace(/\\rightarrow|\\to/g, "→")
+      .replace(/\\leftarrow/g, "←")
+      .replace(/\\times/g, "×")
+      .replace(/\\div/g, "÷")
+      .replace(/\\approx/g, "≈")
+      .replace(/\\ge|\\geq/g, "≥")
+      .replace(/\\le|\\leq/g, "≤")
+      .replace(/\\quad|\\qquad/g, "  ")
+      .replace(/\\left\(|\\right\)/g, (m) => (m.includes("(") ? "(" : ")"))
+      .replace(/\\frac\{([^}]+)\}\{([^}]+)\}/g, "$1/$2")
+      .replace(/\\(?:text|mathbf|mathrm|textbf)\{([^}]*)\}/g, "$1")
+      .replace(/\\%/g, "%")
+      .replace(/\$\$([\s\S]*?)\$\$/g, "$1")
+      .replace(/\$([^$\n]{1,120}?)\$/g, "$1");
+    return s;
+  }
+
   function renderMarkdown(md) {
-    const lines = String(md || "").split(/\r?\n/);
+    const lines = cleanLatex(md).split(/\r?\n/);
     let html = "";
     let inList = false;
     let inTable = false;
@@ -609,7 +630,7 @@
         <div class="aq-cp-mob-pill-composer">
           <div id="${prefix}-slash" class="aq-cp-slash-menu" style="display:none;"></div>
           <button type="button" class="aq-cp-mob-zap" onclick="window.aqCopilotToggleMobSheet(true)" title="Browse 120+ Prompts & /Slash">⚡</button>
-          <textarea id="${prefix}-input" class="aq-cp-mob-input" rows="1" placeholder="Ask anything or type / ..." oninput="window.aqCopilotHandleInput('${prefix}', this.value)" onkeydown="window.aqCopilotHandleKey(event, '${prefix}')">${escHtml(draftVal)}</textarea>
+          <textarea id="${prefix}-input" class="aq-cp-mob-input" rows="1" placeholder="Ask anything..." oninput="window.aqCopilotHandleInput('${prefix}', this.value)" onkeydown="window.aqCopilotHandleKey(event, '${prefix}')">${escHtml(draftVal)}</textarea>
           <button type="button" class="aq-cp-mob-zap ${state.listening ? "listening" : ""}" onclick="window.aqCopilotVoiceInput('${prefix}')" title="Voice Input">🎤</button>
           <button type="button" class="aq-cp-mob-send" ${state.loading ? "disabled" : ""} onclick="window.aqCopilotSend('${prefix}')" title="Send">↑</button>
         </div>
