@@ -441,22 +441,26 @@
     let s = String(str || "");
     if (!/[\$\\]/.test(s)) return s;
     s = s
-      .replace(/\\rightarrow|\\to/g, "→")
-      .replace(/\\leftarrow/g, "←")
-      .replace(/\\times/g, "×")
-      .replace(/\\div/g, "÷")
-      .replace(/\\approx/g, "≈")
-      .replace(/\\ge|\\geq/g, "≥")
-      .replace(/\\le|\\leq/g, "≤")
-      .replace(/\\quad|\\qquad/g, "  ")
-      .replace(/\\left([(\[])|\\right([)\]])/g, (_, o, c) => o || c)
-      .replace(/\\frac\{([^}]+)\}\{([^}]+)\}/g, "$1/$2")
-      .replace(/\\(?:text|mathbf|mathrm|textbf)\{([^}]*)\}/g, "$1")
-      .replace(/\\%/g, "%")
+      .replace(/\\left([(\[|.])|\\right([)\]|.])/g, (_, o, c) => o || c || "")
+      .replace(/\\rightarrow\b|\\to\b/g, "→")
+      .replace(/\\leftarrow\b/g, "←")
+      .replace(/\\times\b/g, "×")
+      .replace(/\\div\b/g, "÷")
+      .replace(/\\approx\b/g, "≈")
+      .replace(/\\geq?\b/g, "≥")
+      .replace(/\\leq?\b/g, "≤")
+      .replace(/\\q?quad\b/g, "  ")
+      .replace(/\\frac\{([^{}]+)\}\{([^{}]+)\}/g, "$1/$2")
+      .replace(/\\%/g, "%");
+    // Unwrap nested \text{...}, \mathbf{...}, etc. from innermost outward
+    for (let i = 0; i < 3; i++) {
+      s = s.replace(/\\(?:text|mathbf|mathrm|textbf|mathit|textit)\{([^{}]*)\}/g, "$1");
+    }
+    s = s
       .replace(/\\\[([\s\S]*?)\\\]/g, "$1")
       .replace(/\\\(([\s\S]*?)\\\)/g, "$1")
       .replace(/\$\$([\s\S]*?)\$\$/g, "$1")
-      .replace(/\$([^$\n]{1,120}?)\$/g, "$1");
+      .replace(/\$([^$\n]{1,160}?)\$/g, "$1");
     return s;
   }
 
