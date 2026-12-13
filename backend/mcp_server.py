@@ -2484,5 +2484,106 @@ def analyze_company_filing(
         return res
 
 
+@mcp.tool()
+def get_smc_and_price_chart(
+    symbol: str,
+    period: str = "1y",
+    interval: str = "1d",
+) -> Dict[str, Any]:
+    """
+    Returns compact Smart Money Concepts (LuxAlgo SMC BOS/CHoCH, Order Blocks, FVGs),
+    Mxwll Price Action, Trendlines with Breaks, Linear Regression Trend Channel,
+    Andrews Pitchfork, Stage Analysis (150D/30W SMA), and a downsampled ~40-point
+    price/EMA/S&R series for inline Copilot charts.
+    period: '1mo' | '3mo' | '6mo' | '1y' | '2y' | '3y' | '5y'
+    interval: '1d' | '1wk' | '1mo'
+    """
+    with contextlib.redirect_stdout(sys.stderr):
+        import asyncio
+        from backend.main import get_tv_chart_data
+
+        resolved = _resolve_symbol(symbol)
+        p_map = {"1m": "1mo", "3m": "3mo", "6m": "6mo", "1y": "1y", "2y": "2y", "3y": "3y", "5y": "5y"}
+        i_map = {"d": "1d", "1d": "1d", "daily": "1d", "w": "1wk", "1w": "1wk", "1wk": "1wk", "weekly": "1wk", "m": "1mo", "1mo": "1mo", "monthly": "1mo"}
+        p_norm = p_map.get((period or "1y").strip().lower(), (period or "1y").strip().lower())
+        i_norm = i_map.get((interval or "1d").strip().lower(), (interval or "1d").strip().lower())
+
+        try:
+            raw = _unwrap_response(asyncio.run(get_tv_chart_data(ticker=resolved, period=p_norm, interval=i_norm)))
+        except Exception as e:
+            return {"error": f"Chart/SMC calculation failed for {resolved}: {e}"}
+
+        candles = raw.get("candlesticks") or []
+        if not candles:
+            return {"error": f"No price history found for {resolved}."}
+
+        # Downsample evenly to <= 41 points for Chart.js inline rendering (zero token bloat)
+        step = max(1, (len(candles) + 39) // 40)
+        sampled = candles[::step]
+        if sampled[-1] is not candles[-1]:
+            sampled.append(candles[-1])
+
+        chart_series = [
+            {
+                "time": c.get("time"),
+                "close": c.get("close"),
+                "ema_50": c.get("ema_50"),
+                "ema_200": c.get("ema_200"),
+                "support": c.get("support"),
+                "resistance": c.get("resistance"),
+            }
+            for c in sampled
+        ]
+
+        latest = candles[-1]
+        bull_breaks = [{"time": c["time"], "close": c["close"]} for c in candles if c.get("bullish_break")][-3:]
+        bear_breaks = [{"time": c["time"], "close": c["close"]} for c in candles if c.get("bearish_break")][-3:]
+        lrtc_buys = [{"time": c["time"], "close": c["close"]} for c in candles if c.get("lrtc_ready_to_buy")][-2:]
+        lrtc_sells = [{"time": c["time"], "close": c["close"]} for c in candles if c.get("lrtc_ready_to_sell")][-2:]
+
+        def _trim_dict_lists(obj: Any, keep: int = 5) -> Any:
+            if isinstance(obj, dict):
+                return {k: _trim_dict_lists(v, keep) for k, v in obj.items()}
+            if isinstance(obj, list):
+                return obj[-keep:]
+            return obj
+
+        pf = raw.get("pitchfork") or {}
+        return {
+            "symbol": resolved.replace(".NS", "").replace(".BO", ""),
+            "period": p_norm,
+            "interval": i_norm,
+            "cmp": latest.get("close"),
+            "latest_emas": {
+                "ema_20": latest.get("ema_20"),
+                "ema_50": latest.get("ema_50"),
+                "ema_150": latest.get("ema_150"),
+                "ema_200": latest.get("ema_200"),
+            },
+            "trendlines_and_breaks": {
+                "current_support": latest.get("support"),
+                "current_resistance": latest.get("resistance"),
+                "recent_bullish_breaks": bull_breaks,
+                "recent_bearish_breaks": bear_breaks,
+            },
+            "linear_regression_channel": {
+                "latest": raw.get("lrtc_latest"),
+                "recent_buy_signals": lrtc_buys,
+                "recent_sell_signals": lrtc_sells,
+            },
+            "lux_smc": _trim_dict_lists(raw.get("lux_smc") or {}, keep=5),
+            "mxwll_price_action": _trim_dict_lists(raw.get("mxwll") or {}, keep=5),
+            "pitchfork_summary": {
+                "type": pf.get("type"),
+                "p1": pf.get("p1"),
+                "p2": pf.get("p2"),
+                "p3": pf.get("p3"),
+                "fibonacci": pf.get("fibonacci"),
+            },
+            "stage_ma30": raw.get("ma30_slope"),
+            "chart_series": chart_series,
+        }
+
+
 if __name__ == "__main__":
     mcp.run()

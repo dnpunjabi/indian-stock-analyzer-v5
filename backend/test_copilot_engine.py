@@ -653,5 +653,52 @@ def test_filing_analyzer_upload_and_analyze(monkeypatch, tmp_path):
     assert "7,655.1 Cr" in out["analysis"]
 
 
+def test_get_smc_and_price_chart_normalization_and_downsample(monkeypatch):
+    import backend.main as main_mod
+    import backend.mcp_server as mcp_mod
+
+    candles = [
+        {
+            "time": f"2026-01-{(i % 28) + 1:02d}",
+            "close": 1000.0 + i * 5,
+            "ema_20": 990.0 + i * 4,
+            "ema_50": 980.0 + i * 3,
+            "ema_150": 950.0 + i * 2,
+            "ema_200": 930.0 + i * 2,
+            "support": 970.0,
+            "resistance": 1500.0,
+            "bullish_break": (i == 95),
+            "bearish_break": False,
+            "lrtc_ready_to_buy": (i == 90),
+            "lrtc_ready_to_sell": False,
+        }
+        for i in range(100)
+    ]
+
+    async def _fake_tv(ticker="", period="1y", interval="1d"):
+        return {
+            "symbol": ticker,
+            "period": period,
+            "interval": interval,
+            "candlesticks": candles,
+            "lux_smc": {"bos": [{"price": 1450} for _ in range(8)]},
+            "mxwll": {"swings": [1, 2, 3, 4, 5, 6, 7]},
+            "lrtc_latest": {"upper": 1550, "lower": 1200},
+            "pitchfork": {"type": "Original", "p1": 1000, "p2": 1400, "p3": 1250, "fibonacci": {"0.5": 1325}},
+            "ma30_slope": {"stage_label": "Stage 2 Uptrend"},
+        }
+
+    monkeypatch.setattr(main_mod, "get_tv_chart_data", _fake_tv)
+
+    out = mcp_mod.get_smc_and_price_chart("POLYCAB", period="6m", interval="weekly")
+    assert out["symbol"] == "POLYCAB"
+    assert out["period"] == "6mo"
+    assert out["interval"] == "1wk"
+    assert len(out["chart_series"]) <= 42
+    assert len(out["trendlines_and_breaks"]["recent_bullish_breaks"]) == 1
+    assert len(out["lux_smc"]["bos"]) == 5
+    assert out["stage_ma30"]["stage_label"] == "Stage 2 Uptrend"
+
+
 
 

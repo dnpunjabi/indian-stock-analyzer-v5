@@ -70,6 +70,7 @@ COPILOT_TOOL_NAMES: List[str] = [
     "create_smart_watchdog",
     "manage_smart_watchdogs",
     "analyze_company_filing",
+    "get_smc_and_price_chart",
 ]
 
 SYSTEM_PROMPT = (

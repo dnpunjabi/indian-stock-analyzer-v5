@@ -7,16 +7,17 @@
   const STORAGE_KEY = "aq_copilot_messages_v1";
 
   const CATEGORIES = [
-    { id: "slash", label: "⚡ Slash (14)" },
+    { id: "slash", label: "⚡ Slash (15)" },
     { id: "morning", label: "Morning (6)" },
     { id: "ideas", label: "Idea Hunter (10)" },
     { id: "deepdive", label: "Deep Dive (11)" },
+    { id: "smc", label: "📐 SMC & Charts (36)" },
     { id: "compare", label: "Compare & Sectors (7)" },
     { id: "tax", label: "Portfolio & Tax (6)" },
     { id: "whatif", label: "🧪 What-If Sim (16)" },
     { id: "watchdogs", label: "🛡️ Watchdogs (108)" },
     { id: "actions", label: "Actions & PDF (5)" },
-    { id: "single", label: "🔧 Single-Tool (39)" },
+    { id: "single", label: "🔧 Single-Tool (40)" },
   ];
 
   const TEMPLATES = {
@@ -35,6 +36,7 @@
       { slash: "/whatif", title: "/whatif", desc: "Dry-run Portfolio What-If rotation, trim, cash deploy or crash stress-test", prompt: "Run simulate_portfolio_whatif to simulate rotating 50% of my largest overvalued holding into {SYM} and show Before vs After concentration, MoS%, P/E, and tax impact." },
       { slash: "/watch", title: "/watch", desc: "Create an Autonomous Multi-Condition AI Watchdog (Copilot → WhatsApp)", prompt: "Create an autonomous watchdog using create_smart_watchdog for my WATCHLIST where Stage == 2 and DCF Margin of Safety >= 15% and RSI <= 55, with WhatsApp notification enabled." },
       { slash: "/concall", title: "/concall", desc: "Auto-fetch latest Concall Transcript for {SYM} (₹ Cr) & check Reverse DCF", prompt: "Run analyze_company_filing(symbol='{SYM}', doc_type='concall') to summarize management guidance, capex, margins & risks in ₹ Cr, and cross-check with get_reverse_dcf('{SYM}')." },
+      { slash: "/smc", title: "/smc", desc: "1Y Daily Price Chart + SMC Order Blocks, BOS/CHoCH, FVG & Breakouts for {SYM}", prompt: "Run get_smc_and_price_chart(symbol='{SYM}', period='1y', interval='1d') and summarize market structure (BOS/CHoCH), Order Blocks, FVGs, Trendline Breakouts, Support/Resistance & tactical entry/SL." },
     ],
     morning: [
       { title: "Morning Command Briefing", desc: "Portfolio P&L, risk flags, triggered alerts, 14D events & market breadth", prompt: "Run audit_portfolio_health, get_alerts_summary, get_events_and_earnings(days=14), and get_market_movers to give me today's portfolio P&L, risk flags, triggered alerts, and market breadth." },
@@ -79,6 +81,49 @@
       { title: "Concall / Investor PPT PDF Deep Dive", desc: "Auto-fetch latest Concall/PPT PDF for {SYM} & cross-check Reverse DCF", prompt: "Run analyze_company_filing(symbol='{SYM}', doc_type='concall') to extract guidance, capex, margins & risks in ₹ Cr, then cross-check against get_reverse_dcf('{SYM}')." },
       { title: "Investor Presentation (PPT) vs. Valuation", desc: "Extract slide deck order book & capex for {SYM} vs profile valuation", prompt: "Run analyze_company_filing(symbol='{SYM}', doc_type='ppt') to extract order book, capex & margin drivers in ₹ Cr, and compare against get_stock_profile_summary('{SYM}')." },
       { title: "Quarterly Results Release Audit", desc: "Extract segment revenue, margin commentary & outlook from latest results PDF", prompt: "Run analyze_company_filing(symbol='{SYM}', doc_type='results') to summarize segment performance, margins & outlook in ₹ Cr." },
+    ],
+    smc: [
+      // --- TIMEFRAMES & FREQUENCIES (10) ---
+      { sub: "timeframes", title: "1M Daily Swing Micro-Structure", desc: "1M daily chart, short-term BOS/CHoCH & immediate breakout levels for {SYM}", prompt: "Run get_smc_and_price_chart(symbol='{SYM}', period='1mo', interval='1d') and summarize micro-structure, support/resistance & tactical swing setup." },
+      { sub: "timeframes", title: "3M Daily Swing Setup + Trendlines", desc: "3M daily chart, trendline breaks & regression channel for {SYM}", prompt: "Run get_smc_and_price_chart(symbol='{SYM}', period='3mo', interval='1d') and identify active swing trend, breakout triggers & invalidation." },
+      { sub: "timeframes", title: "6M Daily Chart + SMC & Breakouts", desc: "6M daily price trend, Order Blocks, FVG & Trendline Breaks for {SYM}", prompt: "Run get_smc_and_price_chart(symbol='{SYM}', period='6mo', interval='1d') and detail Bullish/Bearish Order Blocks, FVGs, BOS/CHoCH & breakout zones." },
+      { sub: "timeframes", title: "1Y Daily Chart + Full SMC Suite", desc: "1Y daily chart with 50/200-EMA, SMC, Regression Channel & Stage for {SYM}", prompt: "Run get_smc_and_price_chart(symbol='{SYM}', period='1y', interval='1d') and provide a complete technical & SMC structure breakdown." },
+      { sub: "timeframes", title: "2Y Daily Channel & Pitchfork", desc: "2Y daily trend channel, Andrews Pitchfork & key support/resistance for {SYM}", prompt: "Run get_smc_and_price_chart(symbol='{SYM}', period='2y', interval='1d') focusing on the 2Y trend channel, Pitchfork median & major swing zones." },
+      { sub: "timeframes", title: "3Y Daily Major Cycle Structure", desc: "3Y daily multi-year structure, 200-EMA & macro Order Blocks for {SYM}", prompt: "Run get_smc_and_price_chart(symbol='{SYM}', period='3y', interval='1d') to map multi-year demand/supply zones and trend structure." },
+      { sub: "timeframes", title: "1Y Weekly Positional Chart", desc: "1Y weekly candles, 30W-SMA Stage & weekly breakouts for {SYM}", prompt: "Run get_smc_and_price_chart(symbol='{SYM}', period='1y', interval='1wk') and evaluate weekly positional trend & key breakout levels." },
+      { sub: "timeframes", title: "3Y Weekly Stage & SMC Chart", desc: "3Y weekly chart, Stage 1–4 slope & institutional Order Blocks for {SYM}", prompt: "Run get_smc_and_price_chart(symbol='{SYM}', period='3y', interval='1wk') to assess Stage 1–4 status, 30W-SMA slope & weekly SMC zones." },
+      { sub: "timeframes", title: "5Y Weekly Secular Trend & Levels", desc: "5Y weekly chart, long-term trendlines, Pitchfork & cycle support for {SYM}", prompt: "Run get_smc_and_price_chart(symbol='{SYM}', period='5y', interval='1wk') and map 5-year secular support, resistance & accumulation zones." },
+      { sub: "timeframes", title: "5Y Monthly Macro Structure", desc: "5Y monthly chart for ultra-long-term trend & structural demand for {SYM}", prompt: "Run get_smc_and_price_chart(symbol='{SYM}', period='5y', interval='1mo') to identify major monthly demand zones and secular trend." },
+
+      // --- SMC, BREAKOUTS & PATTERNS (14) ---
+      { sub: "patterns", title: "SMC Bullish Order Blocks (Demand)", desc: "Find institutional Bullish Order Blocks & pullback buy zones for {SYM}", prompt: "Run get_smc_and_price_chart(symbol='{SYM}', period='1y', interval='1d') and highlight all active Bullish Order Blocks (demand zones) with entry & SL." },
+      { sub: "patterns", title: "SMC Bearish Order Blocks (Supply)", desc: "Find overhead Bearish Order Blocks & profit-booking zones for {SYM}", prompt: "Run get_smc_and_price_chart(symbol='{SYM}', period='1y', interval='1d') and highlight overhead Bearish Order Blocks (supply/resistance zones)." },
+      { sub: "patterns", title: "Fair Value Gaps (FVG) & Magnets", desc: "Locate unfilled Bullish/Bearish FVGs acting as price magnets for {SYM}", prompt: "Run get_smc_and_price_chart(symbol='{SYM}', period='6mo', interval='1d') and list active Fair Value Gaps (FVGs) for pullback or target zones." },
+      { sub: "patterns", title: "BOS / CHoCH Structure Shift Audit", desc: "Check recent Break of Structure & Change of Character for {SYM}", prompt: "Run get_smc_and_price_chart(symbol='{SYM}', period='1y', interval='1d') and explain whether {SYM} shows Bullish BOS continuation or Bearish CHoCH reversal." },
+      { sub: "patterns", title: "Internal vs. External SMC Structure", desc: "Compare short-term internal swings vs. major external SMC structure for {SYM}", prompt: "Run get_smc_and_price_chart(symbol='{SYM}', period='1y', interval='1d') and contrast LuxAlgo internal vs. external BOS/CHoCH signals." },
+      { sub: "patterns", title: "Equal Highs / Lows Liquidity Sweeps", desc: "Identify liquidity pools (EQH/EQL) vulnerable to stop-hunts on {SYM}", prompt: "Run get_smc_and_price_chart(symbol='{SYM}', period='6mo', interval='1d') and map Equal Highs/Lows and likely liquidity sweep levels." },
+      { sub: "patterns", title: "Trendlines with Breaks (Bullish Breakout)", desc: "Check recent upside Trendline Breakouts & volume confirmation for {SYM}", prompt: "Run get_smc_and_price_chart(symbol='{SYM}', period='1y', interval='1d') focusing on trendlines_and_breaks, recent_bullish_breaks & breakout follow-through." },
+      { sub: "patterns", title: "Trendlines with Breaks (Breakdown Risk)", desc: "Check recent downside support breaks & breakdown risk for {SYM}", prompt: "Run get_smc_and_price_chart(symbol='{SYM}', period='1y', interval='1d') focusing on current_support, recent_bearish_breaks & downside risk levels." },
+      { sub: "patterns", title: "Linear Regression Channel (Mean-Reversion)", desc: "Check if {SYM} is stretched above upper or near lower regression band", prompt: "Run get_smc_and_price_chart(symbol='{SYM}', period='1y', interval='1d') and analyze linear_regression_channel upper/middle/lower bands." },
+      { sub: "patterns", title: "Linear Regression Buy/Sell Band Signals", desc: "Inspect recent LRTC ready-to-buy and ready-to-sell triggers for {SYM}", prompt: "Run get_smc_and_price_chart(symbol='{SYM}', period='2y', interval='1d') and list recent LRTC buy/sell signals and current band position." },
+      { sub: "patterns", title: "Andrews Pitchfork & Fib Levels", desc: "Analyze Pitchfork median/parallel lines & Fibonacci levels for {SYM}", prompt: "Run get_smc_and_price_chart(symbol='{SYM}', period='2y', interval='1d') and summarize Pitchfork p1/p2/p3 structure and key Fibonacci targets." },
+      { sub: "patterns", title: "Support & Resistance Map (6M vs 3Y)", desc: "Compare tactical 6M S/R against major 3Y structural S/R for {SYM}", prompt: "Run get_smc_and_price_chart(symbol='{SYM}', period='6mo', interval='1d') and get_smc_and_price_chart(symbol='{SYM}', period='3y', interval='1wk') to map S/R levels." },
+      { sub: "patterns", title: "Stage 1–4 & 150D / 30W SMA Alignment", desc: "Check Weinstein Stage 1–4, 150D SMA & 30W SMA slope for {SYM}", prompt: "Run get_smc_and_price_chart(symbol='{SYM}', period='3y', interval='1wk') and explain stage_ma30 status, 30W-SMA slope & Stage alignment." },
+      { sub: "patterns", title: "Mxwll Price Action Suite Full Audit", desc: "Analyze Mxwll swing structure & price action zones for {SYM}", prompt: "Run get_smc_and_price_chart(symbol='{SYM}', period='1y', interval='1d') and detail mxwll_price_action zones alongside LuxAlgo SMC." },
+
+      // --- MULTI-TOOL WORKFLOWS (12) ---
+      { sub: "workflows", title: "Multi-Timeframe: 6M Daily + 3Y Weekly", desc: "Align 6M daily SMC entry with 3Y weekly Stage 2 trend for {SYM}", prompt: "Run get_smc_and_price_chart(symbol='{SYM}', period='6mo', interval='1d') AND get_smc_and_price_chart(symbol='{SYM}', period='3y', interval='1wk') to check multi-timeframe confluence." },
+      { sub: "workflows", title: "Triple-Timeframe (3M + 1Y + 5Y)", desc: "Top-down 5Y Weekly, 1Y Daily, and 3M Daily SMC alignment for {SYM}", prompt: "Run get_smc_and_price_chart for {SYM} on (5y, 1wk), (1y, 1d), and (3mo, 1d) to build a top-down institutional chart plan." },
+      { sub: "workflows", title: "SMC + VSA Delivery Conviction", desc: "Verify SMC Order Blocks & breakouts with 60D VSA delivery Z-score for {SYM}", prompt: "Combine get_smc_and_price_chart(symbol='{SYM}', period='1y', interval='1d') with get_vsa_and_delivery_audit(symbol='{SYM}') to verify institutional volume behind breakouts." },
+      { sub: "workflows", title: "SMC Pullback + Reverse DCF Value Entry", desc: "Match Bullish Order Block pullback zone with Reverse DCF MoS for {SYM}", prompt: "Run get_smc_and_price_chart(symbol='{SYM}', period='1y', interval='1d') and get_reverse_dcf('{SYM}') to see if the Bullish OB aligns with fundamental Margin of Safety." },
+      { sub: "workflows", title: "SMC + 11-Screener + TradePsych Pre-Buy", desc: "Full pre-trade checklist: SMC + 11-Screener + Behavioral Sanity for {SYM}", prompt: "Run get_smc_and_price_chart('{SYM}', '1y', '1d'), get_11_screener_status('{SYM}'), and check_trade_psychology('{SYM}', action='BUY', horizon='swing')." },
+      { sub: "workflows", title: "SMC Breakout + FII/DII Smart Money", desc: "Check if SMC Bullish BOS/breakout is backed by FII/DII stake buying", prompt: "Combine get_smc_and_price_chart('{SYM}', '1y', '1d') with get_stock_profile_summary('{SYM}') shareholding shift and get_smart_money_fii_dii." },
+      { sub: "workflows", title: "SMC Support + 5Y Drawdown Risk Check", desc: "Pair SMC stop-loss below Bullish OB with 5Y max drawdown profile for {SYM}", prompt: "Run get_smc_and_price_chart('{SYM}', '3y', '1wk') and get_returns_and_drawdown('{SYM}', period='5y') to size risk properly." },
+      { sub: "workflows", title: "SMC + Full Dossier 360° Memo", desc: "Complete Fundamental + Valuation + 1Y SMC Chart & Breakout memo for {SYM}", prompt: "Run get_full_dossier_context('{SYM}') and get_smc_and_price_chart('{SYM}', '1y', '1d') into a complete institutional research memo." },
+      { sub: "workflows", title: "SMC + Concall Guidance Cross-Check", desc: "Compare management's latest concall outlook with 1Y SMC chart trend for {SYM}", prompt: "Run analyze_company_filing(symbol='{SYM}', doc_type='concall') and get_smc_and_price_chart('{SYM}', '1y', '1d') to check if price action confirms management guidance." },
+      { sub: "workflows", title: "SMC + Watchdog at Bullish OB / Stage 2", desc: "Inspect {SYM} SMC levels and create a Watchdog at 50-SMA / Stage 2", prompt: "Check get_smc_and_price_chart('{SYM}', '1y', '1d') support levels, then create a Watchdog via create_smart_watchdog for Stage 2 + 50-SMA pullback." },
+      { sub: "workflows", title: "SMC + Price Alert at Support / Resistance", desc: "Fetch exact SMC support/resistance for {SYM} and set a matching price alert", prompt: "Run get_smc_and_price_chart('{SYM}', '6mo', '1d') to find current_support and create a price alert at that exact support level using create_price_alert." },
+      { sub: "workflows", title: "SMC + Peer Battleground Comparison", desc: "Compare {SYM}'s SMC chart setup against its top Battleground sector peers", prompt: "Run get_smc_and_price_chart('{SYM}', '1y', '1d') and compare_stocks_battleground('{SYM}') to rank {SYM} vs peers technically and fundamentally." },
     ],
     compare: [
       { title: "Rival Battleground Showdown + Catalysts", desc: "Battleground v2 vs sector peers + 30D news catalysts on top 2 for {SYM}", prompt: "Run compare_stocks_battleground('{SYM}') to benchmark vs sector peers, then run get_stock_catalysts_and_news on the top 2 contenders and deliver the full Scorecard, Pillar Winners, Catalysts, and Swing vs Long-Term Verdict." },
@@ -316,13 +361,14 @@
       { slash: "/create_watchdog", title: "Create Watchdog (create_smart_watchdog)", desc: "Create a multi-condition autonomous watchdog with WhatsApp alerts", prompt: "Create a watchdog via create_smart_watchdog(name='Watchlist Stage 2 Value', scope='WATCHLIST', conditions={'stage': 2, 'mos_pct_min': 15}, notify_whatsapp=True)." },
       { slash: "/manage_watchdogs", title: "Manage Watchdogs (manage_smart_watchdogs)", desc: "List, dry-run test, pause, resume, or delete saved watchdogs", prompt: "Run manage_smart_watchdogs(action='list') to inspect my active watchdogs." },
       { slash: "/filing", title: "Analyze Concall / PPT PDF (analyze_company_filing)", desc: "Read uploaded PDF, BSE/NSE PDF URL, or auto-fetch {SYM} concall", prompt: "Run analyze_company_filing(symbol='{SYM}', doc_type='concall') and summarize key numbers in ₹ Cr, capex, guidance & risks." },
+      { slash: "/smc_chart", title: "SMC & Price Chart (get_smc_and_price_chart)", desc: "6M/1Y/3Y/5Y (1D/1W) Price Chart + LuxAlgo SMC, Breakouts, LRTC & Pitchfork", prompt: "Run get_smc_and_price_chart(symbol='{SYM}', period='1y', interval='1d') and summarize SMC, Breakouts & key levels." },
     ],
   };
 
   const DEFAULT_WELCOME = [
     {
       role: "assistant",
-      text: "Welcome to **ApexQuant AI Copilot**. Ask any market-wide, portfolio, or stock-specific question — or pick a pre-defined workflow template above. Every answer is grounded in live calls to your 39 ApexQuant tools.",
+      text: "Welcome to **ApexQuant AI Copilot**. Ask any market-wide, portfolio, or stock-specific question — or pick a pre-defined workflow template above. Every answer is grounded in live calls to your 40 ApexQuant tools.",
       tools_used: [],
     },
   ];
@@ -347,6 +393,7 @@
   const state = {
     activeCat: "morning",
     activeWatchdogSub: "all",
+    activeSmcSub: "all",
     cardsCollapsed: false,
     pendingAttachment: null,
     uploadingAttachment: false,
@@ -646,6 +693,20 @@
       ];
       subBarHtml = `<div class="aq-cp-subfilter-bar">${subTabs
         .map((st) => `<button type="button" class="aq-cp-subfilter-btn ${sub === st.id ? "active" : ""}" onclick="window.aqCopilotSelectWatchdogSub('${st.id}')">${escHtml(st.lbl)}</button>`)
+        .join("")}</div>`;
+      if (sub !== "all") {
+        list = list.filter((t) => t.sub === sub);
+      }
+    } else if (state.activeCat === "smc") {
+      const sub = state.activeSmcSub || "all";
+      const subTabs = [
+        { id: "all", lbl: `All (${list.length})` },
+        { id: "timeframes", lbl: "Timeframes (10)" },
+        { id: "patterns", lbl: "SMC & Patterns (14)" },
+        { id: "workflows", lbl: "Workflows (12)" },
+      ];
+      subBarHtml = `<div class="aq-cp-subfilter-bar">${subTabs
+        .map((st) => `<button type="button" class="aq-cp-subfilter-btn ${sub === st.id ? "active" : ""}" onclick="window.aqCopilotSelectSmcSub('${st.id}')">${escHtml(st.lbl)}</button>`)
         .join("")}</div>`;
       if (sub !== "all") {
         list = list.filter((t) => t.sub === sub);
@@ -1477,6 +1538,26 @@
           },
         });
       }
+
+      // 13. SMC & Price Trend Line Chart (6M / 1Y / 3Y / 5Y — 1D / 1W / 1M)
+      if (t.tool === "get_smc_and_price_chart" && Array.isArray(d.chart_series) && d.chart_series.length >= 3) {
+        const symSmc = String(d.symbol || "").replace(/\.(NS|BO)$/i, "");
+        const perLbl = String(d.period || "1y").toUpperCase();
+        const intLbl = String(d.interval || "1d").toUpperCase();
+        const pts = d.chart_series;
+        specs.push({
+          title: `📐 ${symSmc} Price, 50/200-EMA & S/R (${perLbl} · ${intLbl})`,
+          type: "line",
+          data: {
+            labels: pts.map((p) => String(p.time || "").slice(2)),
+            datasets: [
+              { label: "Close (₹)", data: pts.map((p) => p.close), borderColor: "#38bdf8", backgroundColor: "rgba(56,189,248,0.12)", fill: true, tension: 0.25, borderWidth: 2, pointRadius: 1.5 },
+              { label: "50-EMA", data: pts.map((p) => p.ema_50), borderColor: "#f59e0b", borderDash: [5, 4], tension: 0.25, borderWidth: 1.5, pointRadius: 0 },
+              { label: "200-EMA", data: pts.map((p) => p.ema_200), borderColor: "#ef4444", borderDash: [3, 3], tension: 0.25, borderWidth: 1.4, pointRadius: 0 },
+            ],
+          },
+        });
+      }
     }
     return specs.slice(0, 6);
   }
@@ -1542,6 +1623,11 @@
 
   window.aqCopilotSelectWatchdogSub = function (subId) {
     state.activeWatchdogSub = subId || "all";
+    renderAll();
+  };
+
+  window.aqCopilotSelectSmcSub = function (subId) {
+    state.activeSmcSub = subId || "all";
     renderAll();
   };
 
