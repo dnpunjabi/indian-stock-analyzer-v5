@@ -271,5 +271,36 @@ def test_call_gemini_rotates_key_on_429_and_fails_over_on_503(monkeypatch):
     assert copilot._mask_key("KEY_ONE_123456") in copilot.GEMINI_KEYS_COOLDOWN
 
 
+def test_verify_reply_groundedness_modes():
+    gen = copilot.verify_reply_groundedness("A basis point (bps) is 0.01%.", [])
+    assert gen["mode"] == "general"
+    assert gen["engines_count"] == 0
+
+    tools = [
+        {
+            "tool": "get_reverse_dcf",
+            "ok": True,
+            "data": {"cmp": 7428.0, "intrinsic_value": 6120.5, "margin_of_safety_pct": -17.6, "pe_ratio": 42.3},
+        }
+    ]
+    grounded = copilot.verify_reply_groundedness(
+        "Polycab trades at ₹7,428.00 vs DCF fair value ₹6,120.50 (MoS -17.6%, P/E 42.3x).",
+        tools,
+    )
+    assert grounded["mode"] == "grounded"
+    assert grounded["score_pct"] == 100
+    assert grounded["verified_count"] == 4
+    assert grounded["unverified"] == []
+
+    partial = copilot.verify_reply_groundedness(
+        "Polycab CMP is ₹7,428 with target ₹9,999.",
+        tools,
+    )
+    assert partial["mode"] == "partial"
+    assert partial["verified_count"] == 1
+    assert partial["total_claims"] == 2
+    assert "₹9,999" in partial["unverified"]
+
+
 
 

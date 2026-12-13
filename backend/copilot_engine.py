@@ -93,6 +93,107 @@ SYSTEM_PROMPT = (
 )
 
 
+def _collect_tool_numbers(obj: Any, out: set) -> None:
+    """Recursively extracts numeric values from tool payloads for groundedness verification."""
+    if obj is None or isinstance(obj, bool):
+        return
+    if isinstance(obj, (int, float)):
+        v = float(obj)
+        if v == v:  # skip NaN
+            out.add(v)
+            out.add(abs(v))
+            if 0 < abs(v) <= 2.0:
+                out.add(abs(v) * 100.0)
+        return
+    if isinstance(obj, str):
+        for m in re.findall(r"-?\d[\d,]*(?:\.\d+)?", obj):
+            try:
+                v = float(m.replace(",", ""))
+                out.add(v)
+                out.add(abs(v))
+            except ValueError:
+                pass
+        return
+    if isinstance(obj, list):
+        for item in obj[:250]:
+            _collect_tool_numbers(item, out)
+        return
+    if isinstance(obj, dict):
+        for val in obj.values():
+            _collect_tool_numbers(val, out)
+
+
+def verify_reply_groundedness(reply_text: str, tools_used: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """
+    Deterministically cross-checks numeric claims in the AI reply against live
+    tool outputs to produce a Zero-Hallucination Groundedness score (0 extra LLM calls).
+    """
+    ok_tools = [t for t in (tools_used or []) if isinstance(t, dict) and t.get("ok")]
+    if not ok_tools:
+        return {
+            "mode": "general",
+            "engines_count": 0,
+            "verified_count": 0,
+            "total_claims": 0,
+            "score_pct": 100,
+            "unverified": [],
+        }
+
+    tool_nums: set = set()
+    for t in ok_tools:
+        _collect_tool_numbers(t.get("data"), tool_nums)
+
+    cleaned = re.sub(r"https?://\S+", " ", reply_text or "")
+    # Ignore score denominators like 8/10 or horizons like 1Y, 3Y, 5Y, 14D, 50D, 200D, 52W
+    cleaned = re.sub(r"\b\d+\s*/\s*10\b", " ", cleaned)
+    cleaned = re.sub(r"\b(?:1Y|3Y|5Y|10Y|14D|20D|50D|100D|200D|52W)\b", " ", cleaned, flags=re.IGNORECASE)
+
+    pattern = re.compile(
+        r"(?:₹\s*\d[\d,]*(?:\.\d+)?|\b\d[\d,]*(?:\.\d+)?\s*(?:%|x|bps|cr|crore|lakhs?)\b|\b\d[\d,]*\.\d+\b)",
+        re.IGNORECASE,
+    )
+    seen_vals = set()
+    claims: List[Tuple[str, float]] = []
+    for m in pattern.finditer(cleaned):
+        raw = m.group(0).strip()
+        num_match = re.search(r"\d[\d,]*(?:\.\d+)?", raw)
+        if not num_match:
+            continue
+        try:
+            val = float(num_match.group(0).replace(",", ""))
+        except ValueError:
+            continue
+        # Skip calendar years like 2024..2030 when standalone
+        if 2015 <= val <= 2035 and raw.isdigit():
+            continue
+        key = round(val, 4)
+        if key in seen_vals:
+            continue
+        seen_vals.add(key)
+        claims.append((raw, val))
+
+    verified_count = 0
+    unverified: List[str] = []
+    for raw, val in claims:
+        tol = max(0.25, abs(val) * 0.015)
+        if any(abs(tv - val) <= tol for tv in tool_nums):
+            verified_count += 1
+        else:
+            unverified.append(raw)
+
+    total_claims = len(claims)
+    score_pct = round((verified_count / total_claims) * 100) if total_claims > 0 else 100
+    mode = "grounded" if not unverified else "partial"
+    return {
+        "mode": mode,
+        "engines_count": len(ok_tools),
+        "verified_count": verified_count,
+        "total_claims": total_claims,
+        "score_pct": score_pct,
+        "unverified": unverified[:4],
+    }
+
+
 def _extract_symbol_from_tools(tools_used: List[Dict[str, Any]], active_symbol: Optional[str]) -> str:
     for t in reversed(tools_used):
         args = t.get("args") or {}
@@ -458,11 +559,13 @@ def run_copilot_chat(
             text_parts = [p.get("text", "") for p in parts if isinstance(p, dict) and "text" in p]
             raw_text = "\n".join(t for t in text_parts if t).strip()
             clean_reply, followups = _extract_and_clean_followups(raw_text, tools_used, user_msg, active_symbol)
+            groundedness = verify_reply_groundedness(clean_reply, tools_used)
             return {
                 "status": "success",
                 "reply": clean_reply or "Completed.",
                 "tools_used": tools_used,
                 "followups": followups,
+                "groundedness": groundedness,
                 "steps": step,
             }
 

@@ -485,6 +485,122 @@
     return { catsHtml, chipsHtml };
   }
 
+  function extractKpiStrip(tools) {
+    if (!Array.isArray(tools) || !tools.length) return [];
+    const kpis = [];
+    const seen = new Set();
+    const pushKpi = (label, value, tone = "neutral") => {
+      if (!label || value === undefined || value === null || value === "" || seen.has(label)) return;
+      seen.add(label);
+      kpis.push({ label, value: String(value), tone });
+    };
+    const fmtNum = (n, suffix = "", prefix = "") => {
+      const num = Number(n);
+      if (!Number.isFinite(num)) return "";
+      return `${prefix}${num.toLocaleString("en-IN", { maximumFractionDigits: 2 })}${suffix}`;
+    };
+
+    for (const t of tools) {
+      if (!t || !t.ok || !t.data || typeof t.data !== "object") continue;
+      const d = t.data;
+      const prof = d.profile || d.stock_profile || d;
+      const dcf = d.reverse_dcf || d.dcf || d;
+      const tech = d.technicals || d.technical_snapshot || d;
+
+      const cmp = prof.cmp ?? prof.current_price ?? dcf.cmp ?? d.cmp;
+      if (Number(cmp) > 0) pushKpi("CMP", fmtNum(cmp, "", "₹"));
+
+      const iv = dcf.intrinsic_value ?? dcf.fair_value;
+      if (Number(iv) > 0) pushKpi("DCF Value", fmtNum(iv, "", "₹"), "accent");
+
+      const mos = dcf.margin_of_safety_pct ?? dcf.mos_pct ?? prof.margin_of_safety_pct;
+      if (mos !== undefined && mos !== null && Number.isFinite(Number(mos))) {
+        const mVal = Number(mos);
+        pushKpi("MoS %", `${mVal > 0 ? "+" : ""}${mVal.toFixed(1)}%`, mVal >= 0 ? "pos" : "neg");
+      }
+
+      const pe = prof.pe_matrix?.current_pe ?? prof.pe_ratio ?? prof.pe;
+      if (Number(pe) > 0) pushKpi("P/E", `${Number(pe).toFixed(1)}x`);
+
+      const roce = prof.roce ?? prof.roce_pct;
+      if (roce !== undefined && roce !== null && Number.isFinite(Number(roce))) {
+        pushKpi("ROCE", `${Number(roce).toFixed(1)}%`, Number(roce) >= 15 ? "pos" : "neutral");
+      }
+
+      const rsi = tech.rsi_14 ?? tech.rsi;
+      if (Number(rsi) > 0) {
+        const rVal = Number(rsi);
+        pushKpi("RSI (14)", rVal.toFixed(1), rVal >= 70 ? "neg" : rVal <= 35 ? "pos" : "neutral");
+      }
+
+      const stage = tech.stage ?? d.stage;
+      if (stage) pushKpi("Stage", String(stage).replace(/\(.*\)/, "").trim());
+
+      const portVal = d.total_current_value ?? d.portfolio_value ?? d.summary?.total_current_value;
+      if (Number(portVal) > 0) pushKpi("Portfolio", fmtNum(portVal, "", "₹"));
+
+      const pnlPct = d.total_pnl_pct ?? d.summary?.total_pnl_pct;
+      if (pnlPct !== undefined && pnlPct !== null && Number.isFinite(Number(pnlPct))) {
+        const pVal = Number(pnlPct);
+        pushKpi("Total P&L", `${pVal > 0 ? "+" : ""}${pVal.toFixed(1)}%`, pVal >= 0 ? "pos" : "neg");
+      }
+    }
+    return kpis.slice(0, 5);
+  }
+
+  function buildGroundednessHtml(m) {
+    const g = m.groundedness;
+    const tools = Array.isArray(m.tools_used) ? m.tools_used : [];
+    if (!g && tools.length === 0) return "";
+    if (!g) {
+      const okCount = tools.filter((t) => t && t.ok).length;
+      if (!okCount) return "";
+      return `<div class="aq-cp-ground-badge ok">✓ Tool-Grounded · ${okCount} Live Engine${okCount > 1 ? "s" : ""}</div>`;
+    }
+    if (g.mode === "general") {
+      return `<div class="aq-cp-ground-badge general">ℹ Concept / General Answer (No Live Engine Needed)</div>`;
+    }
+    if (g.mode === "grounded") {
+      const claimsTxt = g.total_claims > 0 ? ` · ${g.verified_count}/${g.total_claims} Metrics Verified` : "";
+      return `<div class="aq-cp-ground-badge ok">✓ ${g.score_pct}% Tool-Grounded · ${g.engines_count} Live Engine${g.engines_count > 1 ? "s" : ""}${claimsTxt}</div>`;
+    }
+    const unv = Array.isArray(g.unverified) && g.unverified.length
+      ? ` <span class="aq-cp-ground-note">(Derived/Other: ${escHtml(g.unverified.join(", "))})</span>`
+      : "";
+    return `<div class="aq-cp-ground-badge partial">⚠ ${g.verified_count}/${g.total_claims} Metrics Directly Matched · ${g.engines_count} Engine${g.engines_count > 1 ? "s" : ""}${unv}</div>`;
+  }
+
+  function buildEvidenceHtml(tools) {
+    if (!Array.isArray(tools) || !tools.length) return "";
+    const cards = tools.map((t) => {
+      const args = t.args || {};
+      const tag = args.symbol || args.symbols || args.screener || args.mode || "";
+      const title = tag ? `${t.tool} (${String(tag)})` : t.tool;
+      const pairs = [];
+      const flatten = (obj, prefix = "") => {
+        if (!obj || typeof obj !== "object" || pairs.length >= 14) return;
+        for (const [k, v] of Object.entries(obj)) {
+          if (pairs.length >= 14) break;
+          if (v === null || v === undefined || v === "") continue;
+          const cleanKey = (prefix ? `${prefix}.${k}` : k).replace(/_/g, " ");
+          if (typeof v === "number" || typeof v === "boolean" || (typeof v === "string" && v.length <= 42)) {
+            pairs.push([cleanKey, String(v)]);
+          } else if (typeof v === "object" && !Array.isArray(v)) {
+            flatten(v, k);
+          }
+        }
+      };
+      flatten(t.data);
+      const gridHtml = pairs.length
+        ? `<div class="aq-cp-ev-grid">${pairs
+            .map(([k, v]) => `<div class="aq-cp-ev-item"><span class="aq-cp-ev-k">${escHtml(k)}</span><span class="aq-cp-ev-v">${escHtml(v)}</span></div>`)
+            .join("")}</div>`
+        : `<div class="aq-cp-ev-empty">Structured list/text payload — inspect Raw JSON for full array.</div>`;
+      return `<div class="aq-cp-ev-card"><div class="aq-cp-ev-head">${t.ok ? "✓" : "✕"} ${escHtml(title)}</div>${gridHtml}</div>`;
+    });
+    return cards.join("");
+  }
+
   function buildMessagesHtml(prefix) {
     return state.messages
       .map((m, idx) => {
@@ -492,24 +608,38 @@
           return `<div class="aq-cp-msg-row user"><div class="aq-cp-bubble user">${escHtml(m.text)}</div></div>`;
         }
         const tools = Array.isArray(m.tools_used) ? m.tools_used : [];
+        const evId = `${prefix}-ev-${idx}`;
+        const rawId = `${prefix}-raw-${idx}`;
+        const groundHtml = buildGroundednessHtml(m);
         let toolsHtml = "";
-        if (tools.length > 0) {
+        if (tools.length > 0 || groundHtml) {
           const pills = tools
             .map((t) => {
               const args = t.args || {};
               const tag = args.symbol || args.symbols || args.screener || args.mode || "";
               const label = tag ? `${t.tool} (${String(tag).slice(0, 18)})` : t.tool;
-              return `<span class="aq-cp-tool-pill ${t.ok ? "ok" : "err"}">⚙️ ${escHtml(label)}</span>`;
+              return `<button type="button" class="aq-cp-tool-pill ${t.ok ? "ok" : "err"}" onclick="document.getElementById('${evId}').classList.toggle('open')" title="Tap to inspect live engine metrics">⚙️ ${escHtml(label)}</button>`;
             })
             .join("");
-          const rawId = `${prefix}-raw-${idx}`;
-          const rawJson = escHtml(JSON.stringify(tools, null, 2));
+          const rawJson = tools.length ? escHtml(JSON.stringify(tools, null, 2)) : "";
+          const evHtml = tools.length ? buildEvidenceHtml(tools) : "";
           toolsHtml = `
             <div class="aq-cp-provenance">
-              <div class="aq-cp-provenance-pills"><span class="aq-cp-prov-lbl">Tools Used:</span>${pills}</div>
-              <pre id="${rawId}" class="aq-cp-raw-pre">${rawJson}</pre>
+              ${groundHtml}
+              ${tools.length ? `<div class="aq-cp-provenance-pills"><span class="aq-cp-prov-lbl">Tools Used:</span>${pills}</div>` : ""}
+              ${tools.length ? `<div id="${evId}" class="aq-cp-ev-drawer">${evHtml}</div>` : ""}
+              ${tools.length ? `<pre id="${rawId}" class="aq-cp-raw-pre">${rawJson}</pre>` : ""}
             </div>`;
         }
+
+        const kpis = extractKpiStrip(tools);
+        const kpiHtml = kpis.length >= 2
+          ? `<div class="aq-cp-kpi-strip">${kpis
+              .map(
+                (k) => `<div class="aq-cp-kpi-tile ${k.tone}"><span class="aq-cp-kpi-lbl">${escHtml(k.label)}</span><span class="aq-cp-kpi-val">${escHtml(k.value)}</span></div>`
+              )
+              .join("")}</div>`
+          : "";
 
         const chartSpecs = extractChartSpecs(tools);
         const chartsHtml = chartSpecs.length
@@ -539,8 +669,11 @@
 
         const isSpeaking = state.speakingIdx === idx;
         const canRegen = idx > 0 && state.messages[idx - 1]?.role === "user";
+        const evToggleBtn = tools.length > 0
+          ? `<button type="button" class="aq-cp-act-btn" onclick="document.getElementById('${evId}').classList.toggle('open')">🔍 Evidence</button>`
+          : "";
         const rawToggleBtn = tools.length > 0
-          ? `<button type="button" class="aq-cp-act-btn" onclick="document.getElementById('${prefix}-raw-${idx}').classList.toggle('open')">{} Raw JSON</button>`
+          ? `<button type="button" class="aq-cp-act-btn" onclick="document.getElementById('${rawId}').classList.toggle('open')">{} Raw JSON</button>`
           : "";
         const regenBtn = canRegen
           ? `<button type="button" class="aq-cp-act-btn" onclick="window.aqCopilotRegenerate(${idx})">🔄 Regenerate</button>`
@@ -552,11 +685,13 @@
             <button type="button" class="aq-cp-act-btn ${isSpeaking ? "active" : ""}" onclick="window.aqCopilotSpeakMsg(${idx}, '${prefix}')">${isSpeaking ? "⏹ Stop" : "🔊 Listen"}</button>
             <button type="button" class="aq-cp-act-btn" onclick="window.aqCopilotPrintMemo(${idx}, '${prefix}')">📄 PDF</button>
             ${regenBtn}
+            ${evToggleBtn}
             ${rawToggleBtn}
           </div>`;
 
         return `<div class="aq-cp-msg-row assistant">
           <div class="aq-cp-bubble assistant">
+            ${kpiHtml}
             <div class="aq-cp-md" id="${prefix}-md-${idx}">${renderMarkdown(m.text)}</div>
             ${chartsHtml}
             ${toolsHtml}
@@ -1796,6 +1931,7 @@
         text: finalData.reply || "Completed.",
         tools_used: finalData.tools_used || [],
         followups: Array.isArray(finalData.followups) ? finalData.followups : [],
+        groundedness: finalData.groundedness || null,
       });
       syncThreadToServer();
     } catch (err) {
