@@ -67,8 +67,69 @@ def get_reverse_dcf(symbol: str) -> Dict[str, Any]:
     Bear/Base/Bull 5Y target prices & CAGRs, and Standard DCF vs Reverse DCF cross-check.
     """
     with contextlib.redirect_stdout(sys.stderr):
+        from backend.agent import get_db
         from backend.valuation_expectations import generate_valuation_expectations
+
         data = generate_valuation_expectations(symbol)
+        cmp_val = float(data.get("cmp") or 0.0)
+        pe_val = float(data.get("current_pe") or 0.0)
+        scens = data.get("scenarios") or {}
+        base_sc = scens.get("base") or {}
+        base_cagr = float(base_sc.get("cagr_pct") or 0.0)
+        base_growth = float(base_sc.get("growth_pct") or 0.0)
+
+        # Look up Standard DCF intrinsic value from cached_profiles for cross-check
+        dcf_base_target = 0.0
+        dcf_wacc = None
+        dcf_rating = None
+        try:
+            resolved = _resolve_symbol(symbol)
+            base_sym = resolved.replace(".NS", "").replace(".BO", "")
+            with get_db() as conn:
+                row = conn.execute(
+                    "SELECT profile_json FROM cached_profiles WHERE symbol = ? OR symbol = ? LIMIT 1",
+                    (resolved, f"{base_sym}.NS"),
+                ).fetchone()
+                if row and row["profile_json"]:
+                    dcf_obj = (json.loads(row["profile_json"] or "{}")).get("dcf_model") or {}
+                    dcf_base_target = float(dcf_obj.get("intrinsic_value") or 0.0)
+                    dcf_wacc = dcf_obj.get("wacc")
+                    dcf_rating = dcf_obj.get("valuation_rating")
+        except Exception:
+            pass
+
+        cross_check: Dict[str, Any] = {}
+        if dcf_base_target > 0 and cmp_val > 0:
+            dcf_mos_live = round(((dcf_base_target - cmp_val) / dcf_base_target) * 100.0, 2)
+            if dcf_base_target < cmp_val and base_cagr < 10.0:
+                rel_txt = (
+                    f"Both models give the same warning: Standard DCF (Free Cash Flow & EV/EBITDA) says Rs. {cmp_val:,.0f} is above fair value "
+                    f"(Rs. {dcf_base_target:,.0f}, {dcf_mos_live:+.1f}% MoS), and Reverse DCF (EPS x Exit P/E) shows why — at {pe_val:.1f}x P/E, "
+                    f"even {base_growth:.1f}%/yr growth only gives {base_cagr:+.1f}% p.a."
+                )
+                alignment = "aligned_bearish"
+            elif dcf_base_target > cmp_val and base_cagr >= 12.0:
+                rel_txt = (
+                    f"Both models align positively: Standard DCF (Free Cash Flow & EV/EBITDA) sees value at Rs. {dcf_base_target:,.0f} "
+                    f"({dcf_mos_live:+.1f}% MoS vs Rs. {cmp_val:,.0f}), and Reverse DCF (EPS x Exit P/E) projects {base_cagr:+.1f}% p.a. over 5 years."
+                )
+                alignment = "aligned_bullish"
+            else:
+                rel_txt = (
+                    f"Standard DCF (Free Cash Flow & EV/EBITDA) estimates today's fair value at Rs. {dcf_base_target:,.0f} "
+                    f"({dcf_mos_live:+.1f}% MoS vs Rs. {cmp_val:,.0f}), while Reverse DCF (EPS x Exit P/E) projects {base_cagr:+.1f}% p.a. over 5 years."
+                )
+                alignment = "mixed"
+            cross_check = {
+                "standard_dcf_intrinsic_value": round(dcf_base_target, 2),
+                "standard_dcf_mos_pct": dcf_mos_live,
+                "standard_dcf_wacc": dcf_wacc,
+                "standard_dcf_rating": dcf_rating,
+                "reverse_dcf_base_5y_cagr_pct": round(base_cagr, 2),
+                "alignment": alignment,
+                "relationship_summary": rel_txt,
+            }
+
         return {
             "symbol": data.get("symbol"),
             "company_name": data.get("company_name"),
@@ -85,7 +146,8 @@ def get_reverse_dcf(symbol: str) -> Dict[str, Any]:
                 k: v for k, v in (data.get("cash_realization") or {}).items()
                 if k not in ("pat_history", "cfo_history", "eps_history")
             },
-            "scenarios": data.get("scenarios"),
+            "scenarios": scens,
+            "standard_dcf_vs_reverse_dcf": cross_check,
             "layman_summary": data.get("layman_summary"),
         }
 

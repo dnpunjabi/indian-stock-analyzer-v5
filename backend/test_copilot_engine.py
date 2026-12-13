@@ -700,5 +700,52 @@ def test_get_smc_and_price_chart_normalization_and_downsample(monkeypatch):
     assert out["stage_ma30"]["stage_label"] == "Stage 2 Uptrend"
 
 
+def test_reverse_dcf_includes_standard_dcf_relationship(monkeypatch, tmp_path):
+    import json
+    import sqlite3
+    from contextlib import contextmanager
+    import backend.agent as agent_mod
+    import backend.mcp_server as mcp_mod
+    import backend.valuation_expectations as ve_mod
+
+    db_file = tmp_path / "test_dcf_rel.db"
+    conn = sqlite3.connect(db_file)
+    conn.row_factory = sqlite3.Row
+    conn.execute("CREATE TABLE cached_profiles (symbol TEXT PRIMARY KEY, profile_json TEXT)")
+    conn.execute(
+        "INSERT INTO cached_profiles VALUES (?, ?)",
+        ("JSWINFRA.NS", json.dumps({"dcf_model": {"intrinsic_value": 334.0, "wacc": 11.7, "valuation_rating": "Fairly Valued"}})),
+    )
+    conn.commit()
+    conn.close()
+
+    @contextmanager
+    def _fake_db():
+        c = sqlite3.connect(db_file)
+        c.row_factory = sqlite3.Row
+        try:
+            yield c
+        finally:
+            c.close()
+
+    monkeypatch.setattr(agent_mod, "get_db", _fake_db)
+    monkeypatch.setattr(
+        ve_mod,
+        "generate_valuation_expectations",
+        lambda sym: {
+            "symbol": "JSWINFRA.NS",
+            "cmp": 330.0,
+            "current_pe": 50.7,
+            "scenarios": {"base": {"cagr_pct": 26.5, "growth_pct": 34.0}},
+        },
+    )
+
+    out = mcp_mod.get_reverse_dcf("JSWINFRA")
+    rel = out["standard_dcf_vs_reverse_dcf"]
+    assert rel["alignment"] == "aligned_bullish"
+    assert rel["standard_dcf_intrinsic_value"] == 334.0
+    assert "Both models align positively" in rel["relationship_summary"]
+
+
 
 
