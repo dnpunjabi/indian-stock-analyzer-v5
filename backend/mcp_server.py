@@ -990,43 +990,79 @@ def compare_stocks_battleground(symbols: str) -> Dict[str, Any]:
             return {"error": "Provide at least 1 stock symbol (e.g., 'POLYCAB' or 'POLYCAB,KEI,FINCABLES')."}
 
         # Auto-peer discovery when only 1 symbol is given
+        # Tier 1: Screener.in exact peers (cached_financial_statements)
+        # Tier 2: cached_profiles peers/peer_symbols
+        # Tier 3: Narrow industry match in cached_profiles
+        # Tier 4: Broad sector match in cached_profiles
         auto_peers_used = False
         _bad_syms = {"", "NONE", "NULL", "N/A", "NA", "NAN", "UNDEFINED"}
         if len(raw_list) == 1:
             base = raw_list[0]
             discovered: List[str] = []
+
+            def _add_peer_candidate(raw_p: Any) -> None:
+                if raw_p is None:
+                    return
+                psym = str(raw_p).strip().upper().replace(".NS", "").replace(".BO", "")
+                if psym and psym not in _bad_syms and psym != base and psym not in discovered:
+                    discovered.append(psym)
+
             try:
                 with get_db() as conn:
+                    # Tier 1: Screener.in cached_financial_statements peers
+                    try:
+                        fs_row = conn.execute(
+                            "SELECT data_json FROM cached_financial_statements WHERE symbol = ? AND view = 'consolidated' LIMIT 1",
+                            (base,),
+                        ).fetchone()
+                        if fs_row and fs_row["data_json"]:
+                            fs_j = json.loads(fs_row["data_json"])
+                            for peer in (fs_j.get("peers") or []):
+                                raw_p = (peer.get("symbol") or peer.get("ticker")) if isinstance(peer, dict) else peer
+                                _add_peer_candidate(raw_p)
+                    except Exception:
+                        pass
+
+                    # Tier 2: cached_profiles explicit peers
                     row = conn.execute(
                         "SELECT profile_json FROM cached_profiles WHERE symbol IN (?, ?) LIMIT 1",
                         (f"{base}.NS", base),
                     ).fetchone()
                     sector = ""
+                    industry = ""
                     if row and row["profile_json"]:
                         pj = json.loads(row["profile_json"])
                         sector = str(pj.get("sector") or (pj.get("fundamentals") or {}).get("sector") or "").strip()
+                        industry = str(pj.get("industry") or (pj.get("fundamentals") or {}).get("industry") or "").strip()
                         for peer in (pj.get("peers") or pj.get("peer_symbols") or []):
                             raw_p = (peer.get("symbol") or peer.get("ticker")) if isinstance(peer, dict) else peer
-                            if raw_p is None:
-                                continue
-                            psym = str(raw_p).strip().upper().replace(".NS", "").replace(".BO", "")
-                            if psym and psym not in _bad_syms and psym != base and psym not in discovered:
-                                discovered.append(psym)
-                    if len(discovered) < 2 and sector:
-                        rows = conn.execute("SELECT symbol, profile_json FROM cached_profiles LIMIT 250").fetchall()
+                            _add_peer_candidate(raw_p)
+
+                    # Tier 3 & 4: Narrow industry match first, then broad sector match
+                    if len(discovered) < 2 and (industry or sector):
+                        rows = conn.execute("SELECT symbol, profile_json FROM cached_profiles LIMIT 300").fetchall()
+                        sector_matches: List[str] = []
                         for r in rows:
                             csym = str(r["symbol"] or "").strip().upper().replace(".NS", "").replace(".BO", "")
                             if not csym or csym in _bad_syms or csym == base or csym in discovered:
                                 continue
                             try:
                                 cpj = json.loads(r["profile_json"] or "{}")
+                                cind = str(cpj.get("industry") or (cpj.get("fundamentals") or {}).get("industry") or "").strip()
                                 csec = str(cpj.get("sector") or (cpj.get("fundamentals") or {}).get("sector") or "").strip()
-                                if csec and csec.lower() == sector.lower():
+                                if industry and cind and cind.lower() == industry.lower():
                                     discovered.append(csym)
                                     if len(discovered) >= 3:
                                         break
+                                elif sector and csec and csec.lower() == sector.lower() and csym not in sector_matches:
+                                    sector_matches.append(csym)
                             except Exception:
                                 continue
+                        if len(discovered) < 3:
+                            for sm in sector_matches:
+                                discovered.append(sm)
+                                if len(discovered) >= 3:
+                                    break
             except Exception:
                 pass
             if discovered:

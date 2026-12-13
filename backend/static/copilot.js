@@ -77,7 +77,7 @@
       { title: "Working Capital & Efficiency Audit", desc: "Debtor days, inventory days, cash conversion & ROCE trend for {SYM}", prompt: "Fetch get_stock_financials_screener('{SYM}', section='ratios', live_refresh=True) and summarize working capital days, debtor days, and ROCE trajectory." },
     ],
     compare: [
-      { title: "Rival Battleground Showdown", desc: "Head-to-head Battleground v2 vs auto-discovered sector peers for {SYM}", prompt: "Run compare_stocks_battleground('{SYM}') and deliver the full Scorecard, Pillar Winners, and Swing vs Long-Term Verdict." },
+      { title: "Rival Battleground Showdown + Catalysts", desc: "Battleground v2 vs sector peers + 30D news catalysts on top 2 for {SYM}", prompt: "Run compare_stocks_battleground('{SYM}') to benchmark vs sector peers, then run get_stock_catalysts_and_news on the top 2 contenders and deliver the full Scorecard, Pillar Winners, Catalysts, and Swing vs Long-Term Verdict." },
       { title: "Peer Valuation Spread", desc: "Pull Screener.in peers for {SYM} & benchmark top 3 side-by-side", prompt: "Fetch get_stock_financials_screener('{SYM}', section='all', live_refresh=True) for its peers, then run compare_stocks_battleground on the top 3 peers." },
       { title: "Lagging Sector Exit Audit", desc: "Find weakest sectors, check held exposure & run TradePsych SELL", prompt: "Check get_sector_radar() for the weakest sectors, see which of my holdings sit in lagging sectors, and audit them with check_trade_psychology(action='SELL')." },
       { title: "52W High Breakouts vs DCF", desc: "Check 52W high breakout leaders for valuation safety", prompt: "Take the Near 52W High leaders from run_technical_scans() and run get_reverse_dcf on the top 5." },
