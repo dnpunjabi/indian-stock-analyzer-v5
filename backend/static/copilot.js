@@ -7,15 +7,16 @@
   const STORAGE_KEY = "aq_copilot_messages_v1";
 
   const CATEGORIES = [
-    { id: "slash", label: "⚡ Slash (12)" },
+    { id: "slash", label: "⚡ Slash (13)" },
     { id: "morning", label: "Morning (6)" },
     { id: "ideas", label: "Idea Hunter (10)" },
     { id: "deepdive", label: "Deep Dive (8)" },
     { id: "compare", label: "Compare & Sectors (6)" },
     { id: "tax", label: "Portfolio & Tax (6)" },
     { id: "whatif", label: "🧪 What-If Sim (16)" },
+    { id: "watchdogs", label: "🛡️ Watchdogs (18)" },
     { id: "actions", label: "Actions & PDF (4)" },
-    { id: "single", label: "🔧 Single-Tool (36)" },
+    { id: "single", label: "🔧 Single-Tool (38)" },
   ];
 
   const TEMPLATES = {
@@ -32,6 +33,7 @@
       { slash: "/oversold_quality_hunt", title: "/oversold_quality_hunt", desc: "Oversold RSI < 35 scan + Contra screener + Reverse DCF check", prompt: "Run run_nl_rule_scanner(condition_type='RSI', operator='<', value='35', universe='all', limit=15) and run_quant_screener(strategy='bottom_up', style='contra', limit=15), then check get_reverse_dcf on top 3." },
       { slash: "/ipo_and_movers_pulse", title: "/ipo_and_movers_pulse", desc: "Upcoming/recent IPOs, today's market movers & leading sectors", prompt: "Run get_ipo_tracker(include_upcoming=True, limit=15), get_market_movers(), and get_sector_radar(limit_per_sector=3)." },
       { slash: "/whatif", title: "/whatif", desc: "Dry-run Portfolio What-If rotation, trim, cash deploy or crash stress-test", prompt: "Run simulate_portfolio_whatif to simulate rotating 50% of my largest overvalued holding into {SYM} and show Before vs After concentration, MoS%, P/E, and tax impact." },
+      { slash: "/watch", title: "/watch", desc: "Create an Autonomous Multi-Condition AI Watchdog (Copilot → WhatsApp)", prompt: "Create an autonomous watchdog using create_smart_watchdog for my WATCHLIST where Stage == 2 and DCF Margin of Safety >= 15% and RSI <= 55, with WhatsApp notification enabled." },
     ],
     morning: [
       { title: "Morning Command Briefing", desc: "Portfolio P&L, risk flags, triggered alerts, 14D events & market breadth", prompt: "Run audit_portfolio_health, get_alerts_summary, get_events_and_earnings(days=14), and get_market_movers to give me today's portfolio P&L, risk flags, triggered alerts, and market breadth." },
@@ -117,6 +119,26 @@
       { title: "Stress Test: -15% Market Crash", desc: "Simulate a -15% market correction across your portfolio", prompt: "Run simulate_portfolio_whatif(market_shock_pct=-15) and show Before vs After value and worst-hit exposure." },
       { title: "Stress Test: -25% Mid/Smallcap Bear Shock", desc: "Simulate a severe -25% bear drawdown stress-test on holdings", prompt: "Run simulate_portfolio_whatif(market_shock_pct=-25) and evaluate portfolio resilience and cash buffer needs." },
     ],
+    watchdogs: [
+      { title: "Portfolio: Stage 4 Breakdown Guard", desc: "Alert on WhatsApp if any holding enters Stage 4 downtrend", prompt: "Use create_smart_watchdog(name='Portfolio Stage 4 Guard', scope='PORTFOLIO', conditions={'stage': 4}, cooldown_hours=24, notify_whatsapp=True) and confirm." },
+      { title: "Portfolio: Overvaluation Guard (MoS < -25%)", desc: "Alert when any holding's DCF Margin of Safety drops below -25%", prompt: "Use create_smart_watchdog(name='Portfolio Overvalued MoS<-25%', scope='PORTFOLIO', conditions={'mos_pct_max': -25}, cooldown_hours=48, notify_whatsapp=True) and confirm." },
+      { title: "Portfolio: Balance-Sheet Distress Guard", desc: "Alert if any holding shows Altman-Z < 1.81", prompt: "Use create_smart_watchdog(name='Portfolio Altman-Z Distress', scope='PORTFOLIO', conditions={'altman_z_max': 1.81}, cooldown_hours=72, notify_whatsapp=True) and confirm." },
+      { title: "Portfolio: Weak Piotroski Quality (< 4)", desc: "Alert if any holding's Piotroski F-Score falls below 4/9", prompt: "Use create_smart_watchdog(name='Portfolio Piotroski < 4', scope='PORTFOLIO', conditions={'piotroski_max': 4}, cooldown_hours=72, notify_whatsapp=True) and confirm." },
+      { title: "Portfolio: Overbought Profit-Take (RSI > 75)", desc: "Alert when any holding becomes overbought (RSI > 75)", prompt: "Use create_smart_watchdog(name='Portfolio Overbought RSI>75', scope='PORTFOLIO', conditions={'rsi_min': 75}, cooldown_hours=24, notify_whatsapp=True) and confirm." },
+      { title: "Portfolio: 200-SMA Breakdown Guard", desc: "Alert if any holding closes below its 200-day SMA", prompt: "Use create_smart_watchdog(name='Portfolio Below 200-SMA', scope='PORTFOLIO', conditions={'price_vs_sma200_max_pct': -0.5}, cooldown_hours=24, notify_whatsapp=True) and confirm." },
+      { title: "Portfolio: VSA Smart-Money Distribution", desc: "Alert if any holding triggers VSA Distribution warning", prompt: "Use create_smart_watchdog(name='Portfolio VSA Distribution', scope='PORTFOLIO', conditions={'vsa_signal': 'DISTRIBUTION'}, cooldown_hours=24, notify_whatsapp=True) and confirm." },
+      { title: "Watchlist: Stage 2 + VSA Accumulation", desc: "Alert when a watchlist stock is Stage 2 with VSA Accumulation", prompt: "Use create_smart_watchdog(name='Watchlist Stage 2 + VSA', scope='WATCHLIST', conditions={'stage': 2, 'vsa_signal': 'ACCUMULATION'}, cooldown_hours=24, notify_whatsapp=True) and confirm." },
+      { title: "Watchlist: Oversold Quality (RSI < 35 + MoS > 15%)", desc: "Alert on oversold watchlist dips with positive DCF Margin of Safety", prompt: "Use create_smart_watchdog(name='Watchlist Oversold Quality', scope='WATCHLIST', conditions={'rsi_max': 35, 'mos_pct_min': 15}, cooldown_hours=24, notify_whatsapp=True) and confirm." },
+      { title: "Watchlist: 50-SMA Pullback in Stage 2", desc: "Alert when a Stage 2 watchlist stock pulls back within 2% of 50-SMA", prompt: "Use create_smart_watchdog(name='Watchlist Stage 2 50-SMA Pullback', scope='WATCHLIST', conditions={'stage': 2, 'price_vs_sma50_max_pct': 2.0}, cooldown_hours=24, notify_whatsapp=True) and confirm." },
+      { title: "Watchlist: High-Delivery Breakout (Del ≥ 60%)", desc: "Alert when a Stage 2 watchlist stock posts ≥ 60% delivery volume", prompt: "Use create_smart_watchdog(name='Watchlist High Delivery Stage 2', scope='WATCHLIST', conditions={'stage': 2, 'delivery_pct_min': 60}, cooldown_hours=24, notify_whatsapp=True) and confirm." },
+      { title: "Watchlist: Quality Compounder (ROCE ≥ 20% + Stage 2)", desc: "Alert for ROCE ≥ 20%, Stage 2, and positive Margin of Safety", prompt: "Use create_smart_watchdog(name='Watchlist Quality Compounder', scope='WATCHLIST', conditions={'roce_min': 20, 'stage': 2, 'mos_pct_min': 0}, cooldown_hours=48, notify_whatsapp=True) and confirm." },
+      { title: "Watchlist: Deep Value Contrarian (P/E ≤ 20 + MoS ≥ 25%)", desc: "Alert on cheap P/E ≤ 20x, MoS ≥ 25%, and RSI ≤ 45", prompt: "Use create_smart_watchdog(name='Watchlist Deep Value', scope='WATCHLIST', conditions={'pe_max': 20, 'mos_pct_min': 25, 'rsi_max': 45}, cooldown_hours=48, notify_whatsapp=True) and confirm." },
+      { title: "Stock ({SYM}): Value Entry (MoS ≥ 20% + RSI ≤ 40)", desc: "Watch {SYM} for deep DCF value + oversold RSI entry", prompt: "Use create_smart_watchdog(name='{SYM} Value Entry', scope='CUSTOM', symbols=['{SYM}'], conditions={'mos_pct_min': 20, 'rsi_max': 40}, cooldown_hours=24, notify_whatsapp=True) and confirm." },
+      { title: "Stock ({SYM}): Institutional Accumulation (Del ≥ 60%)", desc: "Watch {SYM} for ≥ 60% delivery + VSA Accumulation", prompt: "Use create_smart_watchdog(name='{SYM} Smart Money Accum', scope='CUSTOM', symbols=['{SYM}'], conditions={'delivery_pct_min': 60, 'vsa_signal': 'ACCUMULATION'}, cooldown_hours=24, notify_whatsapp=True) and confirm." },
+      { title: "Stock ({SYM}): 200-SMA Reclaim Turnaround", desc: "Watch {SYM} for Stage 2 + price above 200-SMA confirmation", prompt: "Use create_smart_watchdog(name='{SYM} 200-SMA Reclaim', scope='CUSTOM', symbols=['{SYM}'], conditions={'stage': 2, 'price_vs_sma200_min_pct': 0}, cooldown_hours=24, notify_whatsapp=True) and confirm." },
+      { title: "List Active Watchdogs & Trigger History", desc: "Show all saved watchdogs, conditions, and recent WhatsApp triggers", prompt: "Run manage_smart_watchdogs(action='list') and summarize active watchdogs and recent triggers." },
+      { title: "Test-Run All Watchdogs Now (Dry-Run)", desc: "Evaluate all active watchdogs right now without sending WhatsApp", prompt: "Run manage_smart_watchdogs(action='run_now', dry_run=True) and show which symbols currently match." },
+    ],
     actions: [
       { title: "Generate 6-Page Dossier PDF", desc: "Build the 6-page Institutional Research Dossier PDF for {SYM}", prompt: "Generate the 6-page Institutional Research Dossier PDF for {SYM} using generate_stock_dossier_pdf." },
       { title: "Generate 1-Page Tear Sheet PDF", desc: "Build a compact 1-page executive tear sheet PDF for {SYM}", prompt: "Generate a 1-page tear sheet PDF for {SYM} using generate_stock_dossier_pdf(symbol='{SYM}', format='tear_sheet')." },
@@ -184,13 +206,15 @@
       { slash: "/whatsapp", title: "WhatsApp Digest (trigger_whatsapp_digest)", desc: "Preview Screener Delta or Daily Wrap-up digest safely", prompt: "Preview today's screener WhatsApp digest using trigger_whatsapp_digest(digest_type='screener', preview_only=True)." },
       { slash: "/audit_log", title: "MCP Audit Log (get_mcp_audit_log)", desc: "Inspect recent MCP tool calls and write actions", prompt: "Show the last 20 entries from get_mcp_audit_log(limit=20)." },
       { slash: "/whatif_sim", title: "Portfolio What-If (simulate_portfolio_whatif)", desc: "Dry-run portfolio trades, rule trims, or market crash stress-tests", prompt: "Run simulate_portfolio_whatif(rule='cap_weight', max_weight_pct=10) and compare Before vs After." },
+      { slash: "/create_watchdog", title: "Create Watchdog (create_smart_watchdog)", desc: "Create a multi-condition autonomous watchdog with WhatsApp alerts", prompt: "Create a watchdog via create_smart_watchdog(name='Watchlist Stage 2 Value', scope='WATCHLIST', conditions={'stage': 2, 'mos_pct_min': 15}, notify_whatsapp=True)." },
+      { slash: "/manage_watchdogs", title: "Manage Watchdogs (manage_smart_watchdogs)", desc: "List, dry-run test, pause, resume, or delete saved watchdogs", prompt: "Run manage_smart_watchdogs(action='list') to inspect my active watchdogs." },
     ],
   };
 
   const DEFAULT_WELCOME = [
     {
       role: "assistant",
-      text: "Welcome to **ApexQuant AI Copilot**. Ask any market-wide, portfolio, or stock-specific question — or pick a pre-defined workflow template above. Every answer is grounded in live calls to your 36 ApexQuant tools.",
+      text: "Welcome to **ApexQuant AI Copilot**. Ask any market-wide, portfolio, or stock-specific question — or pick a pre-defined workflow template above. Every answer is grounded in live calls to your 38 ApexQuant tools.",
       tools_used: [],
     },
   ];

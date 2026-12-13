@@ -2148,5 +2148,66 @@ def simulate_portfolio_whatif(
         }
 
 
+@mcp.tool()
+def create_smart_watchdog(
+    name: str,
+    scope: str = "WATCHLIST",
+    symbols: Optional[List[str]] = None,
+    conditions: Optional[Dict[str, Any]] = None,
+    cooldown_hours: int = 24,
+    notify_whatsapp: bool = True,
+) -> Dict[str, Any]:
+    """
+    Creates an Autonomous Multi-Condition AI Watchdog persisted in SQLite (smart_watchdogs).
+    scope: 'PORTFOLIO' | 'WATCHLIST' | 'CUSTOM'
+    conditions keys supported: stage (1-4), mos_pct_min, mos_pct_max, rsi_min, rsi_max,
+    roce_min, pe_max, altman_z_max, piotroski_max, delivery_pct_min, vsa_signal
+    ('ACCUMULATION'|'DISTRIBUTION'), price_vs_sma50_max_pct, price_vs_sma200_max_pct, price_vs_sma200_min_pct.
+    """
+    with contextlib.redirect_stdout(sys.stderr):
+        from backend.watchdog_engine import create_watchdog
+
+        res = create_watchdog(
+            name=name,
+            scope=scope,
+            symbols=symbols,
+            conditions=conditions,
+            cooldown_hours=cooldown_hours,
+            notify_whatsapp=notify_whatsapp,
+        )
+        _audit_log("create_smart_watchdog", {"name": name, "scope": scope, "conditions": conditions}, "error" not in res, str(res.get("id") or res.get("error") or ""))
+        return res
+
+
+@mcp.tool()
+def manage_smart_watchdogs(
+    action: str = "list",
+    watchdog_id: Optional[str] = None,
+    dry_run: bool = True,
+) -> Dict[str, Any]:
+    """
+    Manages Autonomous AI Watchdogs.
+    action: 'list' | 'run_now' | 'pause' | 'resume' | 'delete'
+    Use dry_run=True to test-evaluate watchdogs without sending WhatsApp messages.
+    """
+    with contextlib.redirect_stdout(sys.stderr):
+        from backend.watchdog_engine import list_watchdogs, run_smart_watchdogs, update_watchdog_status
+
+        act = (action or "list").strip().lower()
+        if act == "list":
+            return list_watchdogs()
+        if act == "run_now":
+            res = run_smart_watchdogs(dry_run=dry_run, watchdog_id=watchdog_id)
+            _audit_log("manage_smart_watchdogs", {"action": act, "dry_run": dry_run, "watchdog_id": watchdog_id}, True, f"evaluated={res.get('watchdogs_evaluated')}")
+            return res
+        if act in ("pause", "resume", "delete"):
+            if not watchdog_id:
+                return {"error": "watchdog_id is required for pause, resume, or delete."}
+            res = update_watchdog_status(watchdog_id=watchdog_id, action=act)
+            _audit_log("manage_smart_watchdogs", {"action": act, "watchdog_id": watchdog_id}, "error" not in res, str(res))
+            return res
+        return {"error": f"Unknown action '{action}'. Use list, run_now, pause, resume, or delete."}
+
+
 if __name__ == "__main__":
     mcp.run()

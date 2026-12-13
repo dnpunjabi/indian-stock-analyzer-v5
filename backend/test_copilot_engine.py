@@ -390,5 +390,82 @@ def test_simulate_portfolio_whatif_rotation_and_stress(monkeypatch, tmp_path):
     assert shocked["deltas"]["total_value_delta"] < 0
 
 
+def test_smart_watchdogs_create_evaluate_and_lifecycle(monkeypatch, tmp_path):
+    import json
+    import sqlite3
+    from contextlib import contextmanager
+    import backend.agent as agent_mod
+    import backend.mcp_server as mcp_mod
+
+    db_file = tmp_path / "test_watchdogs.db"
+    conn = sqlite3.connect(db_file)
+    conn.row_factory = sqlite3.Row
+    conn.execute("CREATE TABLE watchlist_items (id INTEGER PRIMARY KEY, symbol TEXT)")
+    conn.execute("INSERT INTO watchlist_items (symbol) VALUES ('POLYCAB.NS'), ('TRENT.NS')")
+    conn.execute("CREATE TABLE cached_profiles (symbol TEXT PRIMARY KEY, profile_json TEXT)")
+    conn.execute(
+        "INSERT INTO cached_profiles VALUES (?, ?)",
+        (
+            "POLYCAB.NS",
+            json.dumps({
+                "current_price": 7400.0,
+                "fundamentals": {"pe_ratio": 40.0, "roce": 28.0},
+                "dcf_model": {"margin_of_safety": 22.0},
+                "technicals": {"stage": "Stage 2", "rsi_14": 32.0, "sma_50": 7350.0, "sma_200": 6500.0},
+            }),
+        ),
+    )
+    conn.execute(
+        "INSERT INTO cached_profiles VALUES (?, ?)",
+        (
+            "TRENT.NS",
+            json.dumps({
+                "current_price": 6000.0,
+                "fundamentals": {"pe_ratio": 90.0, "roce": 22.0},
+                "dcf_model": {"margin_of_safety": -30.0},
+                "technicals": {"stage": "Stage 4", "rsi_14": 48.0, "sma_50": 6400.0, "sma_200": 6200.0},
+            }),
+        ),
+    )
+    conn.commit()
+    conn.close()
+
+    @contextmanager
+    def _fake_db():
+        c = sqlite3.connect(db_file)
+        c.row_factory = sqlite3.Row
+        try:
+            yield c
+        finally:
+            c.close()
+
+    monkeypatch.setattr(agent_mod, "get_db", _fake_db)
+
+    created = mcp_mod.create_smart_watchdog(
+        name="Watchlist Oversold Quality",
+        scope="WATCHLIST",
+        conditions={"stage": 2, "mos_pct_min": 15, "rsi_max": 35},
+        cooldown_hours=24,
+        notify_whatsapp=True,
+    )
+    assert created["status"] == "created"
+    wd_id = created["id"]
+
+    # Dry-run evaluation should match POLYCAB only
+    dry = mcp_mod.manage_smart_watchdogs(action="run_now", dry_run=True)
+    assert dry["watchdogs_evaluated"] == 1
+    matches = dry["results"][0]["matches"]
+    assert len(matches) == 1
+    assert matches[0]["symbol"] == "POLYCAB"
+
+    # Pause -> list -> resume -> delete
+    paused = mcp_mod.manage_smart_watchdogs(action="pause", watchdog_id=wd_id)
+    assert paused["is_active"] is False
+    listed = mcp_mod.manage_smart_watchdogs(action="list")
+    assert listed["count"] == 1
+    deleted = mcp_mod.manage_smart_watchdogs(action="delete", watchdog_id=wd_id)
+    assert deleted["status"] == "deleted"
+
+
 
 

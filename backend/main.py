@@ -2888,6 +2888,20 @@ async def startup_warm_caching():
 
     asyncio.create_task(warm_fii_buying_cache_startup())
 
+    async def smart_watchdog_market_loop():
+        from datetime import datetime as _dt, timedelta as _td, timezone as _tz
+        from backend.watchdog_engine import run_smart_watchdogs
+        while True:
+            try:
+                await asyncio.sleep(3600)
+                now_ist = _dt.now(_tz(_td(hours=5, minutes=30)))
+                if now_ist.weekday() < 5 and (9, 30) <= (now_ist.hour, now_ist.minute) <= (15, 35):
+                    await asyncio.to_thread(run_smart_watchdogs, False, None)
+            except Exception as wd_err:
+                logger.warning(f"[Smart Watchdog Loop] Warning: {wd_err}")
+
+    asyncio.create_task(smart_watchdog_market_loop())
+
 
 @app.on_event("shutdown")
 async def shutdown_cleanup():
@@ -23964,6 +23978,12 @@ async def copilot_export_pdf_endpoint(data: CopilotExportPDFRequest):
     except Exception as e:
         logger.error(f"Copilot PDF export error: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail=f"PDF export error: {str(e)}")
+
+
+@app.post("/api/copilot/watchdogs/run")
+async def copilot_run_watchdogs_endpoint(dry_run: bool = True):
+    from backend.watchdog_engine import run_smart_watchdogs
+    return await asyncio.to_thread(run_smart_watchdogs, dry_run, None)
 
 
 static_dir = os.path.join(os.path.dirname(__file__), "static")
