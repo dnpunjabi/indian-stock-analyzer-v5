@@ -161,18 +161,30 @@ def _build_dcf_reverse_dcf_relationship(
             f"even {base_growth:.1f}%/yr growth only gives {base_cagr:+.1f}% p.a."
         )
         alignment = "aligned_bearish"
+        rule_reason = (
+            f"Classified as aligned_bearish because Standard DCF (Rs. {dcf_base_target:,.0f}) < CMP (Rs. {cmp_val:,.0f}) "
+            f"AND Reverse DCF 5Y Base CAGR ({base_cagr:+.1f}% p.a.) < 10.0%."
+        )
     elif dcf_base_target > cmp_val and base_cagr >= 12.0:
         rel_txt = (
             f"Both models align positively: Standard DCF (Free Cash Flow & EV/EBITDA) sees value at Rs. {dcf_base_target:,.0f} "
             f"({dcf_mos_live:+.1f}% MoS vs Rs. {cmp_val:,.0f}), and Reverse DCF (EPS x Exit P/E) projects {base_cagr:+.1f}% p.a. over 5 years."
         )
         alignment = "aligned_bullish"
+        rule_reason = (
+            f"Classified as aligned_bullish because Standard DCF (Rs. {dcf_base_target:,.0f}) > CMP (Rs. {cmp_val:,.0f}) "
+            f"AND Reverse DCF 5Y Base CAGR ({base_cagr:+.1f}% p.a.) >= 12.0%."
+        )
     else:
         rel_txt = (
             f"Standard DCF (Free Cash Flow & EV/EBITDA) estimates today's fair value at Rs. {dcf_base_target:,.0f} "
             f"({dcf_mos_live:+.1f}% MoS vs Rs. {cmp_val:,.0f}), while Reverse DCF (EPS x Exit P/E) projects {base_cagr:+.1f}% p.a. over 5 years."
         )
         alignment = "mixed"
+        rule_reason = (
+            f"Classified as mixed because the two models diverge or sit in the neutral band "
+            f"(Standard DCF Rs. {dcf_base_target:,.0f} vs CMP Rs. {cmp_val:,.0f}; Reverse DCF 5Y Base CAGR {base_cagr:+.1f}% p.a.)."
+        )
     return {
         "standard_dcf_intrinsic_value": round(dcf_base_target, 2),
         "standard_dcf_mos_pct": dcf_mos_live,
@@ -181,6 +193,16 @@ def _build_dcf_reverse_dcf_relationship(
         "reverse_dcf_base_5y_cagr_pct": round(base_cagr, 2),
         "alignment": alignment,
         "relationship_summary": rel_txt,
+        "methodology_and_justification": {
+            "standard_dcf_lens": f"Standard DCF (Free Cash Flow & EV/EBITDA) answers 'What is the stock worth today?' -> Rs. {dcf_base_target:,.0f} ({dcf_mos_live:+.1f}% MoS vs Rs. {cmp_val:,.0f}).",
+            "reverse_dcf_lens": f"Reverse DCF (EPS x Exit P/E) answers 'What 5-year annual return (CAGR) does today's price + profit growth deliver?' -> {base_cagr:+.1f}% p.a.",
+            "classification_justification": rule_reason,
+            "state_definitions": {
+                "aligned_bullish": "Standard DCF > CMP and Reverse DCF 5Y CAGR >= 12%",
+                "aligned_bearish": "Standard DCF < CMP and Reverse DCF 5Y CAGR < 10%",
+                "mixed": "One model sees upside while the other is cautious or in the neutral 10%-12% band",
+            },
+        },
     }
 
 

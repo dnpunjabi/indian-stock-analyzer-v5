@@ -940,6 +940,11 @@ def test_get_dcf_valuation_with_overrides_and_relationship(monkeypatch, tmp_path
     assert base_out["wacc_pct"] == 11.7
     assert base_out["standard_dcf_vs_reverse_dcf"]["alignment"] == "aligned_bullish"
     assert "Both models align positively" in base_out["standard_dcf_vs_reverse_dcf"]["relationship_summary"]
+    mj = base_out["standard_dcf_vs_reverse_dcf"]["methodology_and_justification"]
+    assert "What is the stock worth today?" in mj["standard_dcf_lens"]
+    assert "5-year annual return (CAGR)" in mj["reverse_dcf_lens"]
+    assert "aligned_bullish" in mj["classification_justification"]
+    assert set(mj["state_definitions"].keys()) == {"aligned_bullish", "aligned_bearish", "mixed"}
 
     stressed = mcp_mod.get_dcf_valuation("JSWINFRA", wacc_override=13.5, exit_mult_override=18.0)
     assert stressed["wacc_pct"] == 13.5
