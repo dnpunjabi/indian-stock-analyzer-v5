@@ -426,6 +426,7 @@ def _call_gemini_with_tools(
         primary_model,
         *env_fallbacks,
         "gemini-2.5-flash-lite",
+        "gemini-3.8-flash",
         "gemini-flash-latest",
         "gemini-2.5-flash",
     ]
