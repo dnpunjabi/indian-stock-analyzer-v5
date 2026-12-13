@@ -280,6 +280,15 @@
       .trim();
   }
 
+  const NON_TICKER_ACRONYMS = new Set([
+    "EPS", "ROE", "ROCE", "ROIC", "ROA", "PAT", "CFO", "OCF", "FCF", "OPM", "EBITDA", "EBIT",
+    "CAGR", "RSI", "ADX", "MACD", "SMA", "EMA", "DMA", "VCP", "VSA", "POC", "HVN", "LVN",
+    "FII", "DII", "GMP", "IPO", "NSE", "BSE", "SEBI", "INR", "USD", "PE", "PB", "PEG", "EV",
+    "SL", "TP", "T1", "T2", "T3", "TTM", "YOY", "QOQ", "BPS", "DCF", "MOS", "STCG", "LTCG",
+    "NAV", "AUM", "WACC", "NPA", "NIM", "CASA", "HTF", "EP", "PP", "RS", "FY", "HY", "CMP",
+    "BUY", "SELL", "HOLD", "WAIT", "OK", "NA", "PDF", "AI", "MCP", "API", "JSON", "SQL",
+  ]);
+
   function cleanLatex(str) {
     let s = String(str || "");
     if (!/[\$\\]/.test(s)) return s;
@@ -292,10 +301,12 @@
       .replace(/\\ge|\\geq/g, "≥")
       .replace(/\\le|\\leq/g, "≤")
       .replace(/\\quad|\\qquad/g, "  ")
-      .replace(/\\left\(|\\right\)/g, (m) => (m.includes("(") ? "(" : ")"))
+      .replace(/\\left([(\[])|\\right([)\]])/g, (_, o, c) => o || c)
       .replace(/\\frac\{([^}]+)\}\{([^}]+)\}/g, "$1/$2")
       .replace(/\\(?:text|mathbf|mathrm|textbf)\{([^}]*)\}/g, "$1")
       .replace(/\\%/g, "%")
+      .replace(/\\\[([\s\S]*?)\\\]/g, "$1")
+      .replace(/\\\(([\s\S]*?)\\\)/g, "$1")
       .replace(/\$\$([\s\S]*?)\$\$/g, "$1")
       .replace(/\$([^$\n]{1,120}?)\$/g, "$1");
     return s;
@@ -304,16 +315,24 @@
   function renderMarkdown(md) {
     const lines = cleanLatex(md).split(/\r?\n/);
     let html = "";
-    let inList = false;
+    let listTag = "";
     let inTable = false;
     let inCode = false;
     let codeLines = [];
 
+    const closeList = () => {
+      if (listTag) {
+        html += `</${listTag}>`;
+        listTag = "";
+      }
+    };
+
     const fmtInline = (s) =>
       escHtml(s)
+        .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer" class="aq-cp-link">$1</a>')
         .replace(/`([^`]+)`/g, (_, code) => {
           const cleanSym = code.trim().replace(/\.(NS|BO)$/i, "");
-          if (/^[A-Z0-9&-]{2,14}(\.(NS|BO))?$/.test(code.trim())) {
+          if (/^[A-Z0-9&-]{2,14}(\.(NS|BO))?$/.test(code.trim()) && !NON_TICKER_ACRONYMS.has(cleanSym)) {
             return `<button type="button" class="aq-cp-ticker-chip" onclick="window.aqCopilotOpenTickerMenu('${escHtml(cleanSym)}', event)" title="Actions for ${escHtml(cleanSym)}">${escHtml(code)}</button>`;
           }
           return `<code class="aq-cp-code">${escHtml(code)}</code>`;
@@ -326,7 +345,7 @@
       const line = raw.trim();
 
       if (line.startsWith("```")) {
-        if (inList) { html += "</ul>"; inList = false; }
+        closeList();
         if (inTable) { html += "</tbody></table></div>"; inTable = false; }
         if (!inCode) {
           inCode = true;
@@ -351,7 +370,7 @@
           .map((c) => c.replace(/\u0000/g, "|").trim());
         if (cells.every((c) => /^[:\- ]+$/.test(c))) continue;
         if (!inTable) {
-          if (inList) { html += "</ul>"; inList = false; }
+          closeList();
           html += '<div class="aq-cp-table-wrap"><table class="aq-cp-table"><thead><tr>' +
             cells.map((c) => `<th>${fmtInline(c)}</th>`).join("") +
             "</tr></thead><tbody>";
@@ -366,30 +385,35 @@
       }
 
       if (!line) {
-        if (inList) { html += "</ul>"; inList = false; }
+        closeList();
         continue;
       }
 
       if (/^#{1,6}\s+/.test(line)) {
-        if (inList) { html += "</ul>"; inList = false; }
+        closeList();
         const lvl = Math.min(4, line.match(/^#+/)[0].length);
         const txt = line.replace(/^#+\s+/, "");
         html += `<h${lvl} class="aq-cp-h aq-cp-h${lvl}">${fmtInline(txt)}</h${lvl}>`;
-      } else if (/^[-*•]\s+/.test(line) || /^\d+\.\s+/.test(line)) {
-        if (!inList) { html += '<ul class="aq-cp-ul">'; inList = true; }
-        const txt = line.replace(/^([-*•]|\d+\.)\s+/, "");
-        html += `<li>${fmtInline(txt)}</li>`;
+      } else if (line.startsWith("> ")) {
+        closeList();
+        html += `<blockquote class="aq-cp-quote">${fmtInline(line.slice(2))}</blockquote>`;
+      } else if (/^[-*•]\s+/.test(line)) {
+        if (listTag !== "ul") { closeList(); html += '<ul class="aq-cp-ul">'; listTag = "ul"; }
+        html += `<li>${fmtInline(line.replace(/^[-*•]\s+/, ""))}</li>`;
+      } else if (/^\d+\.\s+/.test(line)) {
+        if (listTag !== "ol") { closeList(); html += '<ol class="aq-cp-ol">'; listTag = "ol"; }
+        html += `<li>${fmtInline(line.replace(/^\d+\.\s+/, ""))}</li>`;
       } else if (line === "---") {
-        if (inList) { html += "</ul>"; inList = false; }
+        closeList();
         html += '<hr class="aq-cp-hr">';
       } else {
-        if (inList) { html += "</ul>"; inList = false; }
+        closeList();
         html += `<p class="aq-cp-p">${fmtInline(line)}</p>`;
       }
     }
     if (inCode) html += `<pre class="aq-cp-code-block"><code>${escHtml(codeLines.join("\n"))}</code></pre>`;
     if (inTable) html += "</tbody></table></div>";
-    if (inList) html += "</ul>";
+    closeList();
     return html || `<p class="aq-cp-p">${fmtInline(md)}</p>`;
   }
 

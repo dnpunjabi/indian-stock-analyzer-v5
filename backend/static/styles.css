@@ -40229,6 +40229,35 @@ body.light-theme .valuation-modal-backdrop {
     border-color: #cbd5e1;
     color: #0f172a;
 }
+.aq-cp-quote {
+    margin: 8px 0;
+    padding: 8px 12px;
+    border-left: 3px solid #38bdf8;
+    background: rgba(56, 189, 248, 0.08);
+    border-radius: 0 8px 8px 0;
+    color: var(--text-primary, #f8fafc);
+}
+[data-theme="light"] .aq-cp-quote,
+[data-mode="light"] .aq-cp-quote {
+    background: #eff6ff;
+    color: #0f172a;
+}
+.aq-cp-link {
+    color: #38bdf8;
+    text-decoration: underline;
+    word-break: break-word;
+}
+[data-theme="light"] .aq-cp-link,
+[data-mode="light"] .aq-cp-link {
+    color: #0284c7;
+}
+.aq-cp-ol {
+    margin: 6px 0;
+    padding-left: 20px;
+}
+.aq-cp-ol li {
+    margin: 4px 0;
+}
 
 
 
