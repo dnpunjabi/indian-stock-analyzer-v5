@@ -418,9 +418,19 @@ def _call_gemini_with_tools(
     if not keys:
         raise RuntimeError("No Gemini API keys configured on server.")
 
-    primary_model = model or os.environ.get("GEMINI_FAST_MODEL", "gemini-2.5-flash")
+    primary_model = model or os.environ.get("GEMINI_FAST_MODEL") or os.environ.get("GEMINI_HEAVY_MODEL") or "gemini-2.5-flash"
+    env_fallbacks = [
+        m.strip() for m in os.environ.get("GEMINI_FALLBACK_MODELS", "").split(",") if m and m.strip()
+    ]
+    raw_candidates = [
+        primary_model,
+        *env_fallbacks,
+        "gemini-2.5-flash-lite",
+        "gemini-flash-latest",
+        "gemini-2.5-flash",
+    ]
     fallback_models = []
-    for m in [primary_model, "gemini-2.5-flash-lite", "gemini-2.0-flash"]:
+    for m in raw_candidates:
         if m and m not in fallback_models:
             fallback_models.append(m)
 
