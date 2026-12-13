@@ -89,6 +89,7 @@ def test_mcp_stdio_discovery_and_prompts():
                 await session.initialize()
                 tools = {t.name for t in (await session.list_tools()).tools}
                 expected_tools = {
+                    "get_dcf_valuation",
                     "get_reverse_dcf",
                     "run_quant_screener",
                     "get_stock_profile_summary",

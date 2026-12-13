@@ -29,8 +29,9 @@ from backend.llm_config import (
     _select_gemini_key,
 )
 
-# All 34 ApexQuant MCP tool names exposed to the in-app Copilot
+# All 41 ApexQuant MCP tool names exposed to the in-app Copilot
 COPILOT_TOOL_NAMES: List[str] = [
+    "get_dcf_valuation",
     "get_reverse_dcf",
     "run_quant_screener",
     "get_stock_profile_summary",

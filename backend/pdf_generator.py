@@ -4337,7 +4337,13 @@ def _build_dcf_sensitivity_table(
     return tbl
 
 
-def extract_tripartite_dcf_summary(clean_sym: str, info: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+def extract_tripartite_dcf_summary(
+    clean_sym: str,
+    info: Optional[Dict[str, Any]] = None,
+    wacc_override: Optional[float] = None,
+    exit_mult_override: Optional[float] = None,
+    growth_override_pct: Optional[float] = None,
+) -> Dict[str, Any]:
     """Extracts the full Tripartite 5-Year DCF Schedule, 4x4 Sensitivity Matrix, and Dual-Horizon Verdicts for MCP/Copilot."""
     if info is None:
         info = _extract_dossier_intelligence(clean_sym)
@@ -4374,6 +4380,18 @@ def extract_tripartite_dcf_summary(clean_sym: str, info: Optional[Dict[str, Any]
     bull_target_low = float(dcf_targets.get("bull_low", dcf_targets.get(38.0, 0.0)))
     bull_target_high = float(dcf_targets.get("bull_high", dcf_targets.get(40.0, 0.0)))
 
+    orig_growth = growth_rate
+    has_override = False
+    if wacc_override is not None:
+        wacc = min(max(float(wacc_override), 6.0), 25.0)
+        has_override = True
+    if exit_mult_override is not None:
+        base_exit_mult = min(max(float(exit_mult_override), 4.0), 60.0)
+        has_override = True
+    if growth_override_pct is not None:
+        growth_rate = min(max(float(growth_override_pct) / 100.0, -0.20), 0.50)
+        has_override = True
+
     rev_proj = [round((y_rev[-1] if y_rev else ttm_sales) * ((1.0 + growth_rate) ** i), 1) for i in range(1, 6)]
     while len(rev_proj) < 5:
         rev_proj.append(rev_proj[-1] if rev_proj else 1000.0)
@@ -4382,11 +4400,22 @@ def extract_tripartite_dcf_summary(clean_sym: str, info: Optional[Dict[str, Any]
     while len(fcf_vals) < 5:
         fcf_vals.append(fcf_vals[-1] if fcf_vals else 100.0)
 
-    pv_fcf_vals = [round(float(v), 1) for v in pv_proj[:5]]
-    while len(pv_fcf_vals) < 5:
-        pv_fcf_vals.append(pv_fcf_vals[-1] if pv_fcf_vals else 80.0)
+    if growth_override_pct is not None and fcf_vals:
+        base_fcf_0 = fcf_vals[0] / max(1.0 + orig_growth, 0.01)
+        fcf_vals = [round(base_fcf_0 * ((1.0 + growth_rate) ** i), 1) for i in range(1, 6)]
 
-    term_op_val = float(info.get("term_op") or (y_op[-1] * ((1.0 + growth_rate) ** 5) if y_op else (ttm_op * ((1.0 + growth_rate) ** 5))))
+    if has_override:
+        pv_fcf_vals = [round(fcf_vals[i] / ((1.0 + wacc / 100.0) ** (i + 1)), 1) for i in range(5)]
+        pv_5y_val = round(sum(pv_fcf_vals), 1)
+    else:
+        pv_fcf_vals = [round(float(v), 1) for v in pv_proj[:5]]
+        while len(pv_fcf_vals) < 5:
+            pv_fcf_vals.append(pv_fcf_vals[-1] if pv_fcf_vals else 80.0)
+
+    if growth_override_pct is not None:
+        term_op_val = float((y_op[-1] if y_op else ttm_op) * ((1.0 + growth_rate) ** 5))
+    else:
+        term_op_val = float(info.get("term_op") or (y_op[-1] * ((1.0 + growth_rate) ** 5) if y_op else (ttm_op * ((1.0 + growth_rate) ** 5))))
     tv_base = term_op_val * base_exit_mult
     pv_tv_base = tv_base / ((1.0 + wacc / 100.0) ** 5)
     ev_val = pv_5y_val + pv_tv_base
@@ -4400,6 +4429,9 @@ def extract_tripartite_dcf_summary(clean_sym: str, info: Optional[Dict[str, Any]
     else:
         eq_val_base = ev_val + (investments - borrowings)
         cap_basis = "net_cash"
+
+    if has_override:
+        base_target = round(eq_val_base / shares_count, 1)
 
     # 4x4 Sensitivity Matrix (exact match to _build_dcf_sensitivity_table)
     waccs_m = [round(max(wacc - 2.0, 9.0), 1), round(max(wacc - 1.0, 10.0), 1), round(wacc, 1), round(wacc + 1.0, 1)]

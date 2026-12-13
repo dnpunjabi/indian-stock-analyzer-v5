@@ -7,17 +7,18 @@
   const STORAGE_KEY = "aq_copilot_messages_v1";
 
   const CATEGORIES = [
-    { id: "slash", label: "⚡ Slash (15)" },
+    { id: "slash", label: "⚡ Slash (17)" },
     { id: "morning", label: "Morning (6)" },
     { id: "ideas", label: "Idea Hunter (10)" },
     { id: "deepdive", label: "Deep Dive (11)" },
+    { id: "dcf", label: "💎 DCF & Valuation (26)" },
     { id: "smc", label: "📐 SMC & Charts (36)" },
     { id: "compare", label: "Compare & Sectors (7)" },
     { id: "tax", label: "Portfolio & Tax (6)" },
     { id: "whatif", label: "🧪 What-If Sim (16)" },
     { id: "watchdogs", label: "🛡️ Watchdogs (108)" },
     { id: "actions", label: "Actions & PDF (5)" },
-    { id: "single", label: "🔧 Single-Tool (40)" },
+    { id: "single", label: "🔧 Single-Tool (41)" },
   ];
 
   const TEMPLATES = {
@@ -37,6 +38,8 @@
       { slash: "/watch", title: "/watch", desc: "Create an Autonomous Multi-Condition AI Watchdog (Copilot → WhatsApp)", prompt: "Create an autonomous watchdog using create_smart_watchdog for my WATCHLIST where Stage == 2 and DCF Margin of Safety >= 15% and RSI <= 55, with WhatsApp notification enabled." },
       { slash: "/concall", title: "/concall", desc: "Auto-fetch latest Concall Transcript for {SYM} (₹ Cr) & check Reverse DCF", prompt: "Run analyze_company_filing(symbol='{SYM}', doc_type='concall') to summarize management guidance, capex, margins & risks in ₹ Cr, and cross-check with get_reverse_dcf('{SYM}')." },
       { slash: "/smc", title: "/smc", desc: "1Y Daily Price Chart + SMC Order Blocks, BOS/CHoCH, FVG & Breakouts for {SYM}", prompt: "Run get_smc_and_price_chart(symbol='{SYM}', period='1y', interval='1d') and summarize market structure (BOS/CHoCH), Order Blocks, FVGs, Trendline Breakouts, Support/Resistance & tactical entry/SL." },
+      { slash: "/dcf", title: "/dcf", desc: "Full Tripartite 5Y DCF Intrinsic Value, 4×4 Sensitivity Matrix & 1Y/3Y/5Y Targets for {SYM}", prompt: "Run get_dcf_valuation(symbol='{SYM}') and present the Cost of Capital breakdown, FY27E-FY31E Cash Flow Schedule, EV-to-Equity Bridge, 4x4 Sensitivity Matrix, Standard vs Reverse DCF Relationship, and Dual-Horizon Swing vs Long-Term Verdicts." },
+      { slash: "/reverse_dcf", title: "/reverse_dcf", desc: "5Y Reverse DCF Implied Growth, CFO/PAT Cash Realization & Bear/Base/Bull CAGRs for {SYM}", prompt: "Run get_reverse_dcf(symbol='{SYM}') and summarize Plain-English Verdict, Cash Quality, Dual Growth Hurdles, Bear/Base/Bull 5Y CAGRs, and Standard DCF vs Reverse DCF alignment." },
     ],
     morning: [
       { title: "Morning Command Briefing", desc: "Portfolio P&L, risk flags, triggered alerts, 14D events & market breadth", prompt: "Run audit_portfolio_health, get_alerts_summary, get_events_and_earnings(days=14), and get_market_movers to give me today's portfolio P&L, risk flags, triggered alerts, and market breadth." },
@@ -81,6 +84,37 @@
       { title: "Concall / Investor PPT PDF Deep Dive", desc: "Auto-fetch latest Concall/PPT PDF for {SYM} & cross-check Reverse DCF", prompt: "Run analyze_company_filing(symbol='{SYM}', doc_type='concall') to extract guidance, capex, margins & risks in ₹ Cr, then cross-check against get_reverse_dcf('{SYM}')." },
       { title: "Investor Presentation (PPT) vs. Valuation", desc: "Extract slide deck order book & capex for {SYM} vs profile valuation", prompt: "Run analyze_company_filing(symbol='{SYM}', doc_type='ppt') to extract order book, capex & margin drivers in ₹ Cr, and compare against get_stock_profile_summary('{SYM}')." },
       { title: "Quarterly Results Release Audit", desc: "Extract segment revenue, margin commentary & outlook from latest results PDF", prompt: "Run analyze_company_filing(symbol='{SYM}', doc_type='results') to summarize segment performance, margins & outlook in ₹ Cr." },
+    ],
+    dcf: [
+      // --- INDIVIDUAL DCF & REVERSE DCF TEMPLATES (12) ---
+      { sub: "individual", title: "Tripartite 5Y DCF Intrinsic Value", desc: "Full Cost of Capital, FY27E–FY31E FCFF/PV schedule, EV-to-Equity bridge & Gordon check for {SYM}", prompt: "Run get_dcf_valuation(symbol='{SYM}') and display the complete Cost of Capital breakdown, FY27E-FY31E Revenue/FCFF/PV schedule, EV-to-Equity bridge, Gordon 4.5% cross-check, and Base/Bear/Bull fair values." },
+      { sub: "individual", title: "4×4 WACC × Exit Multiple Matrix", desc: "Render the 4×4 DCF sensitivity heatmap and highlight base vs bull/bear cells for {SYM}", prompt: "Run get_dcf_valuation(symbol='{SYM}') focusing on the 4x4 WACC x Exit Multiple sensitivity_matrix_4x4 table with fair value and % upside/downside vs CMP for every cell." },
+      { sub: "individual", title: "DCF Margin of Safety & Value Band", desc: "Bear Floor, Base Fair Value & Bull Longevity (30x–32x) corridor vs CMP for {SYM}", prompt: "Run get_dcf_valuation(symbol='{SYM}') and map where {SYM}'s CMP sits between Bear Floor, Base Fair Value, and Bull Longevity targets with exact Margin of Safety %." },
+      { sub: "individual", title: "Dual-Horizon DCF Targets (1Y/3Y/5Y)", desc: "Swing (2–8W) entry/SL/T1/T2 + Long-Term (1–3Y) P/E glide-path targets & invalidation for {SYM}", prompt: "Run get_dcf_valuation(symbol='{SYM}') and present the Dual-Horizon Verdicts: Swing (2-8W) entry/SL/T1/T2/R:R alongside Long-Term 1Y, 3Y, 5Y forward targets and thesis invalidation rules." },
+      { sub: "individual", title: "Custom WACC +2% & Exit Haircut Stress Test", desc: "Stress-test {SYM}'s intrinsic value with higher WACC (13.5%) and lower exit multiple (18x)", prompt: "Run get_dcf_valuation(symbol='{SYM}', wacc_override=13.5, exit_mult_override=18.0) and compare the stressed fair value against the base DCF intrinsic value." },
+      { sub: "individual", title: "Reverse DCF: What Growth Is Priced In?", desc: "Implied 5Y EPS growth (Flat P/E vs De-rated P/E) vs historical 5Y growth for {SYM}", prompt: "Run get_reverse_dcf(symbol='{SYM}') and explain what annual EPS growth {SYM}'s current price implies under both Flat P/E and De-rated P/E vs historical 5Y compounding." },
+      { sub: "individual", title: "5Y Earnings Integrity (CFO/PAT)", desc: "Audit how much of ₹100 reported profit became real bank cash over 5 years for {SYM}", prompt: "Run get_reverse_dcf(symbol='{SYM}') and audit 5Y Cash Realization (CFO vs PAT), working capital discipline, and whether profits are backed by real cash." },
+      { sub: "individual", title: "Bear / Base / Bull 5Y CAGR Roadmap", desc: "5-year projected prices & annual CAGRs under multiple compression for {SYM}", prompt: "Run get_reverse_dcf(symbol='{SYM}') and present the Bear, Base, and Bull 5Y scenario table (EPS growth %, Exit P/E, 5Y projected price, Expected 5Y CAGR)." },
+      { sub: "individual", title: "Multiple Compression Defense Hurdle", desc: "Exact 5Y EPS CAGR {SYM} needs just to defend CMP if P/E compresses to median", prompt: "Run get_reverse_dcf(symbol='{SYM}') and highlight the terminal median P/E defense hurdle and how much profit growth is needed to offset multiple de-rating." },
+      { sub: "individual", title: "Standard DCF vs. Reverse DCF Alignment", desc: "Side-by-side reconciliation of FCFF Intrinsic Value vs. EPS×P/E 5Y Return Roadmap for {SYM}", prompt: "Run get_dcf_valuation(symbol='{SYM}') and get_reverse_dcf(symbol='{SYM}') and explain the Standard DCF vs Reverse DCF relationship, alignment verdict, and any divergence." },
+      { sub: "individual", title: "Plain-English Valuation Memo", desc: "Zero-jargon verdict: Cash Quality, Growth Hurdle, 5Y Outlook & Bottom Line for {SYM}", prompt: "Run get_reverse_dcf(symbol='{SYM}') and present the beginner-friendly Plain-English Verdict covering Cash Quality, Growth Hurdle, 5Y Return Outlook, and Bottom Line." },
+      { sub: "individual", title: "Lender / NBFC Equity-Valued DCF", desc: "P/E & ROE-anchored FCFE valuation and ROE invalidation check for {SYM}", prompt: "Run get_dcf_valuation(symbol='{SYM}') assuming equity-valued lender basis (FCFE & Exit P/E) and verify ROE/P/B thesis invalidation thresholds." },
+
+      // --- WORKFLOW DCF & REVERSE DCF TEMPLATES (14) ---
+      { sub: "workflows", title: "Concall Guidance vs. DCF & Reverse DCF", desc: "Verify if management's capex & margin guidance in concall justifies {SYM}'s DCF hurdle", prompt: "Run analyze_company_filing(symbol='{SYM}', doc_type='concall'), get_dcf_valuation(symbol='{SYM}'), and get_reverse_dcf(symbol='{SYM}') to test whether management guidance justifies the implied growth hurdle." },
+      { sub: "workflows", title: "SMC Chart + DCF Value Zone Overlay", desc: "Align 1Y Bullish Order Blocks & 200 SMA with {SYM}'s DCF Bear/Base accumulation band", prompt: "Run get_smc_and_price_chart(symbol='{SYM}', period='1y', interval='1d') and get_dcf_valuation(symbol='{SYM}') to check whether technical Order Blocks / 200 SMA align with the DCF value buy zone." },
+      { sub: "workflows", title: "Battleground Peer Valuation Showdown", desc: "Benchmark {SYM} vs sector peers across Battleground, Standard DCF & Reverse DCF", prompt: "Run compare_stocks_battleground(symbols='{SYM}'), then run get_dcf_valuation and get_reverse_dcf on {SYM} and its top peer to pick the best risk-adjusted value." },
+      { sub: "workflows", title: "11-Screener Quality + DCF MoS Filter", desc: "Combine Weinstein Stage 1–4 & 11-Screeners with DCF Margin of Safety for {SYM}", prompt: "Run get_11_screener_status(symbol='{SYM}') and get_dcf_valuation(symbol='{SYM}') to confirm {SYM} is a Stage 2 compounder at fair value rather than a Stage 4 value trap." },
+      { sub: "workflows", title: "VSA Accumulation at DCF Support", desc: "Check if institutions are accumulating via VSA/Delivery near {SYM}'s DCF floor", prompt: "Run get_vsa_and_delivery_audit(symbol='{SYM}') and get_dcf_valuation(symbol='{SYM}') to see if institutional delivery buying aligns with the DCF Bear/Base floor." },
+      { sub: "workflows", title: "Pre-Trade Valuation & Psychology Gate", desc: "Run TradePsych + Standard DCF + Reverse DCF before buying {SYM}", prompt: "Run check_trade_psychology(symbol='{SYM}', action='BUY', horizon='long_term'), get_dcf_valuation(symbol='{SYM}'), and get_reverse_dcf(symbol='{SYM}') for a Go/No-Go verdict." },
+      { sub: "workflows", title: "Portfolio Valuation Audit (MoS Ranking)", desc: "Audit portfolio health & rank top holdings by DCF Margin of Safety gap", prompt: "Run audit_portfolio_health() and run get_dcf_valuation on my top 3 holdings by weight to rank overvalued vs undervalued positions." },
+      { sub: "workflows", title: "What-If Rotation into Highest DCF MoS", desc: "Simulate rotating out of low-MoS holdings into {SYM} with tax impact", prompt: "Run get_portfolio_tax_and_swaps(include_transactions=False), get_dcf_valuation(symbol='{SYM}'), and simulate_portfolio_whatif to test rotating 50% of an overvalued holding into {SYM}." },
+      { sub: "workflows", title: "Deep Value Quant Picks + Cash Quality", desc: "Screen Value picks and verify 5Y CFO/PAT > 90% & Bear downside via Reverse DCF", prompt: "Run run_quant_screener(strategy='hybrid', style='value', limit=10) and run get_dcf_valuation + get_reverse_dcf on the top 3 picks to verify CFO/PAT > 90% and positive MoS." },
+      { sub: "workflows", title: "FII/DII Smart Money + DCF Fair Value", desc: "Check DCF Margin of Safety on top 3 Early FII/DII institutional accumulation ideas", prompt: "Run get_smart_money_fii_dii(mode='both', opportunity_filter='EARLY', limit=10) and run get_dcf_valuation on the top 3 ideas to rank fundamental upside." },
+      { sub: "workflows", title: "Multi-Confluence Setups + Intrinsic Upside", desc: "Rank top Multi-Confluence technical setups by DCF Margin of Safety", prompt: "Run get_confluence_story_and_setups(limit=5) and run get_dcf_valuation on the top 3 setups to pair technical confluence with intrinsic value." },
+      { sub: "workflows", title: "Catalysts & 5Y Drawdown vs. DCF Floor", desc: "Compare 5Y max historical drawdown & 30D catalysts against {SYM}'s DCF Bear floor", prompt: "Run get_stock_catalysts_and_news(symbol='{SYM}'), get_returns_and_drawdown(symbol='{SYM}', period='5y'), and get_dcf_valuation(symbol='{SYM}') to check downside cushion." },
+      { sub: "workflows", title: "Auto-Watchdog on DCF Value Buy Zone", desc: "Create a WhatsApp Watchdog for {SYM} when DCF MoS >= 15% and RSI <= 45", prompt: "Run get_dcf_valuation(symbol='{SYM}') to verify the DCF buy zone, then use create_smart_watchdog for {SYM} when mos_pct_min >= 15 and rsi_max <= 45 with WhatsApp alerts enabled." },
+      { sub: "workflows", title: "Full Valuation Dossier + 6P PDF Export", desc: "Run Standard DCF + Reverse DCF summary in chat and generate the 6-Page PDF for {SYM}", prompt: "Run get_dcf_valuation(symbol='{SYM}'), get_reverse_dcf(symbol='{SYM}'), and generate_stock_dossier_pdf(symbol='{SYM}', format='full') for a complete valuation memo and downloadable PDF." },
     ],
     smc: [
       // --- TIMEFRAMES & FREQUENCIES (10) ---
@@ -301,6 +335,7 @@
       { title: "Preview Daily Wrap-up WhatsApp", desc: "Safely preview today's portfolio & market wrap-up digest", prompt: "Preview today's daily wrap-up digest using trigger_whatsapp_digest(digest_type='wrapup', preview_only=True)." },
     ],
     single: [
+      { slash: "/dcf", title: "DCF Intrinsic Value (get_dcf_valuation)", desc: "Tripartite 5Y DCF, WACC/Ke, FY27E–FY31E schedule, 4×4 matrix & 1Y/3Y/5Y targets for {SYM}", prompt: "Run get_dcf_valuation(symbol='{SYM}') and present intrinsic value, Cost of Capital, 5Y Cash Flow Schedule, EV Bridge, 4x4 Sensitivity Matrix, and Dual-Horizon Verdicts." },
       { slash: "/reverse_dcf", title: "Reverse DCF (get_reverse_dcf)", desc: "Implied 5Y EPS growth, CFO/PAT & Bear/Base/Bull CAGR for {SYM}", prompt: "Run get_reverse_dcf for {SYM} and summarize implied growth, cash realization, and Bear/Base/Bull 5Y CAGR." },
       { slash: "/profile", title: "Stock Profile (get_stock_profile_summary)", desc: "Fundamentals, Standard DCF, Altman-Z, Piotroski & shareholding for {SYM}", prompt: "Fetch get_stock_profile_summary for {SYM} including valuation, ROCE/ROE, debt, technicals, and shareholding." },
       { slash: "/dossier", title: "Full Dossier Context (get_full_dossier_context)", desc: "Combined Profile + DCF + Reverse DCF + Stage 1-4 for {SYM}", prompt: "Fetch get_full_dossier_context for {SYM} and summarize all sections concisely." },
@@ -394,6 +429,7 @@
     activeCat: "morning",
     activeWatchdogSub: "all",
     activeSmcSub: "all",
+    activeDcfSub: "all",
     cardsCollapsed: false,
     pendingAttachment: null,
     uploadingAttachment: false,
@@ -697,6 +733,19 @@
       if (sub !== "all") {
         list = list.filter((t) => t.sub === sub);
       }
+    } else if (state.activeCat === "dcf") {
+      const sub = state.activeDcfSub || "all";
+      const subTabs = [
+        { id: "all", lbl: `All (${list.length})` },
+        { id: "individual", lbl: "Individual (12)" },
+        { id: "workflows", lbl: "Workflows (14)" },
+      ];
+      subBarHtml = `<div class="aq-cp-subfilter-bar">${subTabs
+        .map((st) => `<button type="button" class="aq-cp-subfilter-btn ${sub === st.id ? "active" : ""}" onclick="window.aqCopilotSelectDcfSub('${st.id}')">${escHtml(st.lbl)}</button>`)
+        .join("")}</div>`;
+      if (sub !== "all") {
+        list = list.filter((t) => t.sub === sub);
+      }
     } else if (state.activeCat === "smc") {
       const sub = state.activeSmcSub || "all";
       const subTabs = [
@@ -707,6 +756,19 @@
       ];
       subBarHtml = `<div class="aq-cp-subfilter-bar">${subTabs
         .map((st) => `<button type="button" class="aq-cp-subfilter-btn ${sub === st.id ? "active" : ""}" onclick="window.aqCopilotSelectSmcSub('${st.id}')">${escHtml(st.lbl)}</button>`)
+        .join("")}</div>`;
+      if (sub !== "all") {
+        list = list.filter((t) => t.sub === sub);
+      }
+    } else if (state.activeCat === "dcf") {
+      const sub = state.activeDcfSub || "all";
+      const subTabs = [
+        { id: "all", lbl: `All (${list.length})` },
+        { id: "individual", lbl: "Individual (12)" },
+        { id: "workflows", lbl: "Workflows (14)" },
+      ];
+      subBarHtml = `<div class="aq-cp-subfilter-bar">${subTabs
+        .map((st) => `<button type="button" class="aq-cp-subfilter-btn ${sub === st.id ? "active" : ""}" onclick="window.aqCopilotSelectDcfSub('${st.id}')">${escHtml(st.lbl)}</button>`)
         .join("")}</div>`;
       if (sub !== "all") {
         list = list.filter((t) => t.sub === sub);
@@ -1628,6 +1690,11 @@
 
   window.aqCopilotSelectSmcSub = function (subId) {
     state.activeSmcSub = subId || "all";
+    renderAll();
+  };
+
+  window.aqCopilotSelectDcfSub = function (subId) {
+    state.activeDcfSub = subId || "all";
     renderAll();
   };
 

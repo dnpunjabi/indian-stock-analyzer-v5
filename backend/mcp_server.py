@@ -101,37 +101,15 @@ def get_reverse_dcf(symbol: str) -> Dict[str, Any]:
         except Exception:
             pass
 
-        cross_check: Dict[str, Any] = {}
-        if dcf_base_target > 0 and cmp_val > 0:
-            dcf_mos_live = round(((dcf_base_target - cmp_val) / dcf_base_target) * 100.0, 2)
-            if dcf_base_target < cmp_val and base_cagr < 10.0:
-                rel_txt = (
-                    f"Both models give the same warning: Standard DCF (Free Cash Flow & EV/EBITDA) says Rs. {cmp_val:,.0f} is above fair value "
-                    f"(Rs. {dcf_base_target:,.0f}, {dcf_mos_live:+.1f}% MoS), and Reverse DCF (EPS x Exit P/E) shows why — at {pe_val:.1f}x P/E, "
-                    f"even {base_growth:.1f}%/yr growth only gives {base_cagr:+.1f}% p.a."
-                )
-                alignment = "aligned_bearish"
-            elif dcf_base_target > cmp_val and base_cagr >= 12.0:
-                rel_txt = (
-                    f"Both models align positively: Standard DCF (Free Cash Flow & EV/EBITDA) sees value at Rs. {dcf_base_target:,.0f} "
-                    f"({dcf_mos_live:+.1f}% MoS vs Rs. {cmp_val:,.0f}), and Reverse DCF (EPS x Exit P/E) projects {base_cagr:+.1f}% p.a. over 5 years."
-                )
-                alignment = "aligned_bullish"
-            else:
-                rel_txt = (
-                    f"Standard DCF (Free Cash Flow & EV/EBITDA) estimates today's fair value at Rs. {dcf_base_target:,.0f} "
-                    f"({dcf_mos_live:+.1f}% MoS vs Rs. {cmp_val:,.0f}), while Reverse DCF (EPS x Exit P/E) projects {base_cagr:+.1f}% p.a. over 5 years."
-                )
-                alignment = "mixed"
-            cross_check = {
-                "standard_dcf_intrinsic_value": round(dcf_base_target, 2),
-                "standard_dcf_mos_pct": dcf_mos_live,
-                "standard_dcf_wacc": dcf_wacc,
-                "standard_dcf_rating": dcf_rating,
-                "reverse_dcf_base_5y_cagr_pct": round(base_cagr, 2),
-                "alignment": alignment,
-                "relationship_summary": rel_txt,
-            }
+        cross_check = _build_dcf_reverse_dcf_relationship(
+            cmp_val=cmp_val,
+            pe_val=pe_val,
+            dcf_base_target=dcf_base_target,
+            dcf_wacc=dcf_wacc,
+            dcf_rating=dcf_rating,
+            base_cagr=base_cagr,
+            base_growth=base_growth,
+        )
 
         tripartite_dcf = None
         try:
@@ -160,6 +138,150 @@ def get_reverse_dcf(symbol: str) -> Dict[str, Any]:
             "standard_dcf_vs_reverse_dcf": cross_check,
             "tripartite_dcf": tripartite_dcf,
             "layman_summary": data.get("layman_summary"),
+        }
+
+
+def _build_dcf_reverse_dcf_relationship(
+    cmp_val: float,
+    pe_val: float,
+    dcf_base_target: float,
+    dcf_wacc: Optional[float],
+    dcf_rating: Optional[str],
+    base_cagr: float,
+    base_growth: float,
+) -> Dict[str, Any]:
+    """Builds the deterministic Standard DCF vs. Reverse DCF alignment cross-check."""
+    if dcf_base_target <= 0 or cmp_val <= 0:
+        return {}
+    dcf_mos_live = round(((dcf_base_target - cmp_val) / dcf_base_target) * 100.0, 2)
+    if dcf_base_target < cmp_val and base_cagr < 10.0:
+        rel_txt = (
+            f"Both models give the same warning: Standard DCF (Free Cash Flow & EV/EBITDA) says Rs. {cmp_val:,.0f} is above fair value "
+            f"(Rs. {dcf_base_target:,.0f}, {dcf_mos_live:+.1f}% MoS), and Reverse DCF (EPS x Exit P/E) shows why — at {pe_val:.1f}x P/E, "
+            f"even {base_growth:.1f}%/yr growth only gives {base_cagr:+.1f}% p.a."
+        )
+        alignment = "aligned_bearish"
+    elif dcf_base_target > cmp_val and base_cagr >= 12.0:
+        rel_txt = (
+            f"Both models align positively: Standard DCF (Free Cash Flow & EV/EBITDA) sees value at Rs. {dcf_base_target:,.0f} "
+            f"({dcf_mos_live:+.1f}% MoS vs Rs. {cmp_val:,.0f}), and Reverse DCF (EPS x Exit P/E) projects {base_cagr:+.1f}% p.a. over 5 years."
+        )
+        alignment = "aligned_bullish"
+    else:
+        rel_txt = (
+            f"Standard DCF (Free Cash Flow & EV/EBITDA) estimates today's fair value at Rs. {dcf_base_target:,.0f} "
+            f"({dcf_mos_live:+.1f}% MoS vs Rs. {cmp_val:,.0f}), while Reverse DCF (EPS x Exit P/E) projects {base_cagr:+.1f}% p.a. over 5 years."
+        )
+        alignment = "mixed"
+    return {
+        "standard_dcf_intrinsic_value": round(dcf_base_target, 2),
+        "standard_dcf_mos_pct": dcf_mos_live,
+        "standard_dcf_wacc": dcf_wacc,
+        "standard_dcf_rating": dcf_rating,
+        "reverse_dcf_base_5y_cagr_pct": round(base_cagr, 2),
+        "alignment": alignment,
+        "relationship_summary": rel_txt,
+    }
+
+
+@mcp.tool()
+def get_dcf_valuation(
+    symbol: str,
+    wacc_override: Optional[float] = None,
+    exit_mult_override: Optional[float] = None,
+    growth_override_pct: Optional[float] = None,
+) -> Dict[str, Any]:
+    """
+    Runs ApexQuant's Standard & Tripartite 5-Year Intrinsic DCF Valuation for an Indian stock.
+    Returns intrinsic value, margin of safety, Cost of Capital breakdown (WACC, Ke, Beta, Rf, ERP),
+    FY27E-FY31E Revenue/FCFF/PV cash flow schedule, EV-to-Equity bridge, 4x4 WACC x Exit Multiple
+    sensitivity matrix, Dual-Horizon Swing vs Long-Term verdicts, and Standard DCF vs Reverse DCF cross-check.
+    Optional stress-test overrides: wacc_override (%), exit_mult_override (x), growth_override_pct (%).
+    """
+    with contextlib.redirect_stdout(sys.stderr):
+        from backend.agent import get_db
+        from backend.pdf_generator import extract_tripartite_dcf_summary
+        from backend.valuation_expectations import generate_valuation_expectations
+
+        resolved = _resolve_symbol(symbol)
+        base_sym = resolved.replace(".NS", "").replace(".BO", "")
+
+        cmp_val = 0.0
+        pe_val = 0.0
+        comp_name = base_sym
+        dcf_rating = None
+        cached_iv = 0.0
+        cached_wacc = None
+        try:
+            with get_db() as conn:
+                row = conn.execute(
+                    "SELECT profile_json FROM cached_profiles WHERE symbol = ? OR symbol = ? LIMIT 1",
+                    (resolved, f"{base_sym}.NS"),
+                ).fetchone()
+                if row and row["profile_json"]:
+                    prof = json.loads(row["profile_json"] or "{}")
+                    comp_name = prof.get("name") or comp_name
+                    cmp_val = float(prof.get("current_price") or 0.0)
+                    pe_val = float((prof.get("fundamentals") or {}).get("pe_ratio") or 0.0)
+                    dcf_obj = prof.get("dcf_model") or {}
+                    cached_iv = float(dcf_obj.get("intrinsic_value") or 0.0)
+                    cached_wacc = dcf_obj.get("wacc")
+                    dcf_rating = dcf_obj.get("valuation_rating")
+        except Exception:
+            pass
+
+        tripartite = extract_tripartite_dcf_summary(
+            base_sym,
+            wacc_override=wacc_override,
+            exit_mult_override=exit_mult_override,
+            growth_override_pct=growth_override_pct,
+        )
+        bridge = tripartite.get("ev_to_equity_bridge") or {}
+        coc = tripartite.get("cost_of_capital") or {}
+        iv = float(bridge.get("base_fair_value") or cached_iv or 0.0)
+        wacc_pct = float(coc.get("wacc_pct") or cached_wacc or 0.0)
+
+        # Pull Reverse DCF summary for the Standard DCF vs Reverse DCF relationship cross-check
+        base_cagr = 0.0
+        base_growth = 0.0
+        try:
+            rev_data = generate_valuation_expectations(symbol)
+            cmp_val = cmp_val or float(rev_data.get("cmp") or 0.0)
+            pe_val = pe_val or float(rev_data.get("current_pe") or 0.0)
+            comp_name = rev_data.get("company_name") or comp_name
+            base_sc = (rev_data.get("scenarios") or {}).get("base") or {}
+            base_cagr = float(base_sc.get("cagr_pct") or 0.0)
+            base_growth = float(base_sc.get("growth_pct") or 0.0)
+        except Exception:
+            pass
+
+        mos_pct = round(((iv - cmp_val) / iv) * 100.0, 2) if (iv > 0 and cmp_val > 0) else 0.0
+        cross_check = _build_dcf_reverse_dcf_relationship(
+            cmp_val=cmp_val,
+            pe_val=pe_val,
+            dcf_base_target=iv,
+            dcf_wacc=wacc_pct,
+            dcf_rating=dcf_rating,
+            base_cagr=base_cagr,
+            base_growth=base_growth,
+        )
+
+        return {
+            "symbol": resolved,
+            "company_name": comp_name,
+            "cmp": cmp_val,
+            "current_pe": pe_val,
+            "intrinsic_value": iv,
+            "margin_of_safety_pct": mos_pct,
+            "wacc_pct": wacc_pct,
+            "valuation_rating": dcf_rating,
+            "overrides_applied": {
+                "wacc_override": wacc_override,
+                "exit_mult_override": exit_mult_override,
+                "growth_override_pct": growth_override_pct,
+            },
+            "tripartite_dcf": tripartite,
+            "standard_dcf_vs_reverse_dcf": cross_check,
         }
 
 
