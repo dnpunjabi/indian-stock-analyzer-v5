@@ -7,11 +7,11 @@
   const STORAGE_KEY = "aq_copilot_messages_v1";
 
   const CATEGORIES = [
-    { id: "slash", label: "⚡ Slash (13)" },
+    { id: "slash", label: "⚡ Slash (14)" },
     { id: "morning", label: "Morning (6)" },
     { id: "ideas", label: "Idea Hunter (10)" },
-    { id: "deepdive", label: "Deep Dive (9)" },
-    { id: "compare", label: "Compare & Sectors (6)" },
+    { id: "deepdive", label: "Deep Dive (11)" },
+    { id: "compare", label: "Compare & Sectors (7)" },
     { id: "tax", label: "Portfolio & Tax (6)" },
     { id: "whatif", label: "🧪 What-If Sim (16)" },
     { id: "watchdogs", label: "🛡️ Watchdogs (108)" },
@@ -34,6 +34,7 @@
       { slash: "/ipo_and_movers_pulse", title: "/ipo_and_movers_pulse", desc: "Upcoming/recent IPOs, today's market movers & leading sectors", prompt: "Run get_ipo_tracker(include_upcoming=True, limit=15), get_market_movers(), and get_sector_radar(limit_per_sector=3)." },
       { slash: "/whatif", title: "/whatif", desc: "Dry-run Portfolio What-If rotation, trim, cash deploy or crash stress-test", prompt: "Run simulate_portfolio_whatif to simulate rotating 50% of my largest overvalued holding into {SYM} and show Before vs After concentration, MoS%, P/E, and tax impact." },
       { slash: "/watch", title: "/watch", desc: "Create an Autonomous Multi-Condition AI Watchdog (Copilot → WhatsApp)", prompt: "Create an autonomous watchdog using create_smart_watchdog for my WATCHLIST where Stage == 2 and DCF Margin of Safety >= 15% and RSI <= 55, with WhatsApp notification enabled." },
+      { slash: "/concall", title: "/concall", desc: "Auto-fetch latest Concall Transcript for {SYM} (₹ Cr) & check Reverse DCF", prompt: "Run analyze_company_filing(symbol='{SYM}', doc_type='concall') to summarize management guidance, capex, margins & risks in ₹ Cr, and cross-check with get_reverse_dcf('{SYM}')." },
     ],
     morning: [
       { title: "Morning Command Briefing", desc: "Portfolio P&L, risk flags, triggered alerts, 14D events & market breadth", prompt: "Run audit_portfolio_health, get_alerts_summary, get_events_and_earnings(days=14), and get_market_movers to give me today's portfolio P&L, risk flags, triggered alerts, and market breadth." },
@@ -76,9 +77,12 @@
       { title: "Capex-to-Earnings Turnaround", desc: "Balance sheet CWIP expansion + cash flow + Reverse DCF for {SYM}", prompt: "For {SYM}, check get_stock_financials_screener('{SYM}', section='balance_sheet', live_refresh=True) for rising CWIP/fixed assets, cash_flow, and get_reverse_dcf('{SYM}')." },
       { title: "Working Capital & Efficiency Audit", desc: "Debtor days, inventory days, cash conversion & ROCE trend for {SYM}", prompt: "Fetch get_stock_financials_screener('{SYM}', section='ratios', live_refresh=True) and summarize working capital days, debtor days, and ROCE trajectory." },
       { title: "Concall / Investor PPT PDF Deep Dive", desc: "Auto-fetch latest Concall/PPT PDF for {SYM} & cross-check Reverse DCF", prompt: "Run analyze_company_filing(symbol='{SYM}', doc_type='concall') to extract guidance, capex, margins & risks in ₹ Cr, then cross-check against get_reverse_dcf('{SYM}')." },
+      { title: "Investor Presentation (PPT) vs. Valuation", desc: "Extract slide deck order book & capex for {SYM} vs profile valuation", prompt: "Run analyze_company_filing(symbol='{SYM}', doc_type='ppt') to extract order book, capex & margin drivers in ₹ Cr, and compare against get_stock_profile_summary('{SYM}')." },
+      { title: "Quarterly Results Release Audit", desc: "Extract segment revenue, margin commentary & outlook from latest results PDF", prompt: "Run analyze_company_filing(symbol='{SYM}', doc_type='results') to summarize segment performance, margins & outlook in ₹ Cr." },
     ],
     compare: [
       { title: "Rival Battleground Showdown + Catalysts", desc: "Battleground v2 vs sector peers + 30D news catalysts on top 2 for {SYM}", prompt: "Run compare_stocks_battleground('{SYM}') to benchmark vs sector peers, then run get_stock_catalysts_and_news on the top 2 contenders and deliver the full Scorecard, Pillar Winners, Catalysts, and Swing vs Long-Term Verdict." },
+      { title: "Concall + Battleground Peer Check", desc: "Combine {SYM} concall guidance with head-to-head peer Battleground", prompt: "Run analyze_company_filing(symbol='{SYM}', doc_type='concall') and compare_stocks_battleground('{SYM}') to contrast management's outlook against sector peers." },
       { title: "Peer Valuation Spread", desc: "Pull Screener.in peers for {SYM} & benchmark top 3 side-by-side", prompt: "Fetch get_stock_financials_screener('{SYM}', section='all', live_refresh=True) for its peers, then run compare_stocks_battleground on the top 3 peers." },
       { title: "Lagging Sector Exit Audit", desc: "Find weakest sectors, check held exposure & run TradePsych SELL", prompt: "Check get_sector_radar() for the weakest sectors, see which of my holdings sit in lagging sectors, and audit them with check_trade_psychology(action='SELL')." },
       { title: "52W High Breakouts vs DCF", desc: "Check 52W high breakout leaders for valuation safety", prompt: "Take the Near 52W High leaders from run_technical_scans() and run get_reverse_dcf on the top 5." },
