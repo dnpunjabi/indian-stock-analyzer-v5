@@ -13650,12 +13650,15 @@ function setupAlertsSubtabSwitcher() {
     const bar = document.getElementById('alerts-subtab-bar');
     const rulesPanel = document.getElementById('alerts-panel-rules');
     const digestsPanel = document.getElementById('alerts-panel-digests');
+    const watchdogsPanel = document.getElementById('alerts-panel-watchdogs');
     if (!bar || !rulesPanel || !digestsPanel) return;
 
     const activateTab = (tabKey) => {
         const showDigests = tabKey === 'digests';
-        rulesPanel.style.display = showDigests ? 'none' : 'block';
+        const showWatchdogs = tabKey === 'watchdogs';
+        rulesPanel.style.display = (!showDigests && !showWatchdogs) ? 'block' : 'none';
         digestsPanel.style.display = showDigests ? 'block' : 'none';
+        if (watchdogsPanel) watchdogsPanel.style.display = showWatchdogs ? 'block' : 'none';
         bar.querySelectorAll('.alerts-subtab-btn').forEach(btn => {
             const isMatch = btn.getAttribute('data-alerts-tab') === tabKey;
             btn.classList.toggle('active', isMatch);
@@ -13669,6 +13672,9 @@ function setupAlertsSubtabSwitcher() {
                 btn.style.color = 'var(--text-secondary)';
             }
         });
+        if (showWatchdogs && typeof window.loadSmartWatchdogsManager === 'function') {
+            window.loadSmartWatchdogsManager();
+        }
         try {
             localStorage.setItem('alerts_active_subtab', tabKey);
         } catch (e) {}
@@ -13683,13 +13689,151 @@ function setupAlertsSubtabSwitcher() {
         }
     });
 
+    if (typeof window.loadSmartWatchdogsManager === 'function') {
+        window.loadSmartWatchdogsManager(true);
+    }
+
     try {
         const saved = localStorage.getItem('alerts_active_subtab');
-        if (saved === 'digests' || saved === 'rules') {
+        if (saved === 'digests' || saved === 'rules' || saved === 'watchdogs') {
             activateTab(saved);
         }
     } catch (e) {}
 }
+
+window.openWatchdogsInCopilot = function () {
+    if (typeof window.aqCopilotSelectCat === 'function') {
+        window.aqCopilotSelectCat('watchdogs');
+    }
+    if (typeof window.aqCopilotOpenDrawer === 'function') {
+        window.aqCopilotOpenDrawer();
+    } else if (typeof window.openAiCopilotPanel === 'function') {
+        window.openAiCopilotPanel();
+    } else {
+        const fab = document.getElementById('aq-cp-fab');
+        if (fab) fab.click();
+    }
+};
+
+window.loadSmartWatchdogsManager = async function (countOnly = false) {
+    const listEl = document.getElementById('watchdogs-manager-list');
+    const pillEl = document.getElementById('alerts-watchdogs-count-pill');
+    const logsWrap = document.getElementById('watchdogs-recent-logs');
+    const logsEl = document.getElementById('watchdogs-recent-logs-list');
+    try {
+        const resp = await fetch('/api/copilot/watchdogs');
+        const data = await resp.json();
+        const items = Array.isArray(data.watchdogs) ? data.watchdogs : [];
+        const activeCount = items.filter(w => w.is_active).length;
+        if (pillEl) pillEl.textContent = String(activeCount);
+        if (countOnly || !listEl) return;
+
+        if (!items.length) {
+            listEl.innerHTML = `<div style="padding: 16px; border-radius: 10px; border: 1px dashed rgba(148,163,184,0.3); text-align: center; color: var(--text-secondary); font-size: 13px;">
+                No AI Watchdogs created yet. Click <b>✨ Create in Ask AI</b> above to pick from 108 templates or type any custom rule.
+            </div>`;
+        } else {
+            const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+            listEl.innerHTML = items.map(w => {
+                const condPills = Object.entries(w.conditions || {}).map(([k, v]) =>
+                    `<span style="padding: 2px 7px; border-radius: 6px; font-size: 11px; font-family: monospace; background: rgba(56,189,248,0.12); border: 1px solid rgba(56,189,248,0.3); color: #7dd3fc;">${esc(k)}: ${esc(v)}</span>`
+                ).join(' ');
+                const symsBadge = (w.symbols && w.symbols.length) ? ` · ${esc(w.symbols.join(', '))}` : '';
+                const statusBadge = w.is_active
+                    ? `<span style="padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; background: rgba(16,185,129,0.16); color: #34d399; border: 1px solid rgba(16,185,129,0.35);">ACTIVE</span>`
+                    : `<span style="padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; background: rgba(148,163,184,0.16); color: #94a3b8; border: 1px solid rgba(148,163,184,0.3);">PAUSED</span>`;
+                const lastTrig = w.last_triggered_at ? `Last triggered: ${esc(w.last_triggered_at)}` : 'Never triggered yet';
+                const toggleAction = w.is_active ? 'pause' : 'resume';
+                const toggleLbl = w.is_active ? '⏸ Pause' : '▶ Resume';
+                return `
+                <div style="padding: 12px 14px; border-radius: 10px; border: 1px solid var(--border-glass, rgba(255,255,255,0.1)); background: rgba(255,255,255,0.02); display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 10px;">
+                    <div style="flex: 1 1 280px;">
+                        <div style="display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 6px;">
+                            <span style="font-size: 14px; font-weight: 700; color: var(--text-primary);">${esc(w.name)}</span>
+                            ${statusBadge}
+                            <span style="font-size: 11px; font-family: monospace; color: var(--text-secondary);">ID: ${esc(w.id)}</span>
+                        </div>
+                        <div style="font-size: 12px; color: var(--text-secondary); margin-bottom: 6px;">
+                            Scope: <b style="color: #cbd5e1;">${esc(w.scope)}</b>${symsBadge} · Cooldown: <b>${esc(w.cooldown_hours)}h</b> · WhatsApp: <b>${w.notify_whatsapp ? 'ON' : 'OFF'}</b>
+                        </div>
+                        <div style="display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 6px;">${condPills}</div>
+                        <div style="font-size: 11.5px; color: var(--text-muted, #94a3b8);">${lastTrig}</div>
+                    </div>
+                    <div style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center;">
+                        <button type="button" class="btn-secondary" onclick="window.runSmartWatchdogNow('${esc(w.id)}', true)" style="font-size: 12px; padding: 5px 10px; height: auto;">🧪 Test</button>
+                        <button type="button" class="btn-secondary" onclick="window.toggleSmartWatchdog('${esc(w.id)}', '${toggleAction}')" style="font-size: 12px; padding: 5px 10px; height: auto;">${toggleLbl}</button>
+                        <button type="button" class="btn-secondary" onclick="window.deleteSmartWatchdog('${esc(w.id)}', '${esc(w.name)}')" style="font-size: 12px; padding: 5px 10px; height: auto; border-color: rgba(239,68,68,0.45); color: #f87171;">🗑 Delete</button>
+                    </div>
+                </div>`;
+            }).join('');
+        }
+
+        const logs = Array.isArray(data.recent_triggers) ? data.recent_triggers : [];
+        if (logsWrap && logsEl) {
+            if (logs.length) {
+                logsWrap.style.display = 'block';
+                logsEl.innerHTML = logs.slice(0, 8).map(l => `
+                    <div style="padding: 8px 10px; border-radius: 8px; background: rgba(255,255,255,0.02); border: 1px solid var(--border-glass); font-size: 12px;">
+                        <b>${l.triggered_at}</b> · Watchdog <code>${l.watchdog_id}</code> · Matched: <b>${(l.matched_symbols || []).join(', ') || 'None'}</b> · WhatsApp: ${l.whatsapp_sent ? '✅ Sent' : '—'}
+                    </div>
+                `).join('');
+            } else {
+                logsWrap.style.display = 'none';
+            }
+        }
+    } catch (err) {
+        if (listEl) listEl.innerHTML = `<div style="color:#f87171; font-size:12.5px;">Failed to load watchdogs: ${err.message}</div>`;
+    }
+};
+
+window.runSmartWatchdogNow = async function (watchdogId, dryRun = true) {
+    const banner = document.getElementById('watchdogs-run-banner');
+    if (banner) {
+        banner.style.display = 'block';
+        banner.textContent = 'Running watchdog evaluation...';
+    }
+    try {
+        const qs = new URLSearchParams({ dry_run: String(!!dryRun) });
+        if (watchdogId) qs.set('watchdog_id', watchdogId);
+        const resp = await fetch(`/api/copilot/watchdogs/run?${qs.toString()}`, { method: 'POST' });
+        const res = await resp.json();
+        const results = Array.isArray(res.results) ? res.results : [];
+        const matched = results.filter(r => Array.isArray(r.matches) && r.matches.length > 0);
+        if (banner) {
+            if (!results.length) {
+                banner.textContent = 'No active watchdogs to evaluate.';
+            } else if (!matched.length) {
+                banner.textContent = `Evaluated ${results.length} watchdog(s) — 0 symbols currently matched.`;
+            } else {
+                banner.innerHTML = matched.map(r =>
+                    `<b>${r.name}</b> matched (${r.matches.length}): <b>${r.matches.map(m => m.symbol).join(', ')}</b>`
+                ).join('<br>');
+            }
+        }
+        window.loadSmartWatchdogsManager();
+    } catch (err) {
+        if (banner) banner.textContent = `Watchdog run failed: ${err.message}`;
+    }
+};
+
+window.toggleSmartWatchdog = async function (watchdogId, action) {
+    try {
+        await fetch(`/api/copilot/watchdogs/${encodeURIComponent(watchdogId)}/${encodeURIComponent(action)}`, { method: 'POST' });
+        window.loadSmartWatchdogsManager();
+    } catch (err) {
+        alert(`Failed to ${action} watchdog: ${err.message}`);
+    }
+};
+
+window.deleteSmartWatchdog = async function (watchdogId, name) {
+    if (!confirm(`Delete watchdog "${name}" (${watchdogId})?`)) return;
+    try {
+        await fetch(`/api/copilot/watchdogs/${encodeURIComponent(watchdogId)}`, { method: 'DELETE' });
+        window.loadSmartWatchdogsManager();
+    } catch (err) {
+        alert(`Failed to delete watchdog: ${err.message}`);
+    }
+};
 
 function applyScreenerDigestDataToUI(data) {
     if (!data) return;

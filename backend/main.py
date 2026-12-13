@@ -23980,10 +23980,36 @@ async def copilot_export_pdf_endpoint(data: CopilotExportPDFRequest):
         raise HTTPException(status_code=500, detail=f"PDF export error: {str(e)}")
 
 
+@app.get("/api/copilot/watchdogs")
+async def copilot_list_watchdogs_endpoint():
+    from backend.watchdog_engine import list_watchdogs
+    return await asyncio.to_thread(list_watchdogs, 50)
+
+
+@app.post("/api/copilot/watchdogs/{watchdog_id}/{action}")
+async def copilot_toggle_watchdog_endpoint(watchdog_id: str, action: str):
+    from backend.watchdog_engine import update_watchdog_status
+    if action not in ("pause", "resume"):
+        raise HTTPException(status_code=400, detail="Action must be 'pause' or 'resume'.")
+    res = await asyncio.to_thread(update_watchdog_status, watchdog_id, action)
+    if "error" in res:
+        raise HTTPException(status_code=404, detail=res["error"])
+    return res
+
+
+@app.delete("/api/copilot/watchdogs/{watchdog_id}")
+async def copilot_delete_watchdog_endpoint(watchdog_id: str):
+    from backend.watchdog_engine import update_watchdog_status
+    res = await asyncio.to_thread(update_watchdog_status, watchdog_id, "delete")
+    if "error" in res:
+        raise HTTPException(status_code=404, detail=res["error"])
+    return res
+
+
 @app.post("/api/copilot/watchdogs/run")
-async def copilot_run_watchdogs_endpoint(dry_run: bool = True):
+async def copilot_run_watchdogs_endpoint(dry_run: bool = True, watchdog_id: Optional[str] = None):
     from backend.watchdog_engine import run_smart_watchdogs
-    return await asyncio.to_thread(run_smart_watchdogs, dry_run, None)
+    return await asyncio.to_thread(run_smart_watchdogs, dry_run, watchdog_id)
 
 
 static_dir = os.path.join(os.path.dirname(__file__), "static")
