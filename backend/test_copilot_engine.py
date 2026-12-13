@@ -543,5 +543,60 @@ def test_smart_watchdogs_expanded_vocabulary(monkeypatch, tmp_path):
     assert by_id[w2["id"]]["matches"][0]["symbol"] == "KPITTECH"
 
 
+def test_battleground_v2_auto_peers_and_pillar_winners(monkeypatch, tmp_path):
+    import json
+    import sqlite3
+    from contextlib import contextmanager
+    import backend.agent as agent_mod
+    import backend.main as main_mod
+    import backend.mcp_server as mcp_mod
+
+    db_file = tmp_path / "test_bg_v2.db"
+    conn = sqlite3.connect(db_file)
+    conn.row_factory = sqlite3.Row
+    conn.execute("CREATE TABLE cached_profiles (symbol TEXT PRIMARY KEY, profile_json TEXT)")
+    conn.execute(
+        "INSERT INTO cached_profiles VALUES (?, ?)",
+        ("POLYCAB.NS", json.dumps({"sector": "Cables", "peers": ["KEI", "FINCABLES"]})),
+    )
+    conn.commit()
+    conn.close()
+
+    @contextmanager
+    def _fake_db():
+        c = sqlite3.connect(db_file)
+        c.row_factory = sqlite3.Row
+        try:
+            yield c
+        finally:
+            c.close()
+
+    async def _fake_compare(tickers="", generate_thesis=False):
+        return {"comparison": [{"symbol": s} for s in tickers.split(",")]}
+
+    monkeypatch.setattr(agent_mod, "get_db", _fake_db)
+    monkeypatch.setattr(main_mod, "compare_rivals", _fake_compare)
+
+    fake_profiles = {
+        "POLYCAB": {"cmp": 7400, "roce": 28.0, "margin_of_safety_pct": 12.0, "pe_matrix": {"current_pe": 42}},
+        "KEI": {"cmp": 4200, "roce": 24.0, "margin_of_safety_pct": 18.0, "pe_matrix": {"current_pe": 38}},
+        "FINCABLES": {"cmp": 1100, "roce": 19.0, "margin_of_safety_pct": 25.0, "pe_matrix": {"current_pe": 25}},
+    }
+    monkeypatch.setattr(mcp_mod, "get_stock_profile_summary", lambda s: fake_profiles.get(s, {}))
+    monkeypatch.setattr(mcp_mod, "get_reverse_dcf", lambda s: {"implied_5y_growth_pct": 14.0, "cfo_pat_ratio_pct": 95.0})
+    monkeypatch.setattr(mcp_mod, "get_vsa_and_delivery_audit", lambda s: {"signal": "ACCUMULATION", "delivery_pct": 62.0 if s == "KEI" else 48.0})
+    monkeypatch.setattr(mcp_mod, "get_returns_and_drawdown", lambda s, period="5y": {"drawdown": {"max_drawdown_pct": -22.0 if s == "POLYCAB" else -35.0}, "returns": {"cagr_pct": 35.0 if s == "POLYCAB" else 28.0}})
+
+    out = mcp_mod.compare_stocks_battleground("POLYCAB")
+    assert out["auto_peers_used"] is True
+    assert out["tickers"] == ["POLYCAB", "KEI", "FINCABLES"]
+    assert len(out["deep_metrics"]) == 3
+    assert out["pillar_winners"]["valuation_mos_winner"] == "FINCABLES"
+    assert out["pillar_winners"]["quality_roce_winner"] == "POLYCAB"
+    assert out["pillar_winners"]["delivery_accumulation_winner"] == "KEI"
+    assert out["pillar_winners"]["lowest_5y_drawdown_winner"] == "POLYCAB"
+    assert out["pillar_winners"]["highest_5y_cagr_winner"] == "POLYCAB"
+
+
 
 

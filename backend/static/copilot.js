@@ -27,7 +27,7 @@
       { slash: "/portfolio_rebalance_check", title: "/portfolio_rebalance_check", desc: "Audit overvaluation, quality flags & Bottom-Up rotation ideas", prompt: "Run audit_portfolio_health() and run_quant_screener(strategy='bottom_up', style='all', limit=10) to flag overvalued/weak holdings and rotation candidates." },
       { slash: "/idea_hunter", title: "/idea_hunter", desc: "Sector leaders + Multi-Confluence + Early FII Smart Money", prompt: "Run get_sector_radar(limit_per_sector=3), run_quant_screener(strategy='hybrid', style='all', limit=15), run_11_quant_screener(screener='multi_confluence', limit=10), and get_smart_money_fii_dii(mode='fii', opportunity_filter='EARLY', limit=15)." },
       { slash: "/pre_trade_sanity_check", title: "/pre_trade_sanity_check", desc: "TradePsych + 11-Screeners + Reverse DCF + VSA for {SYM}", prompt: "Run check_trade_psychology(symbol='{SYM}', action='BUY', horizon='swing'), get_11_screener_status(symbol='{SYM}'), get_reverse_dcf(symbol='{SYM}'), and get_vsa_and_delivery_audit(symbol='{SYM}')." },
-      { slash: "/compare_rivals", title: "/compare_rivals", desc: "Head-to-head Battleground + Reverse DCF + 5Y CAGR vs peers", prompt: "Run compare_stocks_battleground(symbols='{SYM},KEI,FINCABLES') and check get_reverse_dcf and get_returns_and_drawdown for each." },
+      { slash: "/compare_rivals", title: "/compare_rivals", desc: "Head-to-head Battleground v2 for {SYM} vs auto-discovered peers", prompt: "Run compare_stocks_battleground(symbols='{SYM}') to auto-discover sector peers and deliver the full Battleground Showdown Scorecard, Pillar Winners, and Swing vs 3-5Y Verdict." },
       { slash: "/tax_and_events_review", title: "/tax_and_events_review", desc: "STCG/LTCG tax harvesting, Fuzzy Swaps, 30D events & alerts", prompt: "Run get_portfolio_tax_and_swaps(include_transactions=False), get_events_and_earnings(days=30), and get_alerts_summary()." },
       { slash: "/smart_money_breakouts", title: "/smart_money_breakouts", desc: "FII/DII accumulation overlapping with VCP & Confluence setups", prompt: "Run get_smart_money_fii_dii(mode='both', opportunity_filter='ALL', limit=25), run_11_quant_screener(screener='vcp', limit=15), and get_confluence_story_and_setups(limit=5)." },
       { slash: "/oversold_quality_hunt", title: "/oversold_quality_hunt", desc: "Oversold RSI < 35 scan + Contra screener + Reverse DCF check", prompt: "Run run_nl_rule_scanner(condition_type='RSI', operator='<', value='35', universe='all', limit=15) and run_quant_screener(strategy='bottom_up', style='contra', limit=15), then check get_reverse_dcf on top 3." },
@@ -77,7 +77,7 @@
       { title: "Working Capital & Efficiency Audit", desc: "Debtor days, inventory days, cash conversion & ROCE trend for {SYM}", prompt: "Fetch get_stock_financials_screener('{SYM}', section='ratios', live_refresh=True) and summarize working capital days, debtor days, and ROCE trajectory." },
     ],
     compare: [
-      { title: "Rival Battleground Showdown", desc: "Head-to-head Battleground, Reverse DCF & 5Y returns vs peers", prompt: "Run compare_stocks_battleground('{SYM},KEI,FINCABLES'), plus get_reverse_dcf and get_returns_and_drawdown on the top 2." },
+      { title: "Rival Battleground Showdown", desc: "Head-to-head Battleground v2 vs auto-discovered sector peers for {SYM}", prompt: "Run compare_stocks_battleground('{SYM}') and deliver the full Scorecard, Pillar Winners, and Swing vs Long-Term Verdict." },
       { title: "Peer Valuation Spread", desc: "Pull Screener.in peers for {SYM} & benchmark top 3 side-by-side", prompt: "Fetch get_stock_financials_screener('{SYM}', section='all', live_refresh=True) for its peers, then run compare_stocks_battleground on the top 3 peers." },
       { title: "Lagging Sector Exit Audit", desc: "Find weakest sectors, check held exposure & run TradePsych SELL", prompt: "Check get_sector_radar() for the weakest sectors, see which of my holdings sit in lagging sectors, and audit them with check_trade_psychology(action='SELL')." },
       { title: "52W High Breakouts vs DCF", desc: "Check 52W high breakout leaders for valuation safety", prompt: "Take the Near 52W High leaders from run_technical_scans() and run get_reverse_dcf on the top 5." },
@@ -87,7 +87,7 @@
       { title: "Volume Shockers + VSA", desc: "Verify today's top volume shockers for genuine delivery accumulation", prompt: "Take the top 5 volume shockers from run_technical_scans() and run get_vsa_and_delivery_audit on each to separate real accumulation from churn." },
       { title: "Battleground: Top 3 Confluence", desc: "Compare the top 3 Multi-Confluence setups side-by-side", prompt: "Run get_confluence_story_and_setups(limit=3) and run compare_stocks_battleground on those 3 symbols." },
       { title: "Sector Rotation: IT vs Pharma vs Auto", desc: "Compare relative strength across defensive vs cyclical sectors", prompt: "Run get_sector_radar(limit_per_sector=3) and summarize 1W, 1M, 3M, and 1Y rotation trends." },
-      { title: "All-Weather Winner (Fund + Tech + Val)", desc: "Battleground + 11-Screener + Reverse DCF winner among peers", prompt: "Run compare_stocks_battleground('{SYM},KEI,FINCABLES'), get_11_screener_status, and get_reverse_dcf on each to pick the best all-weather stock." },
+      { title: "All-Weather Winner (Fund + Tech + Val)", desc: "Battleground v2 + 11-Screener + Reverse DCF winner among {SYM} peers", prompt: "Run compare_stocks_battleground('{SYM}') and get_11_screener_status on the top 2 contenders to pick the best all-weather stock." },
     ],
     tax: [
       { title: "Tax Harvest + Fuzzy Swaps", desc: "STCG/LTCG tax liability, harvestable losses & rotation ideas", prompt: "Run audit_portfolio_health() and get_portfolio_tax_and_swaps(include_transactions=False) to match risk-flag holdings with tax-loss harvesting and Fuzzy Swaps." },
@@ -291,7 +291,7 @@
       { slash: "/movers", title: "Market Movers (get_market_movers)", desc: "Today's top gainers, losers, indices & breadth", prompt: "Fetch today's market movers, indices, and breadth via get_market_movers()." },
       { slash: "/sector_radar", title: "Sector Radar (get_sector_radar)", desc: "Sector 1D/1M/3M/1Y rankings & leading constituent stocks", prompt: "Run get_sector_radar(limit_per_sector=5) and rank the strongest and weakest sectors." },
       { slash: "/ipo", title: "IPO Tracker (get_ipo_tracker)", desc: "Upcoming/bidding-open IPOs & 12-month post-listing tracker", prompt: "Run get_ipo_tracker(include_upcoming=True, limit=15) and highlight top GMP & buy-signal IPOs." },
-      { slash: "/battleground", title: "Battleground Compare (compare_stocks_battleground)", desc: "Side-by-side peer comparison for {SYM} vs rivals", prompt: "Run compare_stocks_battleground(symbols='{SYM},KEI,FINCABLES')." },
+      { slash: "/battleground", title: "Battleground v2 (compare_stocks_battleground)", desc: "Deep peer comparison (DCF, P/E bands, VSA, 5Y CAGR/DD) for {SYM}", prompt: "Run compare_stocks_battleground(symbols='{SYM}')." },
       { slash: "/events", title: "Events & Earnings (get_events_and_earnings)", desc: "30-day splits, dividends, buybacks & earnings calendar", prompt: "Run get_events_and_earnings(days=30) and summarize upcoming corporate actions & earnings." },
       { slash: "/catalysts", title: "Catalysts & News (get_stock_catalysts_and_news)", desc: "30-day material catalysts & sentiment score for {SYM}", prompt: "Run get_stock_catalysts_and_news for {SYM}." },
       { slash: "/returns", title: "Returns & Drawdown (get_returns_and_drawdown)", desc: "1Y RS vs Nifty 50, 5Y max drawdown & CAGR for {SYM}", prompt: "Run get_returns_and_drawdown(symbol='{SYM}', period='5y')." },
@@ -1305,6 +1305,20 @@
                 { label: "ApexScore", data: rows.map((r) => Number(r.final_score || r.score || 0)), backgroundColor: "#38bdf8", borderRadius: 4 },
                 { label: "ROCE %", data: rows.map((r) => Number(r.roce || r.roce_pct || 0)), backgroundColor: "#10b981", borderRadius: 4 },
                 { label: "P/E (x)", data: rows.map((r) => Number(r.pe || r.pe_ratio || 0)), backgroundColor: "#a855f7", borderRadius: 4 },
+              ],
+            },
+          });
+        }
+        if (Array.isArray(d.deep_metrics) && d.deep_metrics.length >= 2) {
+          specs.push({
+            title: "⚔️ Battleground Risk vs. Reward: 5Y CAGR %, Max DD % & DCF MoS %",
+            type: "bar",
+            data: {
+              labels: d.deep_metrics.map((m) => String(m.symbol || "").replace(/\.(NS|BO)$/i, "")),
+              datasets: [
+                { label: "5Y CAGR %", data: d.deep_metrics.map((m) => Number(m.cagr_5y_pct || 0)), backgroundColor: "#10b981", borderRadius: 4 },
+                { label: "DCF MoS %", data: d.deep_metrics.map((m) => Number(m.dcf_mos_pct || 0)), backgroundColor: "#38bdf8", borderRadius: 4 },
+                { label: "5Y Max DD %", data: d.deep_metrics.map((m) => -Math.abs(Number(m.max_drawdown_5y_pct || 0))), backgroundColor: "#ef4444", borderRadius: 4 },
               ],
             },
           });

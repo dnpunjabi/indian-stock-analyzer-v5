@@ -974,23 +974,151 @@ def run_rule_scan(
 @mcp.tool()
 def compare_stocks_battleground(symbols: str) -> Dict[str, Any]:
     """
-    Compares 2 to 5 Indian stocks head-to-head (Battleground) across fundamentals,
-    valuation, DCF, technicals, and ApexQuant composite scores.
-    Example: symbols='POLYCAB,KEI,FINCABLES'
+    Battleground v2: Compares 2 to 5 Indian stocks head-to-head (or auto-discovers
+    sector peers if only 1 symbol is provided, e.g. symbols='POLYCAB').
+    Combines compare_rivals with parallel Reverse DCF, P/E bands (1Y/3Y/5Y),
+    Stage/VSA/Delivery, FII flow, 5Y CAGR & Max Drawdown, and deterministic pillar winners.
     """
     with contextlib.redirect_stdout(sys.stderr):
         import asyncio
+        from concurrent.futures import ThreadPoolExecutor
+        from backend.agent import get_db
         from backend.main import compare_rivals
 
-        raw_list = [s.strip().upper() for s in (symbols or "").split(",") if s.strip()]
-        if len(raw_list) < 2:
-            return {"error": "Provide at least 2 comma-separated stock symbols (e.g., 'POLYCAB,KEI')."}
-        tickers_str = ",".join(raw_list[:5])
+        raw_list = [s.strip().upper().replace(".NS", "").replace(".BO", "") for s in (symbols or "").split(",") if s.strip()]
+        if not raw_list:
+            return {"error": "Provide at least 1 stock symbol (e.g., 'POLYCAB' or 'POLYCAB,KEI,FINCABLES')."}
+
+        # Auto-peer discovery when only 1 symbol is given
+        auto_peers_used = False
+        if len(raw_list) == 1:
+            base = raw_list[0]
+            discovered: List[str] = []
+            try:
+                with get_db() as conn:
+                    row = conn.execute(
+                        "SELECT profile_json FROM cached_profiles WHERE symbol IN (?, ?) LIMIT 1",
+                        (f"{base}.NS", base),
+                    ).fetchone()
+                    sector = ""
+                    if row and row["profile_json"]:
+                        pj = json.loads(row["profile_json"])
+                        sector = str(pj.get("sector") or (pj.get("fundamentals") or {}).get("sector") or "").strip()
+                        for peer in (pj.get("peers") or pj.get("peer_symbols") or []):
+                            psym = str(peer.get("symbol") if isinstance(peer, dict) else peer).strip().upper().replace(".NS", "").replace(".BO", "")
+                            if psym and psym != base and psym not in discovered:
+                                discovered.append(psym)
+                    if len(discovered) < 2 and sector:
+                        rows = conn.execute("SELECT symbol, profile_json FROM cached_profiles LIMIT 250").fetchall()
+                        for r in rows:
+                            csym = str(r["symbol"] or "").upper().replace(".NS", "").replace(".BO", "")
+                            if not csym or csym == base or csym in discovered:
+                                continue
+                            try:
+                                cpj = json.loads(r["profile_json"] or "{}")
+                                csec = str(cpj.get("sector") or (cpj.get("fundamentals") or {}).get("sector") or "").strip()
+                                if csec and csec.lower() == sector.lower():
+                                    discovered.append(csym)
+                                    if len(discovered) >= 3:
+                                        break
+                            except Exception:
+                                continue
+            except Exception:
+                pass
+            if discovered:
+                raw_list = [base] + discovered[:3]
+                auto_peers_used = True
+            else:
+                return {"error": f"Provide at least 2 comma-separated stock symbols (could not auto-discover peers for '{base}')."}
+
+        tickers_list = raw_list[:5]
+        tickers_str = ",".join(tickers_list)
         try:
             res = _unwrap_response(asyncio.run(compare_rivals(tickers=tickers_str, generate_thesis=False)))
-            return {"tickers": raw_list[:5], "comparison": res}
         except Exception as e:
             return {"error": f"Battleground comparison failed: {e}"}
+
+        def _enrich_contender(sym: str) -> Dict[str, Any]:
+            m: Dict[str, Any] = {"symbol": sym}
+            try:
+                prof = get_stock_profile_summary(sym) or {}
+                if isinstance(prof, dict) and not prof.get("error"):
+                    pm = prof.get("pe_matrix") or {}
+                    m.update({
+                        "cmp": prof.get("cmp"),
+                        "pe_ratio": pm.get("current_pe") or prof.get("pe_ratio"),
+                        "pe_1y_median": pm.get("pe_1y_median"),
+                        "pe_3y_median": pm.get("pe_3y_median"),
+                        "pe_5y_median": pm.get("pe_5y_median"),
+                        "sector_pe": pm.get("sector_pe"),
+                        "roce_pct": prof.get("roce"),
+                        "roe_pct": prof.get("roe"),
+                        "debt_to_equity": prof.get("debt_to_equity"),
+                        "dcf_mos_pct": prof.get("margin_of_safety_pct"),
+                        "piotroski_score": prof.get("piotroski_score"),
+                        "altman_z": prof.get("altman_z_score"),
+                        "stage": prof.get("stage"),
+                        "fii_delta_qoq": prof.get("fii_delta_qoq"),
+                    })
+            except Exception:
+                pass
+            try:
+                rdcf = get_reverse_dcf(sym) or {}
+                if isinstance(rdcf, dict) and not rdcf.get("error"):
+                    m["implied_5y_growth_pct"] = rdcf.get("implied_5y_growth_pct")
+                    m["historical_5y_growth_pct"] = rdcf.get("historical_5y_growth_pct")
+                    m["cfo_pat_ratio_pct"] = (rdcf.get("cash_realization") or {}).get("cfo_pat_ratio_pct") or rdcf.get("cfo_pat_ratio_pct")
+            except Exception:
+                pass
+            try:
+                vsa = get_vsa_and_delivery_audit(sym) or {}
+                if isinstance(vsa, dict) and not vsa.get("error"):
+                    m["vsa_signal"] = vsa.get("signal") or vsa.get("vsa_signal")
+                    m["delivery_pct"] = vsa.get("delivery_pct") or vsa.get("latest_delivery_pct")
+            except Exception:
+                pass
+            try:
+                ret = get_returns_and_drawdown(sym, period="5y") or {}
+                if isinstance(ret, dict) and not ret.get("error"):
+                    dd = ret.get("drawdown") or {}
+                    perf = ret.get("returns") or {}
+                    m["max_drawdown_5y_pct"] = dd.get("max_drawdown_pct")
+                    m["cagr_5y_pct"] = perf.get("cagr_pct") or perf.get("stock_cagr_pct")
+            except Exception:
+                pass
+            return m
+
+        deep_metrics: List[Dict[str, Any]] = []
+        with ThreadPoolExecutor(max_workers=min(5, len(tickers_list))) as ex:
+            deep_metrics = list(ex.map(_enrich_contender, tickers_list))
+
+        def _best_by(key: str, higher: bool = True, use_abs: bool = False) -> Optional[str]:
+            cands = []
+            for item in deep_metrics:
+                val = item.get(key)
+                if val is not None and isinstance(val, (int, float)):
+                    score = abs(float(val)) if use_abs else float(val)
+                    cands.append((score, item["symbol"]))
+            if not cands:
+                return None
+            cands.sort(key=lambda x: x[0], reverse=higher)
+            return cands[0][1]
+
+        pillar_winners = {
+            "valuation_mos_winner": _best_by("dcf_mos_pct", higher=True),
+            "quality_roce_winner": _best_by("roce_pct", higher=True),
+            "delivery_accumulation_winner": _best_by("delivery_pct", higher=True),
+            "lowest_5y_drawdown_winner": _best_by("max_drawdown_5y_pct", higher=False, use_abs=True),
+            "highest_5y_cagr_winner": _best_by("cagr_5y_pct", higher=True),
+        }
+
+        return {
+            "tickers": tickers_list,
+            "auto_peers_used": auto_peers_used,
+            "pillar_winners": pillar_winners,
+            "deep_metrics": deep_metrics,
+            "comparison": res,
+        }
 
 
 @mcp.tool()
