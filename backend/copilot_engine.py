@@ -668,13 +668,14 @@ def _call_gemini_with_tools(
     payload: Dict[str, Any] = {
         "systemInstruction": {"parts": [{"text": SYSTEM_PROMPT}]},
         "contents": contents,
-        "tools": [{"functionDeclarations": declarations}],
-        "toolConfig": {"functionCallingConfig": {"mode": "AUTO"}},
         "generationConfig": {
             "temperature": 0.15,
             "thinkingConfig": {"thinkingBudget": 0},
         },
     }
+    if declarations:
+        payload["tools"] = [{"functionDeclarations": declarations}]
+        payload["toolConfig"] = {"functionCallingConfig": {"mode": "AUTO"}}
 
     last_err = "Unknown Gemini error"
 
@@ -789,14 +790,25 @@ def run_copilot_chat(
     tools_used: List[Dict[str, Any]] = []
     scoped_decls = _prune_declarations(user_msg, declarations)
 
-    # Fast-Path: if explicit template/slash tool calls have full literal args, run them immediately and skip Step-1 LLM
+    # Fast-Path: if explicit template/slash tool calls have full literal args, run them immediately and skip Step-1 LLM.
+    # Pass results directly as grounded JSON context (avoids synthetic functionCall turns that require thought_signature).
     fast_calls = _extract_fastpath_calls(user_msg, callables)
     if fast_calls:
         _emit({"type": "status", "message": "Running explicit ApexQuant tools...", "step": 1})
-        used_items, fn_response_parts = _execute_tool_calls(fast_calls, callables, 1, _emit)
+        used_items, _ = _execute_tool_calls(fast_calls, callables, 1, _emit)
         tools_used.extend(used_items)
-        contents.append({"role": "model", "parts": [{"functionCall": fc} for fc in fast_calls]})
-        contents.append({"role": "user", "parts": fn_response_parts})
+        prefetched_blocks = [
+            f"Tool `{u['tool']}` (args={json.dumps(u['args'], default=str)}):\n{json.dumps(u['data'], default=str)}"
+            for u in used_items
+        ]
+        contents[-1]["parts"].append({
+            "text": (
+                "[Pre-fetched ApexQuant Tool Results — already executed deterministically. "
+                "Synthesize the grounded response directly from these results without calling tools again:]\n"
+                + "\n\n".join(prefetched_blocks)
+            )
+        })
+        scoped_decls = []
 
     for step in range(1, max_steps + 1):
         _emit({

@@ -977,18 +977,21 @@ def test_copilot_fastpath_parallel_pruning_and_cache(monkeypatch):
 
     monkeypatch.setattr(copilot, "_call_gemini_with_tools", _fake_gemini)
 
-    # 1. Explicit template prompt skips Step-1 LLM and sends 1 Gemini synthesis call with paired functionCall/functionResponse
+    # 1. Explicit template prompt skips Step-1 LLM and sends 1 Gemini synthesis call with grounded pre-fetched context (no synthetic functionCall)
     res1 = copilot.run_copilot_chat("Run get_dcf_valuation(symbol='JSWINFRA') and summarize.")
     assert res1["status"] == "success"
     assert res1["steps"] == 1
     assert len(gemini_calls) == 1
     assert res1["tools_used"][0]["tool"] == "get_dcf_valuation"
     sent_contents, sent_decls = gemini_calls[0]
-    assert sent_contents[-2]["role"] == "model"
-    assert sent_contents[-2]["parts"][0]["functionCall"]["name"] == "get_dcf_valuation"
     assert sent_contents[-1]["role"] == "user"
-    assert sent_contents[-1]["parts"][0]["functionResponse"]["name"] == "get_dcf_valuation"
-    assert len(sent_decls) < len(copilot.COPILOT_TOOL_NAMES)
+    assert any("Pre-fetched ApexQuant Tool Results" in p.get("text", "") for p in sent_contents[-1]["parts"])
+    assert sent_decls == []
+
+    # Also verify _prune_declarations narrows 41 tools for free-form DCF prompts
+    _, all_decls = copilot.build_tool_registry()
+    pruned = copilot._prune_declarations("What is the DCF intrinsic value and WACC for JSWINFRA?", all_decls)
+    assert len(pruned) < len(copilot.COPILOT_TOOL_NAMES)
 
     # 2. Repeat call hits 90s read-only cache
     res2 = copilot.run_copilot_chat("Run get_dcf_valuation(symbol='JSWINFRA') again.")
