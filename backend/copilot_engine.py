@@ -107,6 +107,7 @@ SYSTEM_PROMPT = (
     "10. At the very end of your final response, append a single hidden HTML comment line with 3 to 4 concise follow-up "
     "suggestions (<= 60 chars each): 1 plain-English 'Explain ... simply' question + 2-3 logical next-step drill-downs "
     "(never repeating tools already called in this turn). Format exactly as:\n"
+    "- Never output raw LaTeX commands or underscores like \\beta, R_f, K_e; use plain Unicode (β, Rf, Ke) instead.\n"
     "<!--FOLLOWUPS:[\"Explain this in simple terms\", \"Next logical step 1\", \"Next logical step 2\"]-->"
 )
 

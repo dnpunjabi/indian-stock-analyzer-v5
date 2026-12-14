@@ -38,7 +38,7 @@
       { slash: "/watch", title: "/watch", desc: "Create an Autonomous Multi-Condition AI Watchdog (Copilot → WhatsApp)", prompt: "Create an autonomous watchdog using create_smart_watchdog for my WATCHLIST where Stage == 2 and DCF Margin of Safety >= 15% and RSI <= 55, with WhatsApp notification enabled." },
       { slash: "/concall", title: "/concall", desc: "Auto-fetch latest Concall Transcript for {SYM} (₹ Cr) & check Reverse DCF", prompt: "Run analyze_company_filing(symbol='{SYM}', doc_type='concall') to summarize management guidance, capex, margins & risks in ₹ Cr, and cross-check with get_reverse_dcf('{SYM}')." },
       { slash: "/smc", title: "/smc", desc: "1Y Daily Price Chart + SMC Order Blocks, BOS/CHoCH, FVG & Breakouts for {SYM}", prompt: "Run get_smc_and_price_chart(symbol='{SYM}', period='1y', interval='1d') and summarize market structure (BOS/CHoCH), Order Blocks, FVGs, Trendline Breakouts, Support/Resistance & tactical entry/SL." },
-      { slash: "/dcf", title: "/dcf", desc: "Full Tripartite 5Y DCF Intrinsic Value, 4×4 Sensitivity Matrix & 1Y/3Y/5Y Targets for {SYM}", prompt: "Run get_dcf_valuation(symbol='{SYM}') and present the Cost of Capital breakdown, FY27E-FY31E Cash Flow Schedule, EV-to-Equity Bridge, 4x4 Sensitivity Matrix, Standard vs Reverse DCF Relationship, and Dual-Horizon Swing vs Long-Term Verdicts." },
+      { slash: "/dcf", title: "/dcf", desc: "Full Tripartite 5Y DCF Intrinsic Value, 4×4 Sensitivity Matrix & 1Y/3Y/5Y Targets for {SYM}", prompt: "Run get_dcf_valuation(symbol='{SYM}') and present the Cost of Capital breakdown, FY27E-FY31E Cash Flow Schedule, EV-to-Equity Bridge, 4x4 Sensitivity Matrix (showing both ₹ fair value and % upside/downside vs CMP in each cell), Standard vs Reverse DCF Relationship, and Dual-Horizon Swing vs Long-Term Verdicts." },
       { slash: "/reverse_dcf", title: "/reverse_dcf", desc: "5Y Reverse DCF Implied Growth, CFO/PAT Cash Realization & Bear/Base/Bull CAGRs for {SYM}", prompt: "Run get_reverse_dcf(symbol='{SYM}') and summarize Plain-English Verdict, Cash Quality, Dual Growth Hurdles, Bear/Base/Bull 5Y CAGRs, and Standard DCF vs Reverse DCF alignment." },
     ],
     morning: [
@@ -88,7 +88,7 @@
     dcf: [
       // --- INDIVIDUAL DCF & REVERSE DCF TEMPLATES (12) ---
       { sub: "individual", title: "Tripartite 5Y DCF Intrinsic Value", desc: "Full Cost of Capital, FY27E–FY31E FCFF/PV schedule, EV-to-Equity bridge & Gordon check for {SYM}", prompt: "Run get_dcf_valuation(symbol='{SYM}') and display the complete Cost of Capital breakdown, FY27E-FY31E Revenue/FCFF/PV schedule, EV-to-Equity bridge, Gordon 4.5% cross-check, and Base/Bear/Bull fair values." },
-      { sub: "individual", title: "4×4 WACC × Exit Multiple Matrix", desc: "Render the 4×4 DCF sensitivity heatmap and highlight base vs bull/bear cells for {SYM}", prompt: "Run get_dcf_valuation(symbol='{SYM}') focusing on the 4x4 WACC x Exit Multiple sensitivity_matrix_4x4 table with fair value and % upside/downside vs CMP for every cell." },
+      { sub: "individual", title: "4×4 WACC × Exit Multiple Matrix", desc: "Render the 4×4 DCF sensitivity heatmap and highlight base vs bull/bear cells for {SYM}", prompt: "Run get_dcf_valuation(symbol='{SYM}') focusing on the 4x4 WACC x Exit Multiple sensitivity_matrix_4x4 table, showing both ₹ fair value and (% upside/downside vs CMP) inside every cell." },
       { sub: "individual", title: "DCF Margin of Safety & Value Band", desc: "Bear Floor, Base Fair Value & Bull Longevity (30x–32x) corridor vs CMP for {SYM}", prompt: "Run get_dcf_valuation(symbol='{SYM}') and map where {SYM}'s CMP sits between Bear Floor, Base Fair Value, and Bull Longevity targets with exact Margin of Safety %." },
       { sub: "individual", title: "Dual-Horizon DCF Targets (1Y/3Y/5Y)", desc: "Swing (2–8W) entry/SL/T1/T2 + Long-Term (1–3Y) P/E glide-path targets & invalidation for {SYM}", prompt: "Run get_dcf_valuation(symbol='{SYM}') and present the Dual-Horizon Verdicts: Swing (2-8W) entry/SL/T1/T2/R:R alongside Long-Term 1Y, 3Y, 5Y forward targets and thesis invalidation rules." },
       { sub: "individual", title: "Custom WACC +2% & Exit Haircut Stress Test", desc: "Stress-test {SYM}'s intrinsic value with higher WACC (13.5%) and lower exit multiple (18x)", prompt: "Run get_dcf_valuation(symbol='{SYM}', wacc_override=13.5, exit_mult_override=18.0) and compare the stressed fair value against the base DCF intrinsic value." },
@@ -530,10 +530,17 @@
   ]);
 
   function cleanLatex(str) {
-    let s = String(str || "");
+    let s = String(str || "")
+      .replace(/\bR_f\b/g, "Rf")
+      .replace(/\bK_e\b/g, "Ke")
+      .replace(/\bK_d\b/g, "Kd");
     if (!/[\$\\]/.test(s)) return s;
     s = s
       .replace(/\\left([(\[|.])|\\right([)\]|.])/g, (_, o, c) => o || c || "")
+      .replace(/\\beta\b/g, "β")
+      .replace(/\\alpha\b/g, "α")
+      .replace(/\\sigma\b/g, "σ")
+      .replace(/\\Delta\b/g, "Δ")
       .replace(/\\rightarrow\b|\\to\b/g, "→")
       .replace(/\\leftarrow\b/g, "←")
       .replace(/\\times\b/g, "×")
