@@ -916,8 +916,7 @@ def run_copilot_chat(
         gem_kwargs: Dict[str, Any] = {"model": t_model, "timeout": t_timeout}
         if t_budget > 0:
             gem_kwargs["thinking_budget"] = t_budget
-        if on_event is not None and is_synth and "on_delta" in inspect.signature(_call_gemini_with_tools).parameters:
-            gem_kwargs["on_delta"] = lambda txt, _s=step: _emit({"type": "delta", "text": txt, "step": _s})
+        # Run atomic non-streaming synthesis so tables, ₹ currency symbols, and charts render completely without mid-stream truncation.
         resp_json = _call_gemini_with_tools(contents, scoped_decls, **gem_kwargs)
         actual_model = str(resp_json.get("_model_used") or "").strip() if isinstance(resp_json, dict) else ""
         full_label = f"{t_label} · {actual_model}" if actual_model else t_label

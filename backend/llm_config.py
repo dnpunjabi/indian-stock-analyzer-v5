@@ -641,6 +641,7 @@ def call_gemini_smart_stream(
                     resp = requests.post(url, json=req_no_think, timeout=(10, req_timeout), stream=True)
 
                 if resp.status_code == 200:
+                    resp.encoding = "utf-8"
                     text_chunks = []
                     fn_parts = []
                     for raw_line in resp.iter_lines(decode_unicode=True):

@@ -511,6 +511,13 @@
       [data-theme="light"] .aq-cp-thread-actions-menu,[data-mode="light"] .aq-cp-thread-actions-menu{background:#ffffff;border-color:#cbd5e1;box-shadow:0 10px 24px rgba(15,23,42,0.15);}
       [data-theme="light"] .aq-cp-thread-action-btn,[data-mode="light"] .aq-cp-thread-action-btn{color:#0f172a;}
       [data-theme="light"] .aq-cp-history-rename-input,[data-mode="light"] .aq-cp-history-rename-input{background:#f8fafc;color:#0f172a;}
+      .aq-cp-live-hdr{display:flex;align-items:center;gap:8px;font-size:12.5px;font-weight:700;color:#e2e8f0;}
+      .aq-cp-live-dot{width:8px;height:8px;border-radius:999px;background:#38bdf8;box-shadow:0 0 0 0 rgba(56,189,248,0.65);animation:aqCpPulse 1.5s infinite;}
+      @keyframes aqCpPulse{0%{box-shadow:0 0 0 0 rgba(56,189,248,0.65);}70%{box-shadow:0 0 0 7px rgba(56,189,248,0);}100%{box-shadow:0 0 0 0 rgba(56,189,248,0);}}
+      .aq-cp-skel-wrap{margin-top:10px;display:flex;flex-direction:column;gap:7px;}
+      .aq-cp-skel-line{height:10px;border-radius:6px;background:linear-gradient(90deg,rgba(148,163,184,0.14) 25%,rgba(56,189,248,0.22) 50%,rgba(148,163,184,0.14) 75%);background-size:200% 100%;animation:aqCpShimmer 1.4s infinite linear;}
+      @keyframes aqCpShimmer{0%{background-position:200% 0;}100%{background-position:-200% 0;}}
+      [data-theme="light"] .aq-cp-live-hdr,[data-mode="light"] .aq-cp-live-hdr{color:#0f172a;}
       @media (max-width:768px){
         .aq-cp-table-wrap{position:relative;overflow-x:auto;-webkit-overflow-scrolling:touch;}
         .aq-cp-table-wrap th:first-child,.aq-cp-table-wrap td:first-child{position:sticky;left:0;z-index:2;background:#0f172a;box-shadow:2px 0 6px rgba(0,0,0,0.28);}
@@ -600,11 +607,21 @@
         return `<span class="aq-cp-live-step ${s.ok ? "ok" : "err"}">${s.ok ? "✓" : "✕"} ${escHtml(lbl)}</span>`;
       })
       .join("");
+    const statusText = state.liveStatus || "Running ApexQuant tools...";
+    const isSynth = /synthesiz/i.test(statusText);
     const streamClean = stripPartialFollowups(state.liveStreamText);
-    const streamHtml = `<div class="aq-cp-md aq-cp-live-stream-md" style="margin-top:8px;${streamClean ? "" : "display:none;"}">${streamClean ? renderMarkdown(streamClean) : ""}</div>`;
+    const streamHtml = streamClean
+      ? `<div class="aq-cp-md aq-cp-live-stream-md" style="margin-top:8px;">${renderMarkdown(streamClean)}</div>`
+      : (isSynth || !stepsHtml
+          ? `<div class="aq-cp-skel-wrap" aria-hidden="true">
+               <div class="aq-cp-skel-line" style="width:92%;"></div>
+               <div class="aq-cp-skel-line" style="width:78%;"></div>
+               <div class="aq-cp-skel-line" style="width:56%;"></div>
+             </div>`
+          : "");
     return `<div class="aq-cp-msg-row assistant">
       <div class="aq-cp-bubble assistant loading">
-        <div class="aq-cp-live-status">⏳ ${escHtml(state.liveStatus || "Running ApexQuant tools...")}</div>
+        <div class="aq-cp-live-hdr"><span class="aq-cp-live-dot"></span><span>${escHtml(statusText)}</span></div>
         ${stepsHtml ? `<div class="aq-cp-live-steps">${stepsHtml}</div>` : ""}
         ${streamHtml}
       </div>
