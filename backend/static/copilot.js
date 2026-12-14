@@ -454,6 +454,9 @@
     threadId: `thr_${Date.now().toString(36)}`,
     threadsList: [],
     historyOpen: false,
+    historyMenuId: null,
+    renamingThreadId: null,
+    renameDraft: "",
     mobileSheetOpen: false,
     mobileCtxOpen: false,
     mobileMoreOpen: false,
@@ -493,6 +496,21 @@
       .aq-cp-mob-2row .aq-cp-mob-input{width:100%;min-height:24px;max-height:96px;border:none!important;background:transparent!important;padding:2px 4px!important;font-size:14px;outline:none;resize:none;}
       .aq-cp-mob-2row-bar{display:flex;align-items:center;justify-content:space-between;gap:6px;}
       .aq-cp-mob-2row-grp{display:flex;align-items:center;gap:6px;}
+      .aq-cp-history-item{position:relative;}
+      .aq-cp-history-item.pinned{border-left:2px solid #38bdf8;padding-left:6px;}
+      .aq-cp-history-more-btn{background:transparent;border:none;color:#94a3b8;cursor:pointer;font-size:15px;line-height:1;min-width:30px;min-height:30px;display:inline-flex;align-items:center;justify-content:center;border-radius:6px;flex-shrink:0;}
+      .aq-cp-history-more-btn:hover{background:rgba(148,163,184,0.16);color:#f8fafc;}
+      .aq-cp-thread-actions-menu{position:absolute;right:8px;top:calc(100% - 2px);min-width:142px;background:#0f172a;border:1px solid rgba(56,189,248,0.35);border-radius:10px;padding:4px;box-shadow:0 12px 28px rgba(0,0,0,0.5);z-index:10005;display:flex;flex-direction:column;gap:2px;}
+      .aq-cp-thread-action-btn{display:flex;align-items:center;gap:8px;width:100%;text-align:left;padding:7px 10px;border:none;border-radius:7px;background:transparent;color:#e2e8f0;font-size:12px;font-weight:600;cursor:pointer;}
+      .aq-cp-thread-action-btn:hover{background:rgba(56,189,248,0.14);}
+      .aq-cp-thread-action-btn.danger:hover{background:rgba(239,68,68,0.16);color:#f87171;}
+      .aq-cp-history-rename-row{display:flex;align-items:center;gap:4px;width:100%;}
+      .aq-cp-history-rename-input{flex:1;min-width:0;padding:4px 7px;border-radius:6px;border:1px solid #38bdf8;background:#020617;color:#f8fafc;font-size:12px;outline:none;}
+      .aq-cp-history-rename-act{background:rgba(56,189,248,0.16);border:1px solid rgba(56,189,248,0.35);color:#38bdf8;border-radius:6px;padding:4px 7px;font-size:11px;font-weight:700;cursor:pointer;}
+      .aq-cp-history-rename-act.cancel{background:transparent;border-color:rgba(148,163,184,0.28);color:#94a3b8;}
+      [data-theme="light"] .aq-cp-thread-actions-menu,[data-mode="light"] .aq-cp-thread-actions-menu{background:#ffffff;border-color:#cbd5e1;box-shadow:0 10px 24px rgba(15,23,42,0.15);}
+      [data-theme="light"] .aq-cp-thread-action-btn,[data-mode="light"] .aq-cp-thread-action-btn{color:#0f172a;}
+      [data-theme="light"] .aq-cp-history-rename-input,[data-mode="light"] .aq-cp-history-rename-input{background:#f8fafc;color:#0f172a;}
       @media (max-width:768px){
         .aq-cp-table-wrap{position:relative;overflow-x:auto;-webkit-overflow-scrolling:touch;}
         .aq-cp-table-wrap th:first-child,.aq-cp-table-wrap td:first-child{position:sticky;left:0;z-index:2;background:#0f172a;box-shadow:2px 0 6px rgba(0,0,0,0.28);}
@@ -1169,6 +1187,54 @@
         </div>`
       : `${msgsHtml}${state.loading ? buildLiveTickerHtml() : ""}`;
 
+  function renderHistoryMenuHtml(prefix, extraStyle) {
+    if (!state.historyOpen) return "";
+    const styleAttr = extraStyle ? ` style="${extraStyle}"` : "";
+    const rowsHtml = state.threadsList.length
+      ? state.threadsList
+          .map((t) => {
+            const tid = escHtml(t.id);
+            const isPinned = Number(t.is_pinned) === 1;
+            const isRenaming = state.renamingThreadId === t.id;
+            const menuOpen = state.historyMenuId === t.id;
+            const inputId = `${prefix}-rename-${t.id}`;
+            if (isRenaming) {
+              return `<div class="aq-cp-history-item ${t.id === state.threadId ? "active" : ""} ${isPinned ? "pinned" : ""}" onclick="event.stopPropagation()">
+                <div class="aq-cp-history-rename-row">
+                  <input type="text" class="aq-cp-history-rename-input" id="${escHtml(inputId)}" value="${escHtml(state.renameDraft)}" maxlength="80" oninput="window.aqCopilotRenameDraftInput(this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();window.aqCopilotCommitRename('${tid}','${escHtml(inputId)}');}else if(event.key==='Escape'){event.preventDefault();window.aqCopilotCancelRename();}" />
+                  <button type="button" class="aq-cp-history-rename-act" title="Save title" onclick="event.stopPropagation(); window.aqCopilotCommitRename('${tid}','${escHtml(inputId)}')">✓</button>
+                  <button type="button" class="aq-cp-history-rename-act cancel" title="Cancel" onclick="event.stopPropagation(); window.aqCopilotCancelRename()">✕</button>
+                </div>
+              </div>`;
+            }
+            return `<div class="aq-cp-history-item ${t.id === state.threadId ? "active" : ""} ${isPinned ? "pinned" : ""}" onclick="window.aqCopilotLoadThread('${tid}')">
+              <div style="min-width:0; flex:1;">
+                <div class="aq-cp-history-title">${isPinned ? "📌 " : ""}${escHtml(t.title)}</div>
+                <div class="aq-cp-history-meta">${t.active_symbol ? `${escHtml(t.active_symbol)} · ` : ""}${t.message_count || 0} msgs · ${escHtml(t.updated_at || "")}</div>
+              </div>
+              <button type="button" class="aq-cp-history-more-btn" title="Thread options" onclick="event.stopPropagation(); window.aqCopilotToggleThreadMenu('${tid}')">⋮</button>
+              ${menuOpen ? `
+                <div class="aq-cp-thread-actions-menu" onclick="event.stopPropagation()">
+                  <button type="button" class="aq-cp-thread-action-btn" onclick="window.aqCopilotTogglePin('${tid}')">${isPinned ? "📌 Unpin" : "📌 Pin"}</button>
+                  <button type="button" class="aq-cp-thread-action-btn" onclick="window.aqCopilotStartRename('${tid}','${escHtml(prefix)}')">✏️ Rename</button>
+                  <button type="button" class="aq-cp-thread-action-btn danger" onclick="window.aqCopilotDeleteThread('${tid}')">🗑️ Delete</button>
+                </div>
+              ` : ""}
+            </div>`;
+          })
+          .join("")
+      : `<div style="font-size:12px; color:#94a3b8; padding:8px;">No saved research threads yet. Ask a question to save automatically!</div>`;
+    return `
+      <div class="aq-cp-history-menu"${styleAttr} onclick="event.stopPropagation()">
+        <div class="aq-cp-history-hdr">
+          <span>Saved Research Threads</span>
+          <button type="button" class="aq-cp-history-del" onclick="window.aqCopilotToggleHistory('${escHtml(prefix)}')">✕</button>
+        </div>
+        ${rowsHtml}
+      </div>
+    `;
+  }
+
     root.innerHTML = `
       <div class="aq-cp-shell">
         <div class="aq-cp-mob-hdr">
@@ -1183,27 +1249,7 @@
             <button type="button" class="aq-cp-mob-pill close" onclick="window.closeApexCopilotDrawer && window.closeApexCopilotDrawer()" title="Close">✕</button>
           </div>
 
-          ${state.historyOpen ? `
-            <div class="aq-cp-history-menu" style="left:0; right:auto; top:42px;">
-              <div class="aq-cp-history-hdr">
-                <span>Saved Research Threads</span>
-                <button type="button" class="aq-cp-history-del" onclick="window.aqCopilotToggleHistory('${prefix}')">✕</button>
-              </div>
-              ${state.threadsList.length
-                ? state.threadsList
-                    .map(
-                      (t) => `<div class="aq-cp-history-item ${t.id === state.threadId ? "active" : ""}" onclick="window.aqCopilotLoadThread('${escHtml(t.id)}')">
-                        <div style="min-width:0; flex:1;">
-                          <div class="aq-cp-history-title">${escHtml(t.title)}</div>
-                          <div class="aq-cp-history-meta">${t.active_symbol ? `${escHtml(t.active_symbol)} · ` : ""}${t.message_count || 0} msgs · ${escHtml(t.updated_at || "")}</div>
-                        </div>
-                        <button type="button" class="aq-cp-history-del" onclick="event.stopPropagation(); window.aqCopilotDeleteThread('${escHtml(t.id)}')">🗑️</button>
-                      </div>`
-                    )
-                    .join("")
-                : `<div style="font-size:12px; color:#94a3b8; padding:8px;">No saved threads yet.</div>`}
-            </div>
-          ` : ""}
+          ${renderHistoryMenuHtml(prefix, "left:0; right:auto; top:42px;")}
 
           ${state.mobileMoreOpen ? `
             <div class="aq-cp-mob-more-menu">
@@ -1293,6 +1339,54 @@
     const inputEl = document.getElementById(`${prefix}-input`);
     const draftVal = inputEl ? inputEl.value : "";
 
+  function renderHistoryMenuHtml(prefix, extraStyle) {
+    if (!state.historyOpen) return "";
+    const styleAttr = extraStyle ? ` style="${extraStyle}"` : "";
+    const rowsHtml = state.threadsList.length
+      ? state.threadsList
+          .map((t) => {
+            const tid = escHtml(t.id);
+            const isPinned = Number(t.is_pinned) === 1;
+            const isRenaming = state.renamingThreadId === t.id;
+            const menuOpen = state.historyMenuId === t.id;
+            const inputId = `${prefix}-rename-${t.id}`;
+            if (isRenaming) {
+              return `<div class="aq-cp-history-item ${t.id === state.threadId ? "active" : ""} ${isPinned ? "pinned" : ""}" onclick="event.stopPropagation()">
+                <div class="aq-cp-history-rename-row">
+                  <input type="text" class="aq-cp-history-rename-input" id="${escHtml(inputId)}" value="${escHtml(state.renameDraft)}" maxlength="80" oninput="window.aqCopilotRenameDraftInput(this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();window.aqCopilotCommitRename('${tid}','${escHtml(inputId)}');}else if(event.key==='Escape'){event.preventDefault();window.aqCopilotCancelRename();}" />
+                  <button type="button" class="aq-cp-history-rename-act" title="Save title" onclick="event.stopPropagation(); window.aqCopilotCommitRename('${tid}','${escHtml(inputId)}')">✓</button>
+                  <button type="button" class="aq-cp-history-rename-act cancel" title="Cancel" onclick="event.stopPropagation(); window.aqCopilotCancelRename()">✕</button>
+                </div>
+              </div>`;
+            }
+            return `<div class="aq-cp-history-item ${t.id === state.threadId ? "active" : ""} ${isPinned ? "pinned" : ""}" onclick="window.aqCopilotLoadThread('${tid}')">
+              <div style="min-width:0; flex:1;">
+                <div class="aq-cp-history-title">${isPinned ? "📌 " : ""}${escHtml(t.title)}</div>
+                <div class="aq-cp-history-meta">${t.active_symbol ? `${escHtml(t.active_symbol)} · ` : ""}${t.message_count || 0} msgs · ${escHtml(t.updated_at || "")}</div>
+              </div>
+              <button type="button" class="aq-cp-history-more-btn" title="Thread options" onclick="event.stopPropagation(); window.aqCopilotToggleThreadMenu('${tid}')">⋮</button>
+              ${menuOpen ? `
+                <div class="aq-cp-thread-actions-menu" onclick="event.stopPropagation()">
+                  <button type="button" class="aq-cp-thread-action-btn" onclick="window.aqCopilotTogglePin('${tid}')">${isPinned ? "📌 Unpin" : "📌 Pin"}</button>
+                  <button type="button" class="aq-cp-thread-action-btn" onclick="window.aqCopilotStartRename('${tid}','${escHtml(prefix)}')">✏️ Rename</button>
+                  <button type="button" class="aq-cp-thread-action-btn danger" onclick="window.aqCopilotDeleteThread('${tid}')">🗑️ Delete</button>
+                </div>
+              ` : ""}
+            </div>`;
+          })
+          .join("")
+      : `<div style="font-size:12px; color:#94a3b8; padding:8px;">No saved research threads yet. Ask a question to save automatically!</div>`;
+    return `
+      <div class="aq-cp-history-menu"${styleAttr} onclick="event.stopPropagation()">
+        <div class="aq-cp-history-hdr">
+          <span>Saved Research Threads</span>
+          <button type="button" class="aq-cp-history-del" onclick="window.aqCopilotToggleHistory('${escHtml(prefix)}')">✕</button>
+        </div>
+        ${rowsHtml}
+      </div>
+    `;
+  }
+
     root.innerHTML = `
       <div class="aq-cp-shell">
         <div class="aq-cp-topbar">
@@ -1308,27 +1402,7 @@
             <button type="button" class="aq-cp-clear-btn" onclick="window.aqCopilotToggleTemplates()" title="Show/Hide workflow templates">${state.templatesCollapsed ? "📚 Templates ▾" : "📚 Hide Templates ▴"}</button>
             <div class="aq-cp-history-wrap">
               <button type="button" class="aq-cp-clear-btn" onclick="window.aqCopilotToggleHistory('${prefix}')" title="Saved Research Threads (SQLite)">🕒 History${state.threadsList.length ? ` (${state.threadsList.length})` : ""} ▾</button>
-              ${state.historyOpen ? `
-                <div class="aq-cp-history-menu">
-                  <div class="aq-cp-history-hdr">
-                    <span>Saved Research Threads</span>
-                    <button type="button" class="aq-cp-history-del" onclick="window.aqCopilotToggleHistory('${prefix}')">✕</button>
-                  </div>
-                  ${state.threadsList.length
-                    ? state.threadsList
-                        .map(
-                          (t) => `<div class="aq-cp-history-item ${t.id === state.threadId ? "active" : ""}" onclick="window.aqCopilotLoadThread('${escHtml(t.id)}')">
-                            <div style="min-width:0; flex:1;">
-                              <div class="aq-cp-history-title">${escHtml(t.title)}</div>
-                              <div class="aq-cp-history-meta">${t.active_symbol ? `${escHtml(t.active_symbol)} · ` : ""}${t.message_count || 0} msgs · ${escHtml(t.updated_at || "")}</div>
-                            </div>
-                            <button type="button" class="aq-cp-history-del" title="Delete thread" onclick="event.stopPropagation(); window.aqCopilotDeleteThread('${escHtml(t.id)}')">🗑️</button>
-                          </div>`
-                        )
-                        .join("")
-                    : `<div style="font-size:12px; color:#94a3b8; padding:8px;">No saved research threads yet. Ask a question to save automatically!</div>`}
-                </div>
-              ` : ""}
+              ${renderHistoryMenuHtml(prefix, "")}
             </div>
             <button type="button" class="aq-cp-clear-btn" onclick="window.aqCopilotExportMd()" title="Download chat as Markdown">⬇️ Export</button>
             <button type="button" class="aq-cp-clear-btn" onclick="window.aqCopilotClearChat()" title="Clear chat messages">🗑️ Clear</button>
@@ -2148,10 +2222,43 @@
     } catch (_e) {}
   }
 
+  function buildSmartThreadTitle(rawText, activeSymbol) {
+    const clean = String(rawText || "Research Thread").replace(/\s+/g, " ").trim();
+    const symMatch = clean.match(/symbol\s*=\s*['"]([A-Za-z0-9_.-]+)['"]/i) || clean.match(/\(\s*['"]([A-Za-z0-9_.-]{2,15})['"]\s*\)/);
+    const sym = ((symMatch && symMatch[1]) || activeSymbol || "").trim().toUpperCase();
+
+    const toolLabelMap = {
+      get_full_dossier_context: "Full Dossier",
+      get_dcf_valuation: "DCF Valuation",
+      get_reverse_dcf: "Reverse DCF",
+      get_stock_profile_summary: "Stock Profile",
+      get_vsa_and_delivery_audit: "VSA & Delivery",
+      get_smc_and_price_chart: "SMC & Price Chart",
+      analyze_company_filing: "Concall & Filings",
+      get_confluence_story_and_setups: "Confluence Setups",
+      get_smart_money_and_divergence: "Smart Money Audit",
+      audit_portfolio_health: "Portfolio Health",
+      compare_stocks_battleground: "Peer Comparison",
+    };
+
+    const toolMatch = clean.match(/^(?:Run|Compare|Audit|Analyze|Fetch)\s+([a-z0-9_]+)\s*\(/i);
+    if (toolMatch) {
+      const fn = toolMatch[1].toLowerCase();
+      const label = toolLabelMap[fn] || fn.replace(/^get_/, "").replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+      return (sym ? `${sym} — ${label}` : label).slice(0, 60);
+    }
+
+    if (/bull\s*vs\.?\s*bear/i.test(clean)) {
+      return (sym ? `${sym} — Bull vs. Bear Memo` : "Bull vs. Bear Memo").slice(0, 60);
+    }
+
+    return clean.slice(0, 60);
+  }
+
   async function syncThreadToServer() {
     const userMsgs = state.messages.filter((m) => m.role === "user");
     if (userMsgs.length === 0) return;
-    const title = String(userMsgs[0].text || "Research Thread").replace(/\s+/g, " ").trim().slice(0, 60);
+    const title = buildSmartThreadTitle(userMsgs[0].text, state.activeSymbol);
     try {
       const resp = await fetch("/api/copilot/threads", {
         method: "POST",
@@ -2171,7 +2278,87 @@
 
   window.aqCopilotToggleHistory = function () {
     state.historyOpen = !state.historyOpen;
-    if (state.historyOpen) loadThreadsFromServer();
+    if (!state.historyOpen) {
+      state.historyMenuId = null;
+      state.renamingThreadId = null;
+    } else {
+      loadThreadsFromServer();
+    }
+    renderAll();
+  };
+
+  window.aqCopilotToggleThreadMenu = function (threadId) {
+    state.historyMenuId = state.historyMenuId === threadId ? null : threadId;
+    state.renamingThreadId = null;
+    renderAll();
+  };
+
+  window.aqCopilotStartRename = function (threadId, prefix) {
+    const t = state.threadsList.find((x) => x.id === threadId);
+    state.renamingThreadId = threadId;
+    state.renameDraft = t ? t.title : "";
+    state.historyMenuId = null;
+    renderAll();
+    const focusInput = () => {
+      const el = document.getElementById(`${prefix || "tab"}-rename-${threadId}`);
+      if (el) {
+        el.focus();
+        el.select();
+      }
+    };
+    if (typeof requestAnimationFrame === "function") requestAnimationFrame(focusInput);
+    else setTimeout(focusInput, 0);
+  };
+
+  window.aqCopilotRenameDraftInput = function (val) {
+    state.renameDraft = val;
+  };
+
+  window.aqCopilotCancelRename = function () {
+    state.renamingThreadId = null;
+    state.renameDraft = "";
+    renderAll();
+  };
+
+  window.aqCopilotCommitRename = async function (threadId, inputElId) {
+    const el = inputElId ? document.getElementById(inputElId) : null;
+    const nextTitle = String((el ? el.value : state.renameDraft) || "").trim().slice(0, 80);
+    if (!nextTitle) {
+      window.aqCopilotCancelRename();
+      return;
+    }
+    try {
+      const resp = await fetch(`/api/copilot/threads/${encodeURIComponent(threadId)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title: nextTitle }),
+      });
+      if (resp.ok) {
+        const updated = await resp.json();
+        state.threadsList = state.threadsList.map((t) => (t.id === threadId ? { ...t, ...updated } : t));
+      }
+    } catch (_e) {}
+    state.renamingThreadId = null;
+    state.renameDraft = "";
+    renderAll();
+  };
+
+  window.aqCopilotTogglePin = async function (threadId) {
+    const cur = state.threadsList.find((x) => x.id === threadId);
+    if (!cur) return;
+    const nextPinned = !(Number(cur.is_pinned) === 1);
+    state.historyMenuId = null;
+    try {
+      const resp = await fetch(`/api/copilot/threads/${encodeURIComponent(threadId)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ is_pinned: nextPinned }),
+      });
+      if (resp.ok) {
+        await loadThreadsFromServer();
+        return;
+      }
+    } catch (_e) {}
     renderAll();
   };
 
@@ -2723,6 +2910,54 @@
 
     const prevInput = document.getElementById("aq-cp-spot-input");
     const draft = prevInput ? prevInput.value : "";
+
+  function renderHistoryMenuHtml(prefix, extraStyle) {
+    if (!state.historyOpen) return "";
+    const styleAttr = extraStyle ? ` style="${extraStyle}"` : "";
+    const rowsHtml = state.threadsList.length
+      ? state.threadsList
+          .map((t) => {
+            const tid = escHtml(t.id);
+            const isPinned = Number(t.is_pinned) === 1;
+            const isRenaming = state.renamingThreadId === t.id;
+            const menuOpen = state.historyMenuId === t.id;
+            const inputId = `${prefix}-rename-${t.id}`;
+            if (isRenaming) {
+              return `<div class="aq-cp-history-item ${t.id === state.threadId ? "active" : ""} ${isPinned ? "pinned" : ""}" onclick="event.stopPropagation()">
+                <div class="aq-cp-history-rename-row">
+                  <input type="text" class="aq-cp-history-rename-input" id="${escHtml(inputId)}" value="${escHtml(state.renameDraft)}" maxlength="80" oninput="window.aqCopilotRenameDraftInput(this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();window.aqCopilotCommitRename('${tid}','${escHtml(inputId)}');}else if(event.key==='Escape'){event.preventDefault();window.aqCopilotCancelRename();}" />
+                  <button type="button" class="aq-cp-history-rename-act" title="Save title" onclick="event.stopPropagation(); window.aqCopilotCommitRename('${tid}','${escHtml(inputId)}')">✓</button>
+                  <button type="button" class="aq-cp-history-rename-act cancel" title="Cancel" onclick="event.stopPropagation(); window.aqCopilotCancelRename()">✕</button>
+                </div>
+              </div>`;
+            }
+            return `<div class="aq-cp-history-item ${t.id === state.threadId ? "active" : ""} ${isPinned ? "pinned" : ""}" onclick="window.aqCopilotLoadThread('${tid}')">
+              <div style="min-width:0; flex:1;">
+                <div class="aq-cp-history-title">${isPinned ? "📌 " : ""}${escHtml(t.title)}</div>
+                <div class="aq-cp-history-meta">${t.active_symbol ? `${escHtml(t.active_symbol)} · ` : ""}${t.message_count || 0} msgs · ${escHtml(t.updated_at || "")}</div>
+              </div>
+              <button type="button" class="aq-cp-history-more-btn" title="Thread options" onclick="event.stopPropagation(); window.aqCopilotToggleThreadMenu('${tid}')">⋮</button>
+              ${menuOpen ? `
+                <div class="aq-cp-thread-actions-menu" onclick="event.stopPropagation()">
+                  <button type="button" class="aq-cp-thread-action-btn" onclick="window.aqCopilotTogglePin('${tid}')">${isPinned ? "📌 Unpin" : "📌 Pin"}</button>
+                  <button type="button" class="aq-cp-thread-action-btn" onclick="window.aqCopilotStartRename('${tid}','${escHtml(prefix)}')">✏️ Rename</button>
+                  <button type="button" class="aq-cp-thread-action-btn danger" onclick="window.aqCopilotDeleteThread('${tid}')">🗑️ Delete</button>
+                </div>
+              ` : ""}
+            </div>`;
+          })
+          .join("")
+      : `<div style="font-size:12px; color:#94a3b8; padding:8px;">No saved research threads yet. Ask a question to save automatically!</div>`;
+    return `
+      <div class="aq-cp-history-menu"${styleAttr} onclick="event.stopPropagation()">
+        <div class="aq-cp-history-hdr">
+          <span>Saved Research Threads</span>
+          <button type="button" class="aq-cp-history-del" onclick="window.aqCopilotToggleHistory('${escHtml(prefix)}')">✕</button>
+        </div>
+        ${rowsHtml}
+      </div>
+    `;
+  }
 
     root.innerHTML = `
       <div class="aq-cp-composer" style="position:relative;">

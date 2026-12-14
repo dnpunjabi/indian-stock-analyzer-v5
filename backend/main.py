@@ -23939,6 +23939,23 @@ async def copilot_save_thread_endpoint(data: CopilotThreadSaveRequest):
     )
 
 
+class CopilotThreadPatchRequest(BaseModel):
+    title: Optional[str] = None
+    is_pinned: Optional[bool] = None
+
+
+@app.patch("/api/copilot/threads/{thread_id}")
+async def copilot_patch_thread_endpoint(thread_id: str, data: CopilotThreadPatchRequest):
+    from backend.copilot_engine import update_copilot_thread
+    try:
+        updated = await asyncio.to_thread(update_copilot_thread, thread_id, data.title, data.is_pinned)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    if not updated:
+        raise HTTPException(status_code=404, detail="Thread not found")
+    return updated
+
+
 @app.delete("/api/copilot/threads/{thread_id}")
 async def copilot_delete_thread_endpoint(thread_id: str):
     from backend.copilot_engine import delete_copilot_thread

@@ -984,10 +984,17 @@ def _ensure_threads_table(conn: sqlite3.Connection) -> None:
             active_symbol TEXT,
             messages_json TEXT NOT NULL,
             message_count INTEGER NOT NULL DEFAULT 0,
-            updated_at TEXT NOT NULL
+            updated_at TEXT NOT NULL,
+            is_pinned INTEGER NOT NULL DEFAULT 0,
+            title_locked INTEGER NOT NULL DEFAULT 0
         )
         """
     )
+    cols = {row[1] for row in conn.execute("PRAGMA table_info(copilot_threads)").fetchall()}
+    if "is_pinned" not in cols:
+        conn.execute("ALTER TABLE copilot_threads ADD COLUMN is_pinned INTEGER NOT NULL DEFAULT 0")
+    if "title_locked" not in cols:
+        conn.execute("ALTER TABLE copilot_threads ADD COLUMN title_locked INTEGER NOT NULL DEFAULT 0")
 
 
 def save_copilot_thread(
@@ -1001,30 +1008,38 @@ def save_copilot_thread(
     trimmed_msgs = (messages or [])[-30:]
     payload_json = json.dumps(trimmed_msgs, default=str)
     now_str = _ist_now_str()
+    clean_sym = (active_symbol or "").strip().upper() or None
 
     os.makedirs(os.path.dirname(DATABASE_PATH), exist_ok=True)
     with sqlite3.connect(DATABASE_PATH, timeout=15.0) as conn:
+        conn.row_factory = sqlite3.Row
         _ensure_threads_table(conn)
         conn.execute(
             """
-            INSERT INTO copilot_threads (id, title, active_symbol, messages_json, message_count, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?)
+            INSERT INTO copilot_threads (id, title, active_symbol, messages_json, message_count, updated_at, is_pinned, title_locked)
+            VALUES (?, ?, ?, ?, ?, ?, 0, 0)
             ON CONFLICT(id) DO UPDATE SET
-                title = excluded.title,
+                title = CASE WHEN copilot_threads.title_locked = 1 THEN copilot_threads.title ELSE excluded.title END,
                 active_symbol = excluded.active_symbol,
                 messages_json = excluded.messages_json,
                 message_count = excluded.message_count,
                 updated_at = excluded.updated_at
             """,
-            (tid, clean_title, (active_symbol or "").strip().upper() or None, payload_json, len(trimmed_msgs), now_str),
+            (tid, clean_title, clean_sym, payload_json, len(trimmed_msgs), now_str),
         )
+        row = conn.execute(
+            "SELECT id, title, active_symbol, message_count, updated_at, COALESCE(is_pinned, 0) AS is_pinned, COALESCE(title_locked, 0) AS title_locked FROM copilot_threads WHERE id = ?",
+            (tid,),
+        ).fetchone()
         conn.commit()
-    return {
+    return dict(row) if row else {
         "id": tid,
         "title": clean_title,
-        "active_symbol": (active_symbol or "").strip().upper() or None,
+        "active_symbol": clean_sym,
         "message_count": len(trimmed_msgs),
         "updated_at": now_str,
+        "is_pinned": 0,
+        "title_locked": 0,
     }
 
 
@@ -1036,9 +1051,11 @@ def list_copilot_threads(limit: int = 20) -> List[Dict[str, Any]]:
         _ensure_threads_table(conn)
         rows = conn.execute(
             """
-            SELECT id, title, active_symbol, message_count, updated_at
+            SELECT id, title, active_symbol, message_count, updated_at,
+                   COALESCE(is_pinned, 0) AS is_pinned,
+                   COALESCE(title_locked, 0) AS title_locked
             FROM copilot_threads
-            ORDER BY updated_at DESC
+            ORDER BY COALESCE(is_pinned, 0) DESC, updated_at DESC
             LIMIT ?
             """,
             (max(1, min(limit, 50)),),
@@ -1053,7 +1070,7 @@ def get_copilot_thread(thread_id: str) -> Optional[Dict[str, Any]]:
         conn.row_factory = sqlite3.Row
         _ensure_threads_table(conn)
         row = conn.execute(
-            "SELECT id, title, active_symbol, messages_json, message_count, updated_at FROM copilot_threads WHERE id = ?",
+            "SELECT id, title, active_symbol, messages_json, message_count, updated_at, COALESCE(is_pinned, 0) AS is_pinned, COALESCE(title_locked, 0) AS title_locked FROM copilot_threads WHERE id = ?",
             (thread_id,),
         ).fetchone()
         if not row:
@@ -1064,6 +1081,42 @@ def get_copilot_thread(thread_id: str) -> Optional[Dict[str, Any]]:
         except Exception:
             d["messages"] = []
         return d
+
+
+def update_copilot_thread(
+    thread_id: str,
+    title: Optional[str] = None,
+    is_pinned: Optional[bool] = None,
+) -> Optional[Dict[str, Any]]:
+    if not os.path.exists(DATABASE_PATH):
+        return None
+    sets: List[str] = []
+    params: List[Any] = []
+    if title is not None:
+        clean_title = title.strip()[:80]
+        if not clean_title:
+            raise ValueError("Thread title cannot be empty")
+        sets.append("title = ?")
+        params.append(clean_title)
+        sets.append("title_locked = 1")
+    if is_pinned is not None:
+        sets.append("is_pinned = ?")
+        params.append(1 if is_pinned else 0)
+    if not sets:
+        return None
+    with sqlite3.connect(DATABASE_PATH, timeout=15.0) as conn:
+        conn.row_factory = sqlite3.Row
+        _ensure_threads_table(conn)
+        params.append(thread_id)
+        cur = conn.execute(f"UPDATE copilot_threads SET {', '.join(sets)} WHERE id = ?", params)
+        if cur.rowcount == 0:
+            return None
+        row = conn.execute(
+            "SELECT id, title, active_symbol, message_count, updated_at, COALESCE(is_pinned, 0) AS is_pinned, COALESCE(title_locked, 0) AS title_locked FROM copilot_threads WHERE id = ?",
+            (thread_id,),
+        ).fetchone()
+        conn.commit()
+        return dict(row) if row else None
 
 
 def delete_copilot_thread(thread_id: str) -> bool:
