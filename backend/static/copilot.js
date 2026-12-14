@@ -430,6 +430,13 @@
     activeWatchdogSub: "all",
     activeSmcSub: "all",
     activeDcfSub: "all",
+    thinkingMode: (function () {
+      try {
+        const v = localStorage.getItem("aq_cp_thinking_mode");
+        return (v === "fast" || v === "auto" || v === "expert" || v === "heavy") ? v : "fast";
+      } catch (_e) { return "fast"; }
+    })(),
+    thinkingMenuOpen: null,
     cardsCollapsed: false,
     pendingAttachment: null,
     uploadingAttachment: false,
@@ -453,6 +460,68 @@
     speakingIdx: null,
     activeSymbol: "",
     messages: loadSavedMessages(),
+  };
+
+  const THINKING_MODES = [
+    { id: "fast", icon: "⚡", label: "Fast", sub: "Instant replies (~3–6s, budget 0)" },
+    { id: "auto", icon: "✨", label: "Auto", sub: "Smart budget (0–2048t) by complexity" },
+    { id: "expert", icon: "🎯", label: "Expert", sub: "Deep reasoning (4096t) for debates" },
+    { id: "heavy", icon: "🔥", label: "Heavy", sub: "Max depth (8192t + Heavy model)" },
+  ];
+
+  function ensureThinkStyles() {
+    if (typeof document === "undefined" || document.getElementById("aq-cp-think-css")) return;
+    const st = document.createElement("style");
+    st.id = "aq-cp-think-css";
+    st.textContent = `
+      .aq-cp-think-wrap{position:relative;display:inline-flex;align-items:center;flex-shrink:0;}
+      .aq-cp-think-btn{display:inline-flex;align-items:center;gap:4px;padding:6px 10px;border-radius:999px;border:1px solid rgba(148,163,184,0.28);background:rgba(15,23,42,0.06);color:var(--text-primary,#e2e8f0);font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap;transition:all .15s;}
+      .aq-cp-think-btn:hover{border-color:#38bdf8;background:rgba(56,189,248,0.12);}
+      .aq-cp-think-btn.mode-auto{border-color:rgba(56,189,248,0.45);color:#38bdf8;}
+      .aq-cp-think-btn.mode-expert{border-color:rgba(168,85,247,0.5);color:#c084fc;}
+      .aq-cp-think-btn.mode-heavy{border-color:rgba(249,115,22,0.55);color:#fb923c;}
+      .aq-cp-think-menu{position:absolute;bottom:calc(100% + 8px);right:0;min-width:235px;background:#0f172a;border:1px solid rgba(148,163,184,0.25);border-radius:12px;padding:6px;box-shadow:0 12px 32px rgba(0,0,0,0.42);z-index:9999;display:flex;flex-direction:column;gap:3px;}
+      .aq-cp-think-opt{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;width:100%;text-align:left;padding:8px 10px;border-radius:8px;border:none;background:transparent;color:#f8fafc;cursor:pointer;}
+      .aq-cp-think-opt:hover,.aq-cp-think-opt.active{background:rgba(56,189,248,0.14);}
+      .aq-cp-think-opt-t{font-size:12.5px;font-weight:700;display:block;}
+      .aq-cp-think-opt-s{font-size:11px;color:#94a3b8;display:block;margin-top:1px;}
+      .aq-cp-think-badge{font-size:11px;padding:2px 8px;border-radius:999px;background:rgba(56,189,248,0.1);color:#38bdf8;border:1px solid rgba(56,189,248,0.25);margin-left:6px;}
+    `;
+    document.head.appendChild(st);
+  }
+
+  function buildThinkingSelectorHtml(prefix, compact) {
+    ensureThinkStyles();
+    const cur = THINKING_MODES.find((m) => m.id === state.thinkingMode) || THINKING_MODES[0];
+    const isOpen = state.thinkingMenuOpen === prefix;
+    const menuHtml = isOpen
+      ? `<div class="aq-cp-think-menu" onclick="event.stopPropagation()">${THINKING_MODES.map((m) => `
+          <button type="button" class="aq-cp-think-opt ${m.id === cur.id ? "active" : ""}" onclick="window.aqCopilotSelectThinkMode('${m.id}')">
+            <span>
+              <span class="aq-cp-think-opt-t">${m.icon} ${escHtml(m.label)}</span>
+              <span class="aq-cp-think-opt-s">${escHtml(m.sub)}</span>
+            </span>
+            <span>${m.id === cur.id ? "✓" : ""}</span>
+          </button>`).join("")}</div>`
+      : "";
+    const btnLabel = compact ? `${cur.icon}` : `${cur.icon} ${escHtml(cur.label)} ▾`;
+    return `<div class="aq-cp-think-wrap" onclick="event.stopPropagation()">${menuHtml}<button type="button" class="aq-cp-think-btn mode-${escHtml(cur.id)}" onclick="window.aqCopilotToggleThinkMenu('${prefix}')" title="Thinking Mode: ${escHtml(cur.label)} — ${escHtml(cur.sub)}">${btnLabel}</button></div>`;
+  }
+
+  window.aqCopilotToggleThinkMenu = function (prefix) {
+    state.thinkingMenuOpen = state.thinkingMenuOpen === prefix ? null : prefix;
+    if (prefix === "spot") renderSpotlight();
+    else renderAll();
+  };
+
+  window.aqCopilotSelectThinkMode = function (modeId) {
+    if (modeId === "fast" || modeId === "auto" || modeId === "expert" || modeId === "heavy") {
+      state.thinkingMode = modeId;
+      try { localStorage.setItem("aq_cp_thinking_mode", modeId); } catch (_e) {}
+    }
+    state.thinkingMenuOpen = null;
+    if (state.spotlightOpen) renderSpotlight();
+    renderAll();
   };
 
   function isMobileView() {
@@ -937,10 +1006,11 @@
             .join("");
           const rawJson = tools.length ? escHtml(JSON.stringify(tools, null, 2)) : "";
           const evHtml = tools.length ? buildEvidenceHtml(tools) : "";
+          const thinkBadgeHtml = m.thinking_label ? `<span class="aq-cp-think-badge">${escHtml(m.thinking_label)}</span>` : "";
           toolsHtml = `
             <div class="aq-cp-provenance">
               ${groundHtml}
-              ${tools.length ? `<div class="aq-cp-provenance-pills"><span class="aq-cp-prov-lbl">Tools Used:</span>${pills}</div>` : ""}
+              ${tools.length ? `<div class="aq-cp-provenance-pills"><span class="aq-cp-prov-lbl">Tools Used:</span>${pills}${thinkBadgeHtml}</div>` : ""}
               ${tools.length ? `<div id="${evId}" class="aq-cp-ev-drawer">${evHtml}</div>` : ""}
               ${tools.length ? `<pre id="${rawId}" class="aq-cp-raw-pre">${rawJson}</pre>` : ""}
             </div>`;
@@ -1114,6 +1184,7 @@
           <button type="button" class="aq-cp-mob-zap" onclick="window.aqCopilotToggleMobSheet(true)" title="Browse Prompts & /Slash">⚡</button>
           <button type="button" class="aq-cp-mob-zap" onclick="window.aqCopilotPickFile('${prefix}')" title="Attach PDF or Chart Screenshot">📎</button>
           <textarea id="${prefix}-input" class="aq-cp-mob-input" rows="1" placeholder="Ask anything or paste BSE PDF link..." oninput="window.aqCopilotHandleInput('${prefix}', this.value)" onkeydown="window.aqCopilotHandleKey(event, '${prefix}')">${escHtml(draftVal)}</textarea>
+          ${buildThinkingSelectorHtml(prefix, true)}
           <button type="button" class="aq-cp-mob-zap ${state.listening ? "listening" : ""}" onclick="window.aqCopilotVoiceInput('${prefix}')" title="Voice Input">🎤</button>
           <button type="button" class="aq-cp-mob-send" ${state.loading ? "disabled" : ""} onclick="window.aqCopilotSend('${prefix}')" title="Send">↑</button>
         </div>
@@ -1233,6 +1304,7 @@
           <input type="file" id="${prefix}-file-input" accept=".pdf,image/png,image/jpeg,image/webp" style="display:none;" onchange="window.aqCopilotHandleFile('${prefix}', this)" />
           <button type="button" class="aq-cp-mic-btn" onclick="window.aqCopilotPickFile('${prefix}')" title="Attach Concall/Brokerage PDF or Chart Screenshot">📎</button>
           <textarea id="${prefix}-input" rows="1" placeholder="Type / for Slash Prompts, paste a BSE PDF URL, or ask anything..." oninput="window.aqCopilotHandleInput('${prefix}', this.value)" onkeydown="window.aqCopilotHandleKey(event, '${prefix}')">${escHtml(draftVal)}</textarea>
+          ${buildThinkingSelectorHtml(prefix, false)}
           <button type="button" class="aq-cp-mic-btn ${state.listening ? "listening" : ""}" onclick="window.aqCopilotVoiceInput('${prefix}')" title="Speak your query">🎤</button>
           <button type="button" class="aq-cp-send-btn" ${state.loading ? "disabled" : ""} onclick="window.aqCopilotSend('${prefix}')">${state.loading ? "Running..." : "Ask AI"}</button>
         </div>
@@ -2294,6 +2366,7 @@
         active_symbol: state.activeSymbol || null,
         attachment_id: att ? att.attachment_id : null,
         attachment_name: att ? att.filename : null,
+        thinking_mode: state.thinkingMode || "fast",
       });
 
       let finalData = null;
@@ -2366,6 +2439,7 @@
         tools_used: finalData.tools_used || [],
         followups: Array.isArray(finalData.followups) ? finalData.followups : [],
         groundedness: finalData.groundedness || null,
+        thinking_label: finalData.thinking_label || "",
       });
       syncThreadToServer();
     } catch (err) {
@@ -2560,6 +2634,7 @@
     root.innerHTML = `
       <div class="aq-cp-composer" style="position:relative;">
         <textarea id="aq-cp-spot-input" rows="2" placeholder="Ask anything about Indian stocks, portfolio, sectors, or type a quick query..." onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();window.aqCopilotSpotSend();}">${escHtml(draft)}</textarea>
+        ${buildThinkingSelectorHtml("spot", false)}
         <button type="button" class="aq-cp-send-btn" ${state.loading ? "disabled" : ""} onclick="window.aqCopilotSpotSend()">${state.loading ? "Running..." : "Ask AI"}</button>
       </div>
       <div class="aq-cp-spot-chips">
@@ -2621,6 +2696,13 @@
       const curMob = isMobileView();
       if (curMob !== _lastMob) {
         _lastMob = curMob;
+        renderAll();
+      }
+    });
+    document.addEventListener("click", function () {
+      if (state.thinkingMenuOpen) {
+        state.thinkingMenuOpen = null;
+        if (state.spotlightOpen) renderSpotlight();
         renderAll();
       }
     });

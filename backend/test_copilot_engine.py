@@ -1042,6 +1042,44 @@ def test_copilot_fastpath_parallel_pruning_and_cache(monkeypatch):
     assert combo_calls[2]["args"] == {"symbol": "JSWINFRA"}
 
 
+def test_thinking_mode_router_and_execution(monkeypatch):
+    import backend.copilot_engine as copilot
+    import backend.mcp_server as mcp_mod
+
+    monkeypatch.setenv("GEMINI_HEAVY_MODEL", "gemini-2.5-pro")
+
+    # Step-1 tool selection is always 0 regardless of mode
+    assert copilot._resolve_thinking_settings("heavy", "debate JSWINFRA", [], is_synthesis=False)[0] == 0
+
+    # Synthesis routing across all 4 modes
+    assert copilot._resolve_thinking_settings("fast", "debate JSWINFRA", [{"tool": "a"}, {"tool": "b"}], True)[0] == 0
+    assert copilot._resolve_thinking_settings("auto", "show dcf", [{"tool": "get_dcf_valuation"}], True)[0] == 0
+    assert copilot._resolve_thinking_settings("auto", "run smc and dcf", [{"tool": "a"}, {"tool": "b"}], True)[0] == 1024
+    assert copilot._resolve_thinking_settings("auto", "should I buy or wait on JSWINFRA?", [{"tool": "get_dcf_valuation"}], True)[0] == 2048
+    assert copilot._resolve_thinking_settings("auto", "summarize", [{"tool": "analyze_company_filing"}], True)[0] == 2048
+    assert copilot._resolve_thinking_settings("expert", "run dcf", [{"tool": "get_dcf_valuation"}], True)[0] == 4096
+    h_budget, h_model, h_timeout, h_lbl = copilot._resolve_thinking_settings("heavy", "run dcf", [{"tool": "get_dcf_valuation"}], True)
+    assert h_budget == 8192
+    assert h_model == "gemini-2.5-pro"
+    assert h_timeout == 90
+    assert "Heavy" in h_lbl
+
+    # Verify run_copilot_chat forwards thinking_budget to _call_gemini_with_tools
+    monkeypatch.setattr(mcp_mod, "get_dcf_valuation", lambda symbol: {"symbol": symbol, "intrinsic_value": 334.0})
+    seen_budgets = []
+
+    def _fake_gem(contents, declarations, model=None, timeout=35, thinking_budget=0):
+        seen_budgets.append((thinking_budget, model, timeout))
+        return {"candidates": [{"content": {"parts": [{"text": "Done."}]}}]}
+
+    monkeypatch.setattr(copilot, "_call_gemini_with_tools", _fake_gem)
+    out = copilot.run_copilot_chat("Run get_dcf_valuation(symbol='JSWINFRA')", thinking_mode="expert")
+    assert out["thinking_mode"] == "expert"
+    assert "Expert" in out["thinking_label"]
+    assert seen_budgets == [(4096, None, 65)]
+
+
+
 
 
 

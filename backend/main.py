@@ -23833,6 +23833,7 @@ class CopilotChatRequest(BaseModel):
     active_symbol: Optional[str] = None
     attachment_id: Optional[str] = None
     attachment_name: Optional[str] = None
+    thinking_mode: Optional[str] = "fast"
 
 
 class CopilotThreadSaveRequest(BaseModel):
@@ -23862,11 +23863,14 @@ async def copilot_chat_endpoint(data: CopilotChatRequest):
         att_lbl = data.attachment_name or data.attachment_id
         msg_in = f"[Attached File ID: {data.attachment_id} ({att_lbl})]\n{msg_in}"
     try:
+        t_mode = (data.thinking_mode or "fast").strip().lower()
+        chat_kwargs = {"thinking_mode": t_mode} if t_mode != "fast" else {}
         return await asyncio.to_thread(
             run_copilot_chat,
             msg_in,
             data.history,
             data.active_symbol,
+            **chat_kwargs,
         )
     except Exception as e:
         logger.error(f"Copilot chat error: {e}", exc_info=True)
@@ -23894,6 +23898,7 @@ async def copilot_chat_stream_endpoint(data: CopilotChatRequest):
                 data.history,
                 data.active_symbol,
                 on_event=lambda ev: ev_queue.put(ev),
+                thinking_mode=data.thinking_mode or "fast",
             )
             ev_queue.put({"type": "final", "data": res})
         except Exception as exc:

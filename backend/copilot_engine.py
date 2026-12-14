@@ -695,13 +695,56 @@ def _compact_tool_payload(res: Any, max_chars: int = 24000) -> Any:
         return {"result": str(res)[:max_chars]}
 
 
+_THINKING_JUDGMENT_RE = re.compile(
+    r"\b(?:debate|bull\s+vs\.?\s+bear|battleground|compare|versus|vs\.?|should\s+i|buy\s+or\s+(?:sell|wait|hold)|"
+    r"why\b|risks?\b|trade[- ]?off|value\s+trap|justify|rotate|rebalance|what[- ]?if|strategy|allocation|"
+    r"thesis|concall|transcript|filing|contradict|stress[- ]?test|verdict)\b",
+    re.I,
+)
+
+
+def _resolve_thinking_settings(
+    thinking_mode: str,
+    user_msg: str,
+    tools_used: List[Dict[str, Any]],
+    is_synthesis: bool,
+) -> Tuple[int, Optional[str], int, str]:
+    """
+    Maps UI thinking_mode ('fast'|'auto'|'expert'|'heavy') to (thinking_budget, model, timeout, label).
+    Step-1 tool selection always uses thinking_budget=0 for instant routing.
+    """
+    mode = (thinking_mode or "fast").strip().lower()
+    if mode not in ("fast", "auto", "expert", "heavy"):
+        mode = "fast"
+
+    if not is_synthesis:
+        return 0, None, 35, "⚡ Fast"
+
+    if mode == "fast":
+        return 0, None, 35, "⚡ Fast"
+    if mode == "expert":
+        return 4096, None, 65, "🎯 Expert (4096t)"
+    if mode == "heavy":
+        heavy_model = os.environ.get("GEMINI_HEAVY_MODEL") or None
+        return 8192, heavy_model, 90, "🔥 Heavy (8192t)"
+
+    # Smart Auto Router
+    used_names = {str(u.get("tool") or "") for u in tools_used}
+    if "analyze_company_filing" in used_names or _THINKING_JUDGMENT_RE.search(user_msg or ""):
+        return 2048, None, 50, "✨ Auto (2048t)"
+    if len(tools_used) >= 2:
+        return 1024, None, 45, "✨ Auto (1024t)"
+    return 0, None, 35, "✨ Auto (Fast)"
+
+
 def _call_gemini_with_tools(
     contents: List[Dict[str, Any]],
     declarations: List[Dict[str, Any]],
     model: Optional[str] = None,
     timeout: int = 35,
+    thinking_budget: int = 0,
 ) -> Dict[str, Any]:
-    """Calls Gemini generateContent with tool declarations, thinkingBudget=0, key rotation on 429, and model failover."""
+    """Calls Gemini generateContent with tool declarations, configurable thinkingBudget, key rotation on 429, and model failover."""
     keys = _get_gemini_keys_pool()
     if not keys:
         raise RuntimeError("No Gemini API keys configured on server.")
@@ -728,7 +771,7 @@ def _call_gemini_with_tools(
         "contents": contents,
         "generationConfig": {
             "temperature": 0.15,
-            "thinkingConfig": {"thinkingBudget": 0},
+            "thinkingConfig": {"thinkingBudget": int(thinking_budget)},
         },
     }
     if declarations:
@@ -804,6 +847,7 @@ def run_copilot_chat(
     active_symbol: Optional[str] = None,
     max_steps: int = 6,
     on_event: Optional[Callable[[Dict[str, Any]], None]] = None,
+    thinking_mode: str = "fast",
 ) -> Dict[str, Any]:
     """
     Runs a grounded multi-step Gemini Function Calling loop against ApexQuant's 35 tools.
@@ -868,13 +912,24 @@ def run_copilot_chat(
         })
         scoped_decls = []
 
+    norm_mode = (thinking_mode or "fast").strip().lower()
+    if norm_mode not in ("fast", "auto", "expert", "heavy"):
+        norm_mode = "fast"
+
     for step in range(1, max_steps + 1):
+        is_synth = bool(fast_calls) or (step > 1 and len(tools_used) > 0)
+        t_budget, t_model, t_timeout, t_label = _resolve_thinking_settings(norm_mode, user_msg, tools_used, is_synth)
         _emit({
             "type": "status",
-            "message": "Selecting ApexQuant tools..." if (step == 1 and not fast_calls) else "Synthesizing grounded response...",
+            "message": "Selecting ApexQuant tools..." if (step == 1 and not fast_calls) else (
+                f"Synthesizing ({t_label})..." if t_budget > 0 else "Synthesizing grounded response..."
+            ),
             "step": step,
         })
-        resp_json = _call_gemini_with_tools(contents, scoped_decls)
+        gem_kwargs: Dict[str, Any] = {"model": t_model, "timeout": t_timeout}
+        if t_budget > 0:
+            gem_kwargs["thinking_budget"] = t_budget
+        resp_json = _call_gemini_with_tools(contents, scoped_decls, **gem_kwargs)
         candidates = resp_json.get("candidates") or []
         if not candidates:
             return {
@@ -882,6 +937,8 @@ def run_copilot_chat(
                 "reply": "Gemini returned an empty response. Please try again.",
                 "tools_used": tools_used,
                 "steps": step,
+                "thinking_mode": norm_mode,
+                "thinking_label": t_label,
             }
 
         model_content = candidates[0].get("content") or {}
@@ -901,6 +958,8 @@ def run_copilot_chat(
                 "followups": followups,
                 "groundedness": groundedness,
                 "steps": step,
+                "thinking_mode": norm_mode,
+                "thinking_label": t_label,
             }
 
         used_items, fn_response_parts = _execute_tool_calls(fn_calls, callables, step, _emit)
