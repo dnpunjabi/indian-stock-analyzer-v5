@@ -1177,6 +1177,25 @@ def test_llm_config_call_gemini_smart_flagship_first_tiers(monkeypatch):
     assert m_exp == "gemini-4-hydrogen"
     assert called[2][1]["generationConfig"]["thinkingConfig"] == {"thinkingLevel": "medium"}
 
+    # Generic HTTP 400 on thinkingConfig (without 'thinking' in error text) retries cleanly without thinkingConfig
+    class _Resp400:
+        status_code = 400
+        text = '{"error": {"code": 400, "message": "Request contains an invalid argument.", "status": "INVALID_ARGUMENT"}}'
+
+    attempts = {"n": 0}
+
+    def _fake_400_then_ok(url, json=None, timeout=None):
+        attempts["n"] += 1
+        if "thinkingConfig" in (json or {}).get("generationConfig", {}):
+            return _Resp400()
+        return _Resp()
+
+    monkeypatch.setattr(req_lib, "post", _fake_400_then_ok)
+    res_ok, m_used, _ = lc.call_gemini_smart({"contents": []}, tier="fast")
+    assert res_ok is not None
+    assert m_used == "gemini-3.6-flash"
+    assert attempts["n"] == 2
+
 
 
 

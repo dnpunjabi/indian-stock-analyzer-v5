@@ -484,7 +484,7 @@ def call_gemini_smart(
 
             try:
                 resp = requests.post(url, json=req_payload, timeout=(10, req_timeout))
-                if resp.status_code == 400 and "thinking" in resp.text.lower() and "thinkingConfig" in gen_cfg:
+                if resp.status_code == 400 and "thinkingConfig" in gen_cfg:
                     no_think_cfg = dict(gen_cfg)
                     no_think_cfg.pop("thinkingConfig", None)
                     req_no_think = dict(req_payload)
@@ -510,8 +510,7 @@ def call_gemini_smart(
                         GEMINI_KEYS_BLACKLIST.add(mask)
                     continue
                 if resp.status_code in (400, 404):
-                    if resp.status_code == 404:
-                        saw_retryable = True
+                    saw_retryable = True
                     break
                 if resp.status_code in (500, 502, 503, 504):
                     saw_retryable = True
