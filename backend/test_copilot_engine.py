@@ -1025,6 +1025,22 @@ def test_copilot_fastpath_parallel_pruning_and_cache(monkeypatch):
     ]
     assert all(c["args"]["symbol"] == "JSWINFRA" for c in debate_calls)
 
+    # 6. Explicit calls containing words like 'each' or 'peers' still hit Fast-Path
+    dcf_calls = copilot._extract_fastpath_calls(
+        "Run get_dcf_valuation(symbol='JSWINFRA') showing % upside/downside in each cell.", callables
+    )
+    assert dcf_calls == [{"name": "get_dcf_valuation", "args": {"symbol": "JSWINFRA"}}]
+    bg_calls = copilot._extract_fastpath_calls(
+        "Run compare_stocks_battleground(symbols='JSWINFRA') to auto-discover sector peers.", callables
+    )
+    assert bg_calls == [{"name": "compare_stocks_battleground", "args": {"symbols": "JSWINFRA"}}]
+    # Bare zero-arg + symbol-arg tools also hit Fast-Path when not chained
+    combo_calls = copilot._extract_fastpath_calls(
+        "Run audit_portfolio_health, get_alerts_summary, and get_dcf_valuation for JSWINFRA", callables
+    )
+    assert [c["name"] for c in combo_calls] == ["audit_portfolio_health", "get_alerts_summary", "get_dcf_valuation"]
+    assert combo_calls[2]["args"] == {"symbol": "JSWINFRA"}
+
 
 
 

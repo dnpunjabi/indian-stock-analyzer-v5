@@ -525,6 +525,12 @@ def _parse_call_args(fn: Callable[..., Any], args_src: str) -> Optional[Dict[str
         return None
 
 
+_CHAINED_HINT_RE = re.compile(
+    r"\b(?:top\s+\d+|top\s+peer|peers|each|overlapping|contenders|winners|suggested|swap_recommendations|ask\s+me\s+which|largest\s+overvalued|my\s+top\s+\d+)\b",
+    re.I,
+)
+
+
 def _extract_debate_symbol(user_msg: str, active_symbol: Optional[str]) -> Optional[str]:
     m = re.search(r"\b(?:for|on|of)\s+([A-Z][A-Z0-9&-]{1,18})\b", user_msg)
     if m:
@@ -562,30 +568,51 @@ def _extract_fastpath_calls(
             if calls:
                 return calls
 
+    fastpath_allowed = _READONLY_CACHEABLE_TOOLS | {"analyze_company_filing"}
     tool_names = sorted(callables.keys(), key=len, reverse=True)
     name_pat = "|".join(re.escape(n) for n in tool_names)
-    explicit_matches = list(re.finditer(rf"\b({name_pat})\s*\(([^()]*)\)", user_msg))
-    if not explicit_matches:
+
+    # Match either explicit tool_name(...) or bare tool_name in template prompts
+    matches = list(re.finditer(rf"\b({name_pat})(?:\s*\(([^()]*)\))?", user_msg))
+    if not matches:
         return None
 
-    # If another tool name appears in the prompt WITHOUT parens (chained follow-up), let Gemini route it
-    stripped = re.sub(rf"\b({name_pat})\s*\([^()]*\)", "", user_msg)
-    for n in tool_names:
-        if re.search(rf"\b{re.escape(n)}\b", stripped):
-            return None
+    has_bare_tool = any(m.group(2) is None for m in matches)
+    if has_bare_tool and _CHAINED_HINT_RE.search(user_msg):
+        return None
 
+    inferred_sym = _extract_debate_symbol(user_msg, active_symbol)
     parsed_calls: List[Dict[str, Any]] = []
-    for m in explicit_matches:
+    seen_calls = set()
+
+    for m in matches:
         t_name = m.group(1)
-        if t_name not in _READONLY_CACHEABLE_TOOLS:
+        args_src = m.group(2)
+        if t_name not in fastpath_allowed:
             return None
         fn = callables.get(t_name)
         if not fn:
             return None
-        args_dict = _parse_call_args(fn, m.group(2).strip())
-        if args_dict is None:
-            return None
-        parsed_calls.append({"name": t_name, "args": args_dict})
+
+        if args_src is not None:
+            args_dict = _parse_call_args(fn, args_src.strip())
+            if args_dict is None:
+                return None
+        else:
+            # Bare tool name without parens: safe if 0 required params, or only required param is 'symbol' and we have inferred_sym
+            sig = inspect.signature(fn)
+            req_params = [p.name for p in sig.parameters.values() if p.default is inspect.Parameter.empty]
+            if not req_params:
+                args_dict = {}
+            elif req_params == ["symbol"] and inferred_sym:
+                args_dict = {"symbol": inferred_sym}
+            else:
+                return None
+
+        sig_key = (t_name, json.dumps(args_dict, sort_keys=True, default=str))
+        if sig_key not in seen_calls:
+            seen_calls.add(sig_key)
+            parsed_calls.append({"name": t_name, "args": args_dict})
 
     return parsed_calls or None
 
