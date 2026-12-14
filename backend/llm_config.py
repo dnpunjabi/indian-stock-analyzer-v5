@@ -17,6 +17,49 @@ _active_key_index = 0
 
 GEMINI_KEYS_COOLDOWN = {}   # key_mask -> datetime
 GEMINI_KEYS_BLACKLIST = set() # key_mask
+MODEL_KEY_COOLDOWN = {}     # (key_mask, model_name) -> unix_ts
+MODEL_RR_INDEX = {}         # model_name -> int
+
+TIER_MODEL_CHAINS = {
+    "fast": [
+        "gemini-3.6-flash",
+        "gemini-3.5-flash-lite",
+        "gemini-3.1-flash-lite",
+        "gemini-3.8-flash",
+        "gemini-2.5-flash",
+    ],
+    "auto": [
+        "gemini-3.8-flash",
+        "gemini-3.6-flash",
+        "gemini-4-hydrogen",
+        "gemini-3.5-flash-lite",
+        "gemini-3.1-flash-lite",
+        "gemini-2.5-flash",
+    ],
+    "expert": [
+        "gemini-4-hydrogen",
+        "gemini-3.8-flash",
+        "gemini-3.6-flash",
+        "gemini-3-flash",
+        "gemini-3.5-flash-lite",
+        "gemini-2.5-flash",
+    ],
+    "heavy": [
+        "gemini-4-hydrogen",
+        "gemini-3.8-flash",
+        "gemini-3.6-flash",
+        "gemini-3-flash",
+        "gemini-3.5-flash-lite",
+        "gemini-2.5-flash",
+    ],
+}
+
+TIER_THINKING_DEFAULTS = {
+    "fast": (0, 35.0),
+    "auto": (1024, 50.0),
+    "expert": (4096, 65.0),
+    "heavy": (8192, 90.0),
+}
 
 # SerpAPI Dynamic Key Rotation State Manager Structures
 _serpapi_lock = threading.Lock()
@@ -189,7 +232,7 @@ def clear_serpapi_key_state(keys=None) -> None:
 
 def get_gemini_keys_health() -> list:
     """Returns the masked status of all configured keys for dynamic health API."""
-    keys = _get_gemini_keys_pool()
+    keys = _get_gemini_keys_pool() if keys_pool is None else keys_pool
     health_list = []
     now = datetime.now()
     
@@ -347,6 +390,148 @@ def _get_client(config=None):
             
     return _cached_client
 
+def call_gemini_smart(
+    payload: dict,
+    tier: str = "auto",
+    primary_model: str = None,
+    fallback_models: list = None,
+    thinking_budget: int = None,
+    timeout: float = None,
+    cooldown_store: dict = None,
+    rr_store: dict = None,
+    key_selector=None,
+    keys_pool: list = None,
+) -> tuple:
+    """
+    Shared Flagship-First Gemini REST router:
+    - Tries all keys in round-robin order per model before failing over.
+    - Tracks 429 cooldowns per (key_mask, model_name): 60s for RPM bursts, 900s for RPD exhaustion.
+    - Applies thinkingBudget (or thinkingLevel for gemini-4*) with auto-retry on 400.
+    Returns (resp_json_or_None, model_used, last_err).
+    """
+    keys = _get_gemini_keys_pool() if keys_pool is None else keys_pool
+    if not keys:
+        return None, "", "No Gemini API keys configured."
+
+    norm_tier = (tier or "auto").strip().lower()
+    if norm_tier not in TIER_MODEL_CHAINS:
+        norm_tier = "auto"
+
+    default_budget, default_timeout = TIER_THINKING_DEFAULTS[norm_tier]
+    t_budget = default_budget if thinking_budget is None else int(thinking_budget)
+    req_timeout = float(default_timeout if timeout is None else timeout)
+    cd_map = MODEL_KEY_COOLDOWN if cooldown_store is None else cooldown_store
+    rr_map = MODEL_RR_INDEX if rr_store is None else rr_store
+    sel_fn = _select_gemini_key if key_selector is None else key_selector
+
+    raw_candidates = []
+    if primary_model:
+        raw_candidates.append(primary_model)
+    if fallback_models:
+        raw_candidates.extend(fallback_models)
+    else:
+        raw_candidates.extend(TIER_MODEL_CHAINS[norm_tier])
+
+    candidates = []
+    for m in raw_candidates:
+        if m and m not in candidates:
+            candidates.append(m)
+
+    last_err = "Unknown Gemini error"
+
+    for model_name in candidates:
+        tried_keys = set()
+        max_key_tries = max(len(keys), 1)
+        saw_retryable = False
+        with _rotation_lock:
+            rr_start = rr_map.get(model_name, 0) % len(keys)
+            rr_map[model_name] = (rr_start + 1) % len(keys)
+        ordered_keys = keys[rr_start:] + keys[:rr_start]
+
+        for attempt in range(max_key_tries):
+            if attempt == 0 and rr_start == 0:
+                key, mask = sel_fn(ordered_keys)
+            else:
+                key, mask = "", ""
+            now_ts = time.time()
+            if not key or key in tried_keys or cd_map.get((mask, model_name), 0.0) > now_ts:
+                next_k = next(
+                    (
+                        k for k in ordered_keys
+                        if k not in tried_keys
+                        and _mask_key(k) not in GEMINI_KEYS_BLACKLIST
+                        and cd_map.get((_mask_key(k), model_name), 0.0) <= now_ts
+                    ),
+                    None,
+                )
+                if next_k:
+                    key, mask = next_k, _mask_key(next_k)
+                else:
+                    if any(cd_map.get((_mask_key(k), model_name), 0.0) > now_ts for k in ordered_keys):
+                        saw_retryable = True
+                    break
+
+            tried_keys.add(key)
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={key}"
+            req_payload = dict(payload)
+            gen_cfg = dict(req_payload.get("generationConfig") or {})
+            if model_name.startswith("gemini-4"):
+                t_lvl = "low" if t_budget <= 2048 else ("medium" if t_budget <= 4096 else "high")
+                gen_cfg["thinkingConfig"] = {"thinkingLevel": t_lvl}
+            elif "thinkingConfig" not in gen_cfg:
+                gen_cfg["thinkingConfig"] = {"thinkingBudget": t_budget}
+            req_payload["generationConfig"] = gen_cfg
+
+            try:
+                resp = requests.post(url, json=req_payload, timeout=(10, req_timeout))
+                if resp.status_code == 400 and "thinking" in resp.text.lower() and "thinkingConfig" in gen_cfg:
+                    no_think_cfg = dict(gen_cfg)
+                    no_think_cfg.pop("thinkingConfig", None)
+                    req_no_think = dict(req_payload)
+                    req_no_think["generationConfig"] = no_think_cfg
+                    resp = requests.post(url, json=req_no_think, timeout=(10, req_timeout))
+
+                if resp.status_code == 200:
+                    res_json = resp.json()
+                    if isinstance(res_json, dict):
+                        res_json["_model_used"] = model_name
+                    return res_json, model_name, ""
+
+                last_err = f"HTTP {resp.status_code} ({mask}, {model_name}): {resp.text[:300]}"
+                if resp.status_code == 429:
+                    saw_retryable = True
+                    low_err = (resp.text or "").lower()
+                    cd_sec = 900.0 if ("per day" in low_err or "rpd" in low_err or "daily" in low_err) else 60.0
+                    with _rotation_lock:
+                        cd_map[(mask, model_name)] = time.time() + cd_sec
+                    continue
+                if resp.status_code in (401, 403):
+                    with _rotation_lock:
+                        GEMINI_KEYS_BLACKLIST.add(mask)
+                    continue
+                if resp.status_code in (400, 404):
+                    if resp.status_code == 404:
+                        saw_retryable = True
+                    break
+                if resp.status_code in (500, 502, 503, 504):
+                    saw_retryable = True
+                    if attempt + 1 < max_key_tries:
+                        time.sleep(0.5)
+                    continue
+            except (requests.exceptions.Timeout, requests.exceptions.ConnectionError) as e:
+                saw_retryable = True
+                last_err = f"Request error ({mask}, {model_name}): {e}"
+                if attempt + 1 < max_key_tries:
+                    time.sleep(0.5)
+            except Exception as e:
+                last_err = f"Request error ({mask}, {model_name}): {e}"
+
+        if not saw_retryable:
+            break
+
+    return None, "", last_err
+
+
 def _call_gemini_with_rotation(task_type: str,
                               system_prompt: str,
                               user_prompt: str = None,
@@ -360,7 +545,7 @@ def _call_gemini_with_rotation(task_type: str,
     Returns (response_text, success_boolean).
     """
     start_time = time.time()
-    keys = _get_gemini_keys_pool()
+    keys = _get_gemini_keys_pool() if keys_pool is None else keys_pool
     if not keys:
         return "ERROR: No Gemini API keys configured.", False
         
@@ -409,71 +594,28 @@ def _call_gemini_with_rotation(task_type: str,
     elif enable_web_search:
         payload["tools"] = [{"google_search": {}}]
         
+    tier_name = "expert" if task_type == TASK_HEAVY else "fast"
     gemini_timeout = float(os.environ.get("GEMINI_TIMEOUT", "60.0"))
-    consecutive_timeouts = 0
-    max_attempts = len(keys) * 2
-    for attempt in range(max_attempts):
-        key, mask = _select_gemini_key(keys)
-        if not key:
-            return "ERROR_ALL_KEYS_EXHAUSTED: All Gemini API keys are rate-limited or invalid. Falling back.", False
-            
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={key}"
-        headers = {"Content-Type": "application/json"}
-        
-        try:
-            print(f"[LLM Rotation] Requesting {model} with key {mask} (Attempt {attempt+1}, timeout={gemini_timeout}s)...")
-            res = requests.post(url, headers=headers, json=payload, timeout=gemini_timeout)
-            
-            if res.status_code == 200:
-                res_json = res.json()
-                if "candidates" in res_json and len(res_json["candidates"]) > 0:
-                    candidate = res_json["candidates"][0]
-                    finish_reason = candidate.get("finishReason")
-                    if finish_reason and finish_reason != "STOP":
-                        print(f"[LLM Rotation Warning] Candidate finishReason: {finish_reason}")
-                    parts = candidate.get("content", {}).get("parts", [])
-                    text = "".join([p.get("text", "") for p in parts if "text" in p and not p.get("thought", False)])
-                    if text:
-                        label = config["heavy_label"] if task_type == TASK_HEAVY else config["fast_label"]
-                        _set_last_llm_meta(label, "gemini", start_time, is_fallback=False)
-                        return text, True
-                    print(f"[LLM Rotation] No text parts found in Gemini response candidate")
-
-                    
-            elif res.status_code == 429:
-                print(f"[LLM Rotation] Key {mask} rate-limited (429). Placing on 5s cooldown.")
-                with _rotation_lock:
-                    GEMINI_KEYS_COOLDOWN[mask] = datetime.now() + timedelta(seconds=5)
-                continue
-                
-            elif res.status_code in [401, 403, 404]:
-                print(f"[LLM Rotation] Key {mask} unauthorized/invalid/unsupported ({res.status_code}). Blacklisting key.")
-                with _rotation_lock:
-                    GEMINI_KEYS_BLACKLIST.add(mask)
-                continue
-                
-            else:
-                print(f"[LLM Rotation] Key {mask} returned status {res.status_code}: {res.text}. Rotating.")
-                with _rotation_lock:
-                    GEMINI_KEYS_COOLDOWN[mask] = datetime.now() + timedelta(seconds=5)
-                continue
-                
-        except requests.exceptions.Timeout as timeout_ex:
-            consecutive_timeouts += 1
-            print(f"[LLM Rotation] Request timed out for key {mask} (Attempt {attempt+1}, timeout={gemini_timeout}s).")
-            if consecutive_timeouts >= 2:
-                print(f"[LLM Rotation] Multiple consecutive timeouts ({consecutive_timeouts}). Fast-failing to fallback provider.")
-                return f"ERROR_TIMEOUT: Gemini requests timed out after {gemini_timeout}s across multiple attempts.", False
-            with _rotation_lock:
-                GEMINI_KEYS_COOLDOWN[mask] = datetime.now() + timedelta(seconds=5)
-            continue
-        except requests.exceptions.RequestException as req_ex:
-            print(f"[LLM Rotation] Request failed for key {mask}: {req_ex}. Rotating.")
-            with _rotation_lock:
-                GEMINI_KEYS_COOLDOWN[mask] = datetime.now() + timedelta(seconds=10)
-            continue
-            
-    return "ERROR: Exceeded maximum key rotation retry attempts.", False
+    res_json, model_used, last_err = call_gemini_smart(
+        payload=payload,
+        tier=tier_name,
+        primary_model=model,
+        fallback_models=TIER_MODEL_CHAINS[tier_name],
+        timeout=gemini_timeout,
+    )
+    if res_json and "candidates" in res_json and len(res_json["candidates"]) > 0:
+        candidate = res_json["candidates"][0]
+        finish_reason = candidate.get("finishReason")
+        if finish_reason and finish_reason != "STOP":
+            print(f"[LLM Rotation Warning] Candidate finishReason: {finish_reason}")
+        parts = candidate.get("content", {}).get("parts", [])
+        text = "".join([p.get("text", "") for p in parts if "text" in p and not p.get("thought", False)])
+        if text:
+            _set_last_llm_meta(model_used or model, "gemini", start_time, is_fallback=(model_used != model))
+            return text, True
+    if "Timeout" in last_err or "timed out" in last_err.lower():
+        return f"ERROR_TIMEOUT: Gemini requests timed out: {last_err}", False
+    return f"ERROR_ALL_KEYS_EXHAUSTED: {last_err}", False
 
 def _stream_gemini_with_rotation(task_type: str,
                                  system_prompt: str,
@@ -484,7 +626,7 @@ def _stream_gemini_with_rotation(task_type: str,
     Executes a streaming content generation request using the Gemini API key pool.
     Yields chunks of text. Rotates keys on failure before streaming starts.
     """
-    keys = _get_gemini_keys_pool()
+    keys = _get_gemini_keys_pool() if keys_pool is None else keys_pool
     if not keys:
         yield "ERROR: No Gemini API keys configured."
         return
@@ -944,7 +1086,7 @@ def get_llm_config() -> dict:
     active_label = config["heavy_label"]
     
     if config["provider"] == "gemini":
-        keys = _get_gemini_keys_pool()
+        keys = _get_gemini_keys_pool() if keys_pool is None else keys_pool
         available_key, _ = _select_gemini_key(keys)
         if not available_key:
             # Fallback to Groq

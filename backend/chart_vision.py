@@ -750,28 +750,16 @@ def analyze_stock_chart_vision(
         }
     }
 
+    from backend.llm_config import call_gemini_smart
+    res_json, used_model, _err = call_gemini_smart(payload, tier="expert", thinking_budget=4096, timeout=65.0)
     diagnostic_text = ""
-
-    for attempt, k in enumerate(keys):
-        mask = f"{k[:6]}...{k[-4:]}"
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={k}"
-        try:
-            logger.info(f"[Chart Vision] Sending {base_sym} chart to {model} using key {mask} (Attempt {attempt+1})...")
-            r = requests.post(url, headers={"Content-Type": "application/json"}, json=payload, timeout=35.0)
-            if r.status_code == 200:
-                res_json = r.json()
-                cand = res_json.get("candidates", [{}])[0]
-                parts = cand.get("content", {}).get("parts", [])
-                diagnostic_text = "".join([p.get("text", "") for p in parts if "text" in p]).strip()
-                if diagnostic_text:
-                    logger.info(f"[Chart Vision] Successfully generated vision diagnostic for {base_sym}.")
-                    break
-            elif r.status_code in (401, 403, 429):
-                logger.warning(f"[Chart Vision] Key {mask} returned HTTP {r.status_code}. Rotating to next key.")
-                continue
-        except Exception as e:
-            logger.warning(f"[Chart Vision] Request failed with key {mask}: {e}. Rotating to next key.")
-            continue
+    if res_json:
+        cand = res_json.get("candidates", [{}])[0]
+        parts = cand.get("content", {}).get("parts", [])
+        diagnostic_text = "".join([p.get("text", "") for p in parts if "text" in p]).strip()
+        if diagnostic_text:
+            model = used_model or model
+            logger.info(f"[Chart Vision] Successfully generated vision diagnostic for {base_sym} via {model}.")
 
     if not diagnostic_text:
         diagnostic_text = build_dynamic_vision_fallback(

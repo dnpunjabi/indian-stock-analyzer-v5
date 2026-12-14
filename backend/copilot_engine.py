@@ -26,10 +26,13 @@ from backend.agent import DATABASE_PATH
 from backend.llm_config import (
     GEMINI_KEYS_BLACKLIST,
     GEMINI_KEYS_COOLDOWN,
+    MODEL_KEY_COOLDOWN as _SHARED_MODEL_KEY_COOLDOWN,
+    MODEL_RR_INDEX as _SHARED_MODEL_RR_INDEX,
     _get_gemini_keys_pool,
     _mask_key,
     _rotation_lock,
     _select_gemini_key,
+    call_gemini_smart,
 )
 
 # All 41 ApexQuant MCP tool names exposed to the in-app Copilot
@@ -739,8 +742,8 @@ def _resolve_thinking_settings(
     return 0, "gemini-3.5-flash-lite", 35, "✨ Auto (Fast)"
 
 
-_MODEL_KEY_COOLDOWN: Dict[Tuple[str, str], float] = {}
-_MODEL_RR_INDEX: Dict[str, int] = {}
+_MODEL_KEY_COOLDOWN: Dict[Tuple[str, str], float] = _SHARED_MODEL_KEY_COOLDOWN
+_MODEL_RR_INDEX: Dict[str, int] = _SHARED_MODEL_RR_INDEX
 
 
 def _call_gemini_with_tools(
@@ -750,11 +753,7 @@ def _call_gemini_with_tools(
     timeout: int = 35,
     thinking_budget: int = 0,
 ) -> Dict[str, Any]:
-    """Calls Gemini generateContent with tool declarations, configurable thinkingBudget, key rotation on 429, and model failover."""
-    keys = _get_gemini_keys_pool()
-    if not keys:
-        raise RuntimeError("No Gemini API keys configured on server.")
-
+    """Calls Gemini generateContent with tool declarations via shared call_gemini_smart router."""
     primary_model = model or os.environ.get("GEMINI_FAST_MODEL") or os.environ.get("GEMINI_HEAVY_MODEL") or "gemini-2.5-flash"
     env_fallbacks = [
         m.strip() for m in os.environ.get("GEMINI_FALLBACK_MODELS", "").split(",") if m and m.strip()
@@ -788,92 +787,24 @@ def _call_gemini_with_tools(
         payload["tools"] = [{"functionDeclarations": declarations}]
         payload["toolConfig"] = {"functionCallingConfig": {"mode": "AUTO"}}
 
-    last_err = "Unknown Gemini error"
+    keys = _get_gemini_keys_pool()
+    if not keys:
+        raise RuntimeError("No Gemini API keys configured on server.")
 
-    for m_idx, model_name in enumerate(fallback_models):
-        tried_keys = set()
-        max_key_tries = max(len(keys), 1)
-        saw_503_or_429 = False
-        with _rotation_lock:
-            rr_start = _MODEL_RR_INDEX.get(model_name, 0) % len(keys)
-            _MODEL_RR_INDEX[model_name] = (rr_start + 1) % len(keys)
-        ordered_keys = keys[rr_start:] + keys[:rr_start]
-
-        for attempt in range(max_key_tries):
-            if attempt == 0 and rr_start == 0:
-                key, mask = _select_gemini_key(ordered_keys)
-            else:
-                key, mask = "", ""
-            now_ts = time.time()
-            if not key or key in tried_keys or _MODEL_KEY_COOLDOWN.get((mask, model_name), 0.0) > now_ts:
-                next_k = next(
-                    (
-                        k for k in ordered_keys
-                        if k not in tried_keys
-                        and _mask_key(k) not in GEMINI_KEYS_BLACKLIST
-                        and _MODEL_KEY_COOLDOWN.get((_mask_key(k), model_name), 0.0) <= now_ts
-                    ),
-                    None,
-                )
-                if next_k:
-                    key, mask = next_k, _mask_key(next_k)
-                else:
-                    if any(_MODEL_KEY_COOLDOWN.get((_mask_key(k), model_name), 0.0) > now_ts for k in ordered_keys):
-                        saw_503_or_429 = True
-                    break
-
-            tried_keys.add(key)
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={key}"
-            req_payload = payload
-            if model_name.startswith("gemini-4"):
-                t_lvl = "low" if thinking_budget <= 2048 else ("medium" if thinking_budget <= 4096 else "high")
-                req_payload = dict(payload)
-                req_payload["generationConfig"] = {"temperature": 0.15, "thinkingConfig": {"thinkingLevel": t_lvl}}
-            try:
-                resp = requests.post(url, json=req_payload, timeout=(10, timeout))
-                if resp.status_code == 400 and "thinking" in resp.text.lower() and "thinkingConfig" in req_payload.get("generationConfig", {}):
-                    # Retry cleanly without thinkingConfig if this specific model version does not support it
-                    payload_no_think = dict(req_payload)
-                    payload_no_think["generationConfig"] = {"temperature": 0.15}
-                    resp = requests.post(url, json=payload_no_think, timeout=(10, timeout))
-                if resp.status_code == 200:
-                    res_json = resp.json()
-                    if isinstance(res_json, dict):
-                        res_json["_model_used"] = model_name
-                    return res_json
-
-                last_err = f"HTTP {resp.status_code} ({mask}, {model_name}): {resp.text[:300]}"
-                if resp.status_code == 429:
-                    saw_503_or_429 = True
-                    low_err = (resp.text or "").lower()
-                    cd_sec = 900.0 if ("per day" in low_err or "rpd" in low_err or "daily" in low_err) else 60.0
-                    with _rotation_lock:
-                        _MODEL_KEY_COOLDOWN[(mask, model_name)] = time.time() + cd_sec
-                    continue
-                if resp.status_code in (401, 403):
-                    with _rotation_lock:
-                        GEMINI_KEYS_BLACKLIST.add(mask)
-                    continue
-                if resp.status_code in (400, 404):
-                    if resp.status_code == 404:
-                        saw_503_or_429 = True
-                    break
-                if resp.status_code in (500, 502, 503, 504):
-                    saw_503_or_429 = True
-                    if attempt + 1 < max_key_tries:
-                        time.sleep(0.5)
-                    continue
-            except (requests.exceptions.Timeout, requests.exceptions.ConnectionError) as e:
-                saw_503_or_429 = True
-                last_err = f"Request error ({mask}, {model_name}): {e}"
-                if attempt + 1 < max_key_tries:
-                    time.sleep(0.5)
-            except Exception as e:
-                last_err = f"Request error ({mask}, {model_name}): {e}"
-
-        if not saw_503_or_429:
-            break
-
+    res_json, _used, last_err = call_gemini_smart(
+        payload=payload,
+        tier="auto",
+        primary_model=primary_model,
+        fallback_models=fallback_models,
+        thinking_budget=int(thinking_budget),
+        timeout=float(timeout),
+        cooldown_store=_MODEL_KEY_COOLDOWN,
+        rr_store=_MODEL_RR_INDEX,
+        key_selector=_select_gemini_key,
+        keys_pool=keys,
+    )
+    if res_json is not None:
+        return res_json
     raise RuntimeError(f"Gemini Copilot request failed: {last_err}")
 
 

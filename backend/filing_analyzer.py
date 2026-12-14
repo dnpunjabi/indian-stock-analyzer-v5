@@ -353,11 +353,7 @@ def analyze_filing_with_gemini(
         f"Question: {user_q}"
     )
 
-    primary_model = os.environ.get("GEMINI_FAST_MODEL") or os.environ.get("GEMINI_HEAVY_MODEL") or "gemini-2.5-flash"
-    models = []
-    for m in [primary_model, "gemini-2.5-flash-lite", "gemini-3.8-flash", "gemini-flash-latest", "gemini-2.5-flash"]:
-        if m and m not in models:
-            models.append(m)
+    from backend.llm_config import call_gemini_smart
 
     payload = {
         "contents": [
@@ -372,51 +368,26 @@ def analyze_filing_with_gemini(
         "generationConfig": {"temperature": 0.15},
     }
 
-    last_err = "Unknown Gemini error"
-    for model_name in models:
-        tried = set()
-        saw_retryable = False
-        for _ in range(len(keys)):
-            key, mask = _select_gemini_key(keys)
-            if not key or key in tried:
-                next_k = next((k for k in keys if k not in tried and _mask_key(k) not in GEMINI_KEYS_BLACKLIST), None)
-                if not next_k:
-                    break
-                key, mask = next_k, _mask_key(next_k)
-            tried.add(key)
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={key}"
-            try:
-                resp = requests.post(url, json=payload, timeout=(15, 60))
-                if resp.status_code == 200:
-                    cands = resp.json().get("candidates") or []
-                    parts = (cands[0].get("content") or {}).get("parts") or [] if cands else []
-                    txt = "\n".join(p.get("text", "") for p in parts if isinstance(p, dict)).strip()
-                    return {
-                        "symbol": (symbol or "").strip().upper().replace(".NS", "").replace(".BO", ""),
-                        "doc_title": meta.get("title") or meta.get("filename") or "Uploaded Filing / Chart",
-                        "doc_date": meta.get("date") or "",
-                        "doc_type": meta.get("doc_type") or mime_type,
-                        "pdf_url": meta.get("pdf_url") or "",
-                        "source": meta.get("source") or ("Uploaded Attachment" if attachment_id else "Direct PDF URL"),
-                        "size_kb": meta.get("size_kb"),
-                        "analysis": txt,
-                    }
-                last_err = f"HTTP {resp.status_code} ({mask}, {model_name})"
-                if resp.status_code == 429:
-                    saw_retryable = True
-                    with _rotation_lock:
-                        GEMINI_KEYS_COOLDOWN[mask] = datetime.now() + timedelta(seconds=120)
-                elif resp.status_code in (401, 403):
-                    with _rotation_lock:
-                        GEMINI_KEYS_BLACKLIST.add(mask)
-                elif resp.status_code in (404, 500, 502, 503, 504):
-                    saw_retryable = True
-                    if resp.status_code == 404:
-                        break
-            except Exception as e:
-                saw_retryable = True
-                last_err = str(e)
-        if not saw_retryable:
-            break
+    res_json, used_model, last_err = call_gemini_smart(
+        payload=payload,
+        tier="auto",
+        thinking_budget=2048,
+        timeout=60.0,
+    )
+    if res_json:
+        cands = res_json.get("candidates") or []
+        parts = (cands[0].get("content") or {}).get("parts") or [] if cands else []
+        txt = "\n".join(p.get("text", "") for p in parts if isinstance(p, dict)).strip()
+        return {
+            "symbol": (symbol or "").strip().upper().replace(".NS", "").replace(".BO", ""),
+            "doc_title": meta.get("title") or meta.get("filename") or "Uploaded Filing / Chart",
+            "doc_date": meta.get("date") or "",
+            "doc_type": meta.get("doc_type") or mime_type,
+            "pdf_url": meta.get("pdf_url") or "",
+            "source": meta.get("source") or ("Uploaded Attachment" if attachment_id else "Direct PDF URL"),
+            "size_kb": meta.get("size_kb"),
+            "model_used": used_model,
+            "analysis": txt,
+        }
 
     return {"error": f"Filing analysis failed: {last_err}"}

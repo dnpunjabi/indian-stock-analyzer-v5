@@ -19942,44 +19942,19 @@ def get_stock_catalysts(
         llm_provider = "Gemini 1.5 Flash"
         
         if ai_engine.lower() == "gemini" and gemini_key:
-            models_to_try = [
-                "gemini-2.5-flash",
-                "gemini-2.0-flash",
-                "gemini-3.5-flash",
-                "gemini-3.1-flash-lite",
-                "gemini-flash-latest",
-                "gemini-1.5-flash"
-            ]
-            for model_name in models_to_try:
+            from backend.llm_config import call_gemini_smart
+            cat_payload = {
+                "contents": [{"parts": [{"text": f"{system_prompt}\n\n{user_prompt}"}]}]
+            }
+            response_data, used_model, cat_err = call_gemini_smart(cat_payload, tier="fast", thinking_budget=0, timeout=15.0)
+            if response_data:
                 try:
-                    print(f"[Catalyst API] Attempting Google Gemini model: {model_name}...")
-                    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={gemini_key}"
-                    headers = {"Content-Type": "application/json"}
-                    payload = {
-                        "contents": [
-                            {
-                                "parts": [
-                                    {"text": f"{system_prompt}\n\n{user_prompt}"}
-                                ]
-                            }
-                        ]
-                    }
-                    r = requests.post(url, headers=headers, json=payload, timeout=12.0)
-                    if r.status_code == 200:
-                        response_data = r.json()
-                        try:
-                            text = response_data["candidates"][0]["content"]["parts"][0]["text"]
-                            llm_response = text
-                            gemini_success = True
-                            llm_provider = f"Gemini ({model_name})"
-                            print(f"[Catalyst API] Gemini model {model_name} succeeded!")
-                            break
-                        except (KeyError, IndexError) as parse_err:
-                            print(f"[Catalyst API] Failed parsing Gemini JSON structure for {model_name}: {parse_err}")
-                    else:
-                        print(f"[Catalyst API] Gemini model {model_name} returned status {r.status_code}: {r.text}")
-                except Exception as gem_ex:
-                    print(f"[Catalyst API] Gemini call for {model_name} failed: {gem_ex}")
+                    llm_response = response_data["candidates"][0]["content"]["parts"][0]["text"]
+                    gemini_success = True
+                    llm_provider = f"Gemini ({used_model})"
+                    print(f"[Catalyst API] Gemini model {used_model} succeeded!")
+                except Exception:
+                    gemini_success = False
 
         # Fallback to Groq if Gemini failed/limited or was not selected
         if not gemini_success:

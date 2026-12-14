@@ -859,29 +859,17 @@ def generate_valuation_expectations(
         }
     }
 
-    keys = _get_gemini_keys_pool()
+    from backend.llm_config import call_gemini_smart
+    res_json, used_model, _err = call_gemini_smart(payload, tier="auto", thinking_budget=1024, timeout=35.0)
     diagnostic_text = ""
-
-    for attempt, k in enumerate(keys):
-        mask = f"{k[:6]}...{k[-4:]}"
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={k}"
-        try:
-            logger.info(f"[Valuation Expectations] Requesting AI synthesis for {base_sym} via {model} using key {mask}...")
-            r = requests.post(url, headers={"Content-Type": "application/json"}, json=payload, timeout=30.0)
-            if r.status_code == 200:
-                res_json = r.json()
-                cand = res_json.get("candidates", [{}])[0]
-                parts = cand.get("content", {}).get("parts", [])
-                diagnostic_text = "".join([p.get("text", "") for p in parts if "text" in p]).strip()
-                if diagnostic_text:
-                    logger.info(f"[Valuation Expectations] Successfully generated synthesis for {base_sym}.")
-                    break
-            elif r.status_code in (401, 403, 429):
-                logger.warning(f"[Valuation Expectations] Key {mask} returned {r.status_code}. Rotating...")
-                continue
-        except Exception as e:
-            logger.warning(f"[Valuation Expectations] Key {mask} request failed: {e}. Rotating...")
-            continue
+    if res_json:
+        cand = res_json.get("candidates", [{}])[0]
+        parts = cand.get("content", {}).get("parts", [])
+        diagnostic_text = "".join([p.get("text", "") for p in parts if "text" in p]).strip()
+        if diagnostic_text:
+            model = used_model or model
+            model_label = used_model or model_label
+            logger.info(f"[Valuation Expectations] Successfully generated synthesis for {base_sym} via {model}.")
 
     # Build fallback narrative with strict institutional consistency
     if mos_status == "QUALITY_MOAT_RICH_VALUATION":

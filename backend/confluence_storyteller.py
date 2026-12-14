@@ -467,29 +467,16 @@ def generate_confluence_story_for_stock(
         }
     }
 
-    keys = _get_gemini_keys_pool()
+    from backend.llm_config import call_gemini_smart
+    res_json, used_model, _err = call_gemini_smart(payload, tier="auto", thinking_budget=1024, timeout=35.0)
     diagnostic_text = ""
-
-    for attempt, k in enumerate(keys):
-        mask = f"{k[:6]}...{k[-4:]}"
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={k}"
-        try:
-            logger.info(f"[Confluence Storyteller] Generating memo for {base_sym} via {model} using key {mask}...")
-            r = requests.post(url, headers={"Content-Type": "application/json"}, json=payload, timeout=30.0)
-            if r.status_code == 200:
-                res_json = r.json()
-                cand = res_json.get("candidates", [{}])[0]
-                parts = cand.get("content", {}).get("parts", [])
-                diagnostic_text = "".join([p.get("text", "") for p in parts if "text" in p]).strip()
-                if diagnostic_text:
-                    logger.info(f"[Confluence Storyteller] Successfully generated memo for {base_sym}.")
-                    break
-            elif r.status_code in (401, 403, 429):
-                logger.warning(f"[Confluence Storyteller] Key {mask} returned {r.status_code}. Rotating to next key.")
-                continue
-        except Exception as e:
-            logger.warning(f"[Confluence Storyteller] Request failed with key {mask}: {e}. Rotating...")
-            continue
+    if res_json:
+        cand = res_json.get("candidates", [{}])[0]
+        parts = cand.get("content", {}).get("parts", [])
+        diagnostic_text = "".join([p.get("text", "") for p in parts if "text" in p]).strip()
+        if diagnostic_text:
+            model = used_model or model
+            logger.info(f"[Confluence Storyteller] Successfully generated memo for {base_sym} via {model}.")
 
     if not diagnostic_text:
         # High-quality fallback synthesis if API is temporarily unavailable

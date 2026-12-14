@@ -1146,6 +1146,39 @@ def test_all_five_keys_tried_round_robin_before_model_fallback(monkeypatch):
     assert all("gemini-3.6-flash:" in u for u in seen)
 
 
+def test_llm_config_call_gemini_smart_flagship_first_tiers(monkeypatch):
+    import requests as req_lib
+    import backend.llm_config as lc
+
+    monkeypatch.setattr(lc, "_get_gemini_keys_pool", lambda: ["KEY_X_123456"])
+    monkeypatch.setattr(lc, "MODEL_KEY_COOLDOWN", {})
+    monkeypatch.setattr(lc, "MODEL_RR_INDEX", {})
+    monkeypatch.setattr(lc, "GEMINI_KEYS_BLACKLIST", set())
+
+    called = []
+
+    class _Resp:
+        status_code = 200
+        def json(self):
+            return {"candidates": [{"content": {"parts": [{"text": "OK"}]}}]}
+
+    def _fake_post(url, json=None, timeout=None):
+        called.append((url, json))
+        return _Resp()
+
+    monkeypatch.setattr(req_lib, "post", _fake_post)
+
+    _, m_fast, _ = lc.call_gemini_smart({"contents": []}, tier="fast")
+    _, m_auto, _ = lc.call_gemini_smart({"contents": []}, tier="auto")
+    _, m_exp, _ = lc.call_gemini_smart({"contents": []}, tier="expert")
+
+    assert m_fast == "gemini-3.6-flash"
+    assert m_auto == "gemini-3.8-flash"
+    assert m_exp == "gemini-4-hydrogen"
+    assert called[2][1]["generationConfig"]["thinkingConfig"] == {"thinkingLevel": "medium"}
+
+
+
 
 
 
