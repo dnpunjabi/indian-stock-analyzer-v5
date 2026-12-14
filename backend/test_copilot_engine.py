@@ -1013,6 +1013,19 @@ def test_copilot_fastpath_parallel_pruning_and_cache(monkeypatch):
     assert [p["functionResponse"]["name"] for p in parts] == ["get_dcf_valuation", "get_reverse_dcf"]
     assert call_counts["rev"] == 1
 
+    # 5. Debate Fast-Path automatically bundles all 5 IC debate tools for Bull vs. Bear prompts
+    debate_calls = copilot._extract_fastpath_calls("Run Bull vs. Bear debate for JSWINFRA", callables)
+    assert debate_calls is not None
+    assert [c["name"] for c in debate_calls] == [
+        "get_full_dossier_context",
+        "get_vsa_and_delivery_audit",
+        "get_returns_and_drawdown",
+        "get_stock_catalysts_and_news",
+        "run_rule_scan",
+    ]
+    assert all(c["args"]["symbol"] == "JSWINFRA" for c in debate_calls)
+
+
 
 
 

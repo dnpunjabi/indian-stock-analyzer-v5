@@ -525,13 +525,43 @@ def _parse_call_args(fn: Callable[..., Any], args_src: str) -> Optional[Dict[str
         return None
 
 
+def _extract_debate_symbol(user_msg: str, active_symbol: Optional[str]) -> Optional[str]:
+    m = re.search(r"\b(?:for|on|of)\s+([A-Z][A-Z0-9&-]{1,18})\b", user_msg)
+    if m:
+        return m.group(1).strip()
+    stop = {"RUN", "BULL", "BEAR", "VS", "IC", "FOR", "AND", "THE", "FULL", "DEBATE", "VSA", "DCF", "CFO", "PAT", "ROE", "PE", "MA"}
+    for tok in re.findall(r"\b[A-Z][A-Z0-9&-]{1,18}\b", user_msg):
+        if tok not in stop:
+            return tok
+    if active_symbol and active_symbol.strip():
+        return active_symbol.strip().upper().replace(".NS", "").replace(".BO", "")
+    return None
+
+
 def _extract_fastpath_calls(
     user_msg: str,
     callables: Dict[str, Callable[..., Any]],
+    active_symbol: Optional[str] = None,
 ) -> Optional[List[Dict[str, Any]]]:
-    """Extracts deterministic tool calls from explicit template/slash prompts to skip Step-1 LLM."""
+    """Extracts deterministic tool calls from explicit template/slash prompts or /debate to skip Step-1 LLM."""
     if not user_msg:
         return None
+
+    low = user_msg.lower()
+    if "/debate" in low or re.search(r"\bbull\s+vs\.?\s+bear\b", low):
+        sym = _extract_debate_symbol(user_msg, active_symbol)
+        if sym:
+            debate_specs = [
+                ("get_full_dossier_context", {"symbol": sym}),
+                ("get_vsa_and_delivery_audit", {"symbol": sym}),
+                ("get_returns_and_drawdown", {"symbol": sym, "period": "5y"}),
+                ("get_stock_catalysts_and_news", {"symbol": sym}),
+                ("run_rule_scan", {"symbol": sym}),
+            ]
+            calls = [{"name": n, "args": a} for n, a in debate_specs if n in callables]
+            if calls:
+                return calls
+
     tool_names = sorted(callables.keys(), key=len, reverse=True)
     name_pat = "|".join(re.escape(n) for n in tool_names)
     explicit_matches = list(re.finditer(rf"\b({name_pat})\s*\(([^()]*)\)", user_msg))
@@ -793,7 +823,7 @@ def run_copilot_chat(
 
     # Fast-Path: if explicit template/slash tool calls have full literal args, run them immediately and skip Step-1 LLM.
     # Pass results directly as grounded JSON context (avoids synthetic functionCall turns that require thought_signature).
-    fast_calls = _extract_fastpath_calls(user_msg, callables)
+    fast_calls = _extract_fastpath_calls(user_msg, callables, active_symbol=active_symbol)
     if fast_calls:
         _emit({"type": "status", "message": "Running explicit ApexQuant tools...", "step": 1})
         used_items, _ = _execute_tool_calls(fast_calls, callables, 1, _emit)
