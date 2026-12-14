@@ -1110,6 +1110,43 @@ def test_per_model_cooldown_keeps_same_key_available_for_other_models(monkeypatc
     assert (mask, "gemini-3.5-flash-lite") not in copilot._MODEL_KEY_COOLDOWN
 
 
+def test_all_five_keys_tried_round_robin_before_model_fallback(monkeypatch):
+    import requests as req_lib
+    import backend.copilot_engine as copilot
+
+    five_keys = ["KEY_A_111111", "KEY_B_222222", "KEY_C_333333", "KEY_D_444444", "KEY_E_555555"]
+    monkeypatch.setattr(copilot, "_get_gemini_keys_pool", lambda: five_keys)
+    monkeypatch.setattr(copilot, "_MODEL_KEY_COOLDOWN", {})
+    monkeypatch.setattr(copilot, "_MODEL_RR_INDEX", {})
+    monkeypatch.setattr(copilot, "GEMINI_KEYS_BLACKLIST", set())
+    monkeypatch.setattr(copilot, "_select_gemini_key", lambda keys: (keys[0], copilot._mask_key(keys[0])))
+
+    seen = []
+
+    class _Resp:
+        def __init__(self, status_code, payload=None, text=""):
+            self.status_code = status_code
+            self._payload = payload or {}
+            self.text = text
+
+        def json(self):
+            return self._payload
+
+    def _fake_post(url, json=None, timeout=None):
+        seen.append(url)
+        # First 4 keys hit RPD 429 on 3.6-flash; 5th key succeeds on 3.6-flash!
+        if "KEY_E_555555" not in url:
+            return _Resp(429, text="Exceeded per day quota")
+        return _Resp(200, payload={"candidates": [{"content": {"parts": [{"text": "OK5"}]}}]})
+
+    monkeypatch.setattr(req_lib, "post", _fake_post)
+    res = copilot._call_gemini_with_tools([{"role": "user", "parts": [{"text": "hi"}]}], [], model="gemini-3.6-flash")
+    assert res["_model_used"] == "gemini-3.6-flash"
+    assert len(seen) == 5
+    assert all("gemini-3.6-flash:" in u for u in seen)
+
+
+
 
 
 

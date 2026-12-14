@@ -740,6 +740,7 @@ def _resolve_thinking_settings(
 
 
 _MODEL_KEY_COOLDOWN: Dict[Tuple[str, str], float] = {}
+_MODEL_RR_INDEX: Dict[str, int] = {}
 
 
 def _call_gemini_with_tools(
@@ -791,16 +792,23 @@ def _call_gemini_with_tools(
 
     for m_idx, model_name in enumerate(fallback_models):
         tried_keys = set()
-        max_key_tries = min(max(len(keys), 1), 3)
+        max_key_tries = max(len(keys), 1)
         saw_503_or_429 = False
+        with _rotation_lock:
+            rr_start = _MODEL_RR_INDEX.get(model_name, 0) % len(keys)
+            _MODEL_RR_INDEX[model_name] = (rr_start + 1) % len(keys)
+        ordered_keys = keys[rr_start:] + keys[:rr_start]
 
         for attempt in range(max_key_tries):
-            key, mask = _select_gemini_key(keys)
+            if attempt == 0 and rr_start == 0:
+                key, mask = _select_gemini_key(ordered_keys)
+            else:
+                key, mask = "", ""
             now_ts = time.time()
             if not key or key in tried_keys or _MODEL_KEY_COOLDOWN.get((mask, model_name), 0.0) > now_ts:
                 next_k = next(
                     (
-                        k for k in keys
+                        k for k in ordered_keys
                         if k not in tried_keys
                         and _mask_key(k) not in GEMINI_KEYS_BLACKLIST
                         and _MODEL_KEY_COOLDOWN.get((_mask_key(k), model_name), 0.0) <= now_ts
@@ -809,10 +817,8 @@ def _call_gemini_with_tools(
                 )
                 if next_k:
                     key, mask = next_k, _mask_key(next_k)
-                elif len(keys) == 1 and attempt > 0 and saw_503_or_429 and _MODEL_KEY_COOLDOWN.get((_mask_key(keys[0]), model_name), 0.0) <= now_ts:
-                    key, mask = keys[0], _mask_key(keys[0])
                 else:
-                    if _MODEL_KEY_COOLDOWN.get((mask, model_name), 0.0) > now_ts:
+                    if any(_MODEL_KEY_COOLDOWN.get((_mask_key(k), model_name), 0.0) > now_ts for k in ordered_keys):
                         saw_503_or_429 = True
                     break
 
@@ -839,8 +845,10 @@ def _call_gemini_with_tools(
                 last_err = f"HTTP {resp.status_code} ({mask}, {model_name}): {resp.text[:300]}"
                 if resp.status_code == 429:
                     saw_503_or_429 = True
+                    low_err = (resp.text or "").lower()
+                    cd_sec = 900.0 if ("per day" in low_err or "rpd" in low_err or "daily" in low_err) else 60.0
                     with _rotation_lock:
-                        _MODEL_KEY_COOLDOWN[(mask, model_name)] = time.time() + 120.0
+                        _MODEL_KEY_COOLDOWN[(mask, model_name)] = time.time() + cd_sec
                     continue
                 if resp.status_code in (401, 403):
                     with _rotation_lock:
