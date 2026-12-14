@@ -6,13 +6,16 @@ Gemini key rotation from `backend.llm_config`, enforcing strict anti-hallucinati
 grounding and returning full tool-provenance metadata.
 """
 
+import ast
 import inspect
 import json
 import os
 import re
 import sqlite3
+import threading
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
@@ -358,17 +361,92 @@ def _python_type_to_gemini(ann: Any) -> str:
     return "STRING"
 
 
-def build_tool_registry() -> Tuple[Dict[str, Callable[..., Any]], List[Dict[str, Any]]]:
-    """Builds the callable map and Gemini functionDeclarations for all ApexQuant tools."""
-    callables: Dict[str, Callable[..., Any]] = {}
-    declarations: List[Dict[str, Any]] = []
+_DECLS_CACHE: Optional[List[Dict[str, Any]]] = None
+_TOOL_RESULT_CACHE: Dict[Tuple[str, int, str], Tuple[float, Any]] = {}
+_TOOL_CACHE_LOCK = threading.Lock()
+_TOOL_CACHE_TTL_SEC = 90.0
 
+_READONLY_CACHEABLE_TOOLS = {
+    "get_dcf_valuation",
+    "get_reverse_dcf",
+    "run_quant_screener",
+    "get_stock_profile_summary",
+    "get_11_screener_status",
+    "get_portfolio_and_watchlist",
+    "get_full_dossier_context",
+    "get_vsa_and_delivery_audit",
+    "audit_portfolio_health",
+    "get_alerts_summary",
+    "run_rule_scan",
+    "compare_stocks_battleground",
+    "get_ipo_tracker",
+    "get_smart_money_and_divergence",
+    "run_technical_scans",
+    "get_market_movers",
+    "get_sector_radar",
+    "get_smart_money_fii_dii",
+    "run_11_quant_screener",
+    "get_stock_financials_screener",
+    "get_events_and_earnings",
+    "get_stock_catalysts_and_news",
+    "get_portfolio_tax_and_swaps",
+    "get_returns_and_drawdown",
+    "get_confluence_story_and_setups",
+    "get_external_screener_screens",
+    "check_trade_psychology",
+    "run_nl_rule_scanner",
+    "get_saved_custom_screens",
+    "simulate_portfolio_whatif",
+    "get_smc_and_price_chart",
+}
+
+_CORE_TOOLS = {
+    "get_stock_profile_summary",
+    "get_dcf_valuation",
+    "get_reverse_dcf",
+    "get_full_dossier_context",
+    "get_portfolio_and_watchlist",
+    "run_quant_screener",
+}
+
+_PRUNE_KEYWORD_GROUPS: List[Tuple[Tuple[str, ...], Tuple[str, ...]]] = [
+    (("dcf", "intrinsic", "wacc", "fair value", "sensitivity", "reverse dcf", "valuation", "cagr", "cfo/pat"),
+     ("get_dcf_valuation", "get_reverse_dcf", "get_stock_profile_summary", "get_full_dossier_context")),
+    (("smc", "chart", "order block", "fvg", "bos", "choch", "breakout", "pitchfork", "ema", "sma", "support", "resistance"),
+     ("get_smc_and_price_chart", "get_11_screener_status", "get_vsa_and_delivery_audit", "run_technical_scans")),
+    (("battleground", "compare", "peer", "rival", "vs"),
+     ("compare_stocks_battleground", "get_dcf_valuation", "get_reverse_dcf", "get_returns_and_drawdown")),
+    (("concall", "ppt", "presentation", "filing", "transcript", "pdf", "results", "guidance", "capex"),
+     ("analyze_company_filing", "generate_stock_dossier_pdf", "get_stock_financials_screener")),
+    (("screener", "vcp", "stage", "pocket pivot", "canslim", "confluence", "scan", "rsi", "oversold", "52w"),
+     ("get_11_screener_status", "run_11_quant_screener", "run_quant_screener", "run_rule_scan", "run_nl_rule_scanner", "run_technical_scans", "get_confluence_story_and_setups", "get_saved_custom_screens", "get_external_screener_screens")),
+    (("fii", "dii", "smart money", "vsa", "delivery", "bulk", "divergence", "accumulation"),
+     ("get_smart_money_fii_dii", "get_smart_money_and_divergence", "get_vsa_and_delivery_audit")),
+    (("portfolio", "holding", "watchlist", "tax", "stcg", "ltcg", "swap", "what-if", "whatif", "rebalance", "rotate", "health"),
+     ("get_portfolio_and_watchlist", "audit_portfolio_health", "get_portfolio_tax_and_swaps", "simulate_portfolio_whatif", "add_to_watchlist", "remove_from_watchlist")),
+    (("alert", "watchdog", "whatsapp", "digest"),
+     ("get_alerts_summary", "create_price_alert", "delete_price_alert", "create_smart_watchdog", "manage_smart_watchdogs", "trigger_whatsapp_digest")),
+    (("news", "catalyst", "event", "earning", "dividend", "split", "buyback", "ipo", "sector", "mover", "market", "psychology", "tradepsych", "drawdown"),
+     ("get_stock_catalysts_and_news", "get_events_and_earnings", "get_ipo_tracker", "get_sector_radar", "get_market_movers", "check_trade_psychology", "get_returns_and_drawdown")),
+    (("financial", "balance sheet", "cash flow", "quarterly", "p&l", "ratios", "roce", "debt"),
+     ("get_stock_financials_screener", "get_stock_profile_summary", "get_full_dossier_context")),
+]
+
+
+def build_tool_registry() -> Tuple[Dict[str, Callable[..., Any]], List[Dict[str, Any]]]:
+    """Builds the callable map and cached Gemini functionDeclarations for all ApexQuant tools."""
+    global _DECLS_CACHE
+    callables: Dict[str, Callable[..., Any]] = {}
     for name in COPILOT_TOOL_NAMES:
         fn = getattr(mcp_srv, name, None)
-        if not callable(fn):
-            continue
-        callables[name] = fn
+        if callable(fn):
+            callables[name] = fn
 
+    if _DECLS_CACHE is not None and len(_DECLS_CACHE) == len(callables):
+        return callables, _DECLS_CACHE
+
+    declarations: List[Dict[str, Any]] = []
+    for name, fn in callables.items():
         sig = inspect.signature(fn)
         props: Dict[str, Any] = {}
         required: List[str] = []
@@ -385,7 +463,6 @@ def build_tool_registry() -> Tuple[Dict[str, Callable[..., Any]], List[Dict[str,
             props[param_name] = schema
 
         doc = inspect.getdoc(fn) or f"Executes ApexQuant tool {name}."
-        # Keep declaration concise for Gemini token efficiency
         doc_clean = re.sub(r"\s+", " ", doc).strip()[:500]
 
         decl: Dict[str, Any] = {
@@ -400,7 +477,149 @@ def build_tool_registry() -> Tuple[Dict[str, Callable[..., Any]], List[Dict[str,
             decl["parameters"]["required"] = required
         declarations.append(decl)
 
+    _DECLS_CACHE = declarations
     return callables, declarations
+
+
+def _prune_declarations(user_msg: str, declarations: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Filters tool declarations to relevant candidates for faster Gemini tool selection."""
+    words = [w for w in re.split(r"\s+", (user_msg or "").strip()) if w]
+    if len(words) < 4:
+        return declarations
+
+    low = user_msg.lower()
+    allowed = set(_CORE_TOOLS)
+    matched_any = False
+    for decl in declarations:
+        if decl["name"] in low:
+            allowed.add(decl["name"])
+            matched_any = True
+
+    for kws, tools in _PRUNE_KEYWORD_GROUPS:
+        if any(kw in low for kw in kws):
+            allowed.update(tools)
+            matched_any = True
+
+    if not matched_any:
+        return declarations
+
+    pruned = [d for d in declarations if d["name"] in allowed]
+    return pruned if len(pruned) >= 6 else declarations
+
+
+def _parse_call_args(fn: Callable[..., Any], args_src: str) -> Optional[Dict[str, Any]]:
+    """Safely parses literal positional/keyword arguments for a direct fast-path tool call."""
+    try:
+        node = ast.parse(f"_f({args_src})", mode="eval").body
+        if not isinstance(node, ast.Call):
+            return None
+        pos_vals = [ast.literal_eval(a) for a in node.args]
+        kw_vals = {kw.arg: ast.literal_eval(kw.value) for kw in node.keywords if kw.arg}
+        if any(kw.arg is None for kw in node.keywords):
+            return None
+        sig = inspect.signature(fn)
+        bound = sig.bind(*pos_vals, **kw_vals)
+        return dict(bound.arguments)
+    except Exception:
+        return None
+
+
+def _extract_fastpath_calls(
+    user_msg: str,
+    callables: Dict[str, Callable[..., Any]],
+) -> Optional[List[Dict[str, Any]]]:
+    """Extracts deterministic tool calls from explicit template/slash prompts to skip Step-1 LLM."""
+    if not user_msg:
+        return None
+    tool_names = sorted(callables.keys(), key=len, reverse=True)
+    name_pat = "|".join(re.escape(n) for n in tool_names)
+    explicit_matches = list(re.finditer(rf"\b({name_pat})\s*\(([^()]*)\)", user_msg))
+    if not explicit_matches:
+        return None
+
+    # If another tool name appears in the prompt WITHOUT parens (chained follow-up), let Gemini route it
+    stripped = re.sub(rf"\b({name_pat})\s*\([^()]*\)", "", user_msg)
+    for n in tool_names:
+        if re.search(rf"\b{re.escape(n)}\b", stripped):
+            return None
+
+    parsed_calls: List[Dict[str, Any]] = []
+    for m in explicit_matches:
+        t_name = m.group(1)
+        if t_name not in _READONLY_CACHEABLE_TOOLS:
+            return None
+        fn = callables.get(t_name)
+        if not fn:
+            return None
+        args_dict = _parse_call_args(fn, m.group(2).strip())
+        if args_dict is None:
+            return None
+        parsed_calls.append({"name": t_name, "args": args_dict})
+
+    return parsed_calls or None
+
+
+def _call_tool_with_cache(fn: Callable[..., Any], t_name: str, t_args: Dict[str, Any]) -> Tuple[Any, bool]:
+    """Executes a tool with a short 90s TTL cache for read-only deterministic tools."""
+    use_cache = (t_name in _READONLY_CACHEABLE_TOOLS) and not bool(t_args.get("live_refresh"))
+    cache_key: Optional[Tuple[str, int, str]] = None
+    if use_cache:
+        try:
+            cache_key = (t_name, id(fn), json.dumps(t_args, sort_keys=True, default=str))
+            now = time.time()
+            with _TOOL_CACHE_LOCK:
+                hit = _TOOL_RESULT_CACHE.get(cache_key)
+                if hit and (now - hit[0]) < _TOOL_CACHE_TTL_SEC:
+                    return hit[1], not (isinstance(hit[1], dict) and "error" in hit[1])
+        except Exception:
+            cache_key = None
+
+    try:
+        tool_out = fn(**t_args)
+        ok = not (isinstance(tool_out, dict) and "error" in tool_out)
+        if use_cache and cache_key is not None and ok:
+            with _TOOL_CACHE_LOCK:
+                if len(_TOOL_RESULT_CACHE) >= 128:
+                    oldest_k = min(_TOOL_RESULT_CACHE, key=lambda k: _TOOL_RESULT_CACHE[k][0])
+                    _TOOL_RESULT_CACHE.pop(oldest_k, None)
+                _TOOL_RESULT_CACHE[cache_key] = (time.time(), tool_out)
+        return tool_out, ok
+    except Exception as e:
+        return {"error": f"Tool '{t_name}' failed: {e}"}, False
+
+
+def _execute_tool_calls(
+    fn_calls: List[Dict[str, Any]],
+    callables: Dict[str, Callable[..., Any]],
+    step: int,
+    emit_fn: Callable[[Dict[str, Any]], None],
+) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """Executes one or more tool calls (in parallel when >1) and returns (tools_used_items, fn_response_parts)."""
+    def _run_one(fc: Dict[str, Any]) -> Tuple[str, Dict[str, Any], Any, bool]:
+        t_name = fc.get("name", "")
+        t_args = fc.get("args") or {}
+        emit_fn({"type": "tool_start", "tool": t_name, "args": t_args, "step": step})
+        fn = callables.get(t_name)
+        if not fn:
+            tool_out, ok = {"error": f"Unknown tool '{t_name}'"}, False
+        else:
+            tool_out, ok = _call_tool_with_cache(fn, t_name, t_args)
+        emit_fn({"type": "tool_done", "tool": t_name, "args": t_args, "ok": ok, "step": step})
+        return t_name, t_args, tool_out, ok
+
+    if len(fn_calls) <= 1:
+        results = [_run_one(fc) for fc in fn_calls]
+    else:
+        with ThreadPoolExecutor(max_workers=min(4, len(fn_calls))) as pool:
+            results = list(pool.map(_run_one, fn_calls))
+
+    used_items: List[Dict[str, Any]] = []
+    resp_parts: List[Dict[str, Any]] = []
+    for t_name, t_args, tool_out, ok in results:
+        compact = _compact_tool_payload(tool_out)
+        used_items.append({"tool": t_name, "args": t_args, "ok": ok, "data": compact})
+        resp_parts.append({"functionResponse": {"name": t_name, "response": {"result": compact}}})
+    return used_items, resp_parts
 
 
 def _compact_tool_payload(res: Any, max_chars: int = 24000) -> Any:
@@ -422,9 +641,9 @@ def _call_gemini_with_tools(
     contents: List[Dict[str, Any]],
     declarations: List[Dict[str, Any]],
     model: Optional[str] = None,
-    timeout: int = 90,
+    timeout: int = 35,
 ) -> Dict[str, Any]:
-    """Calls Gemini generateContent with tool declarations, true key rotation on 429, and model failover on 503."""
+    """Calls Gemini generateContent with tool declarations, thinkingBudget=0, key rotation on 429, and model failover."""
     keys = _get_gemini_keys_pool()
     if not keys:
         raise RuntimeError("No Gemini API keys configured on server.")
@@ -446,26 +665,27 @@ def _call_gemini_with_tools(
         if m and m not in fallback_models:
             fallback_models.append(m)
 
-    payload = {
+    payload: Dict[str, Any] = {
         "systemInstruction": {"parts": [{"text": SYSTEM_PROMPT}]},
         "contents": contents,
         "tools": [{"functionDeclarations": declarations}],
         "toolConfig": {"functionCallingConfig": {"mode": "AUTO"}},
-        "generationConfig": {"temperature": 0.15},
+        "generationConfig": {
+            "temperature": 0.15,
+            "thinkingConfig": {"thinkingBudget": 0},
+        },
     }
 
     last_err = "Unknown Gemini error"
 
     for m_idx, model_name in enumerate(fallback_models):
         tried_keys = set()
-        # Try every key in the pool (starting with _select_gemini_key, then remaining keys)
-        max_key_tries = max(len(keys), 2) if m_idx == 0 else len(keys)
+        max_key_tries = min(max(len(keys), 1), 3)
         saw_503_or_429 = False
 
         for attempt in range(max_key_tries):
             key, mask = _select_gemini_key(keys)
             if not key or key in tried_keys:
-                # Pick next untried non-blacklisted key directly if sequential mode returned same key
                 next_k = next((k for k in keys if k not in tried_keys and _mask_key(k) not in GEMINI_KEYS_BLACKLIST), None)
                 if next_k:
                     key, mask = next_k, _mask_key(next_k)
@@ -477,7 +697,12 @@ def _call_gemini_with_tools(
             tried_keys.add(key)
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={key}"
             try:
-                resp = requests.post(url, json=payload, timeout=(15, timeout))
+                resp = requests.post(url, json=payload, timeout=(10, timeout))
+                if resp.status_code == 400 and "thinking" in resp.text.lower() and "thinkingConfig" in payload.get("generationConfig", {}):
+                    # Retry cleanly without thinkingConfig if this specific model version does not support it
+                    payload_no_think = dict(payload)
+                    payload_no_think["generationConfig"] = {"temperature": 0.15}
+                    resp = requests.post(url, json=payload_no_think, timeout=(10, timeout))
                 if resp.status_code == 200:
                     return resp.json()
 
@@ -492,20 +717,19 @@ def _call_gemini_with_tools(
                         GEMINI_KEYS_BLACKLIST.add(mask)
                     continue
                 if resp.status_code in (400, 404):
-                    # Bad request or model not found — break key loop and try next fallback model if 404
                     if resp.status_code == 404:
                         saw_503_or_429 = True
                     break
                 if resp.status_code in (500, 502, 503, 504):
                     saw_503_or_429 = True
                     if attempt + 1 < max_key_tries:
-                        time.sleep(1.0)
+                        time.sleep(0.5)
                     continue
             except (requests.exceptions.Timeout, requests.exceptions.ConnectionError) as e:
                 saw_503_or_429 = True
                 last_err = f"Request error ({mask}, {model_name}): {e}"
                 if attempt + 1 < max_key_tries:
-                    time.sleep(1.0)
+                    time.sleep(0.5)
             except Exception as e:
                 last_err = f"Request error ({mask}, {model_name}): {e}"
 
@@ -563,14 +787,24 @@ def run_copilot_chat(
 
     contents.append({"role": "user", "parts": [{"text": user_msg_with_ctx}]})
     tools_used: List[Dict[str, Any]] = []
+    scoped_decls = _prune_declarations(user_msg, declarations)
+
+    # Fast-Path: if explicit template/slash tool calls have full literal args, run them immediately and skip Step-1 LLM
+    fast_calls = _extract_fastpath_calls(user_msg, callables)
+    if fast_calls:
+        _emit({"type": "status", "message": "Running explicit ApexQuant tools...", "step": 1})
+        used_items, fn_response_parts = _execute_tool_calls(fast_calls, callables, 1, _emit)
+        tools_used.extend(used_items)
+        contents.append({"role": "model", "parts": [{"functionCall": fc} for fc in fast_calls]})
+        contents.append({"role": "user", "parts": fn_response_parts})
 
     for step in range(1, max_steps + 1):
         _emit({
             "type": "status",
-            "message": "Selecting ApexQuant tools..." if step == 1 else "Synthesizing grounded response...",
+            "message": "Selecting ApexQuant tools..." if (step == 1 and not fast_calls) else "Synthesizing grounded response...",
             "step": step,
         })
-        resp_json = _call_gemini_with_tools(contents, declarations)
+        resp_json = _call_gemini_with_tools(contents, scoped_decls)
         candidates = resp_json.get("candidates") or []
         if not candidates:
             return {
@@ -599,38 +833,8 @@ def run_copilot_chat(
                 "steps": step,
             }
 
-        fn_response_parts: List[Dict[str, Any]] = []
-        for fc in fn_calls:
-            t_name = fc.get("name", "")
-            t_args = fc.get("args") or {}
-            _emit({"type": "tool_start", "tool": t_name, "args": t_args, "step": step})
-            fn = callables.get(t_name)
-            if not fn:
-                tool_out: Any = {"error": f"Unknown tool '{t_name}'"}
-                ok = False
-            else:
-                try:
-                    tool_out = fn(**t_args)
-                    ok = not (isinstance(tool_out, dict) and "error" in tool_out)
-                except Exception as e:
-                    tool_out = {"error": f"Tool '{t_name}' failed: {e}"}
-                    ok = False
-
-            _emit({"type": "tool_done", "tool": t_name, "args": t_args, "ok": ok, "step": step})
-            compact = _compact_tool_payload(tool_out)
-            tools_used.append({
-                "tool": t_name,
-                "args": t_args,
-                "ok": ok,
-                "data": compact,
-            })
-            fn_response_parts.append({
-                "functionResponse": {
-                    "name": t_name,
-                    "response": {"result": compact},
-                }
-            })
-
+        used_items, fn_response_parts = _execute_tool_calls(fn_calls, callables, step, _emit)
+        tools_used.extend(used_items)
         contents.append({"role": "user", "parts": fn_response_parts})
 
     return {

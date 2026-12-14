@@ -952,6 +952,66 @@ def test_get_dcf_valuation_with_overrides_and_relationship(monkeypatch, tmp_path
     assert stressed["intrinsic_value"] < base_out["intrinsic_value"]
 
 
+def test_copilot_fastpath_parallel_pruning_and_cache(monkeypatch):
+    import backend.copilot_engine as copilot
+    import backend.mcp_server as mcp_mod
+
+    call_counts = {"dcf": 0, "rev": 0}
+
+    def _fake_dcf(symbol: str):
+        call_counts["dcf"] += 1
+        return {"symbol": symbol, "intrinsic_value": 334.0}
+
+    def _fake_rev(symbol: str):
+        call_counts["rev"] += 1
+        return {"symbol": symbol, "cmp": 330.0}
+
+    monkeypatch.setattr(mcp_mod, "get_dcf_valuation", _fake_dcf)
+    monkeypatch.setattr(mcp_mod, "get_reverse_dcf", _fake_rev)
+
+    gemini_calls = []
+
+    def _fake_gemini(contents, declarations, model=None, timeout=35):
+        gemini_calls.append((list(contents), declarations))
+        return {"candidates": [{"content": {"parts": [{"text": "JSWINFRA DCF is Rs. 334 vs CMP Rs. 330."}]}}]}
+
+    monkeypatch.setattr(copilot, "_call_gemini_with_tools", _fake_gemini)
+
+    # 1. Explicit template prompt skips Step-1 LLM and sends 1 Gemini synthesis call with paired functionCall/functionResponse
+    res1 = copilot.run_copilot_chat("Run get_dcf_valuation(symbol='JSWINFRA') and summarize.")
+    assert res1["status"] == "success"
+    assert res1["steps"] == 1
+    assert len(gemini_calls) == 1
+    assert res1["tools_used"][0]["tool"] == "get_dcf_valuation"
+    sent_contents, sent_decls = gemini_calls[0]
+    assert sent_contents[-2]["role"] == "model"
+    assert sent_contents[-2]["parts"][0]["functionCall"]["name"] == "get_dcf_valuation"
+    assert sent_contents[-1]["role"] == "user"
+    assert sent_contents[-1]["parts"][0]["functionResponse"]["name"] == "get_dcf_valuation"
+    assert len(sent_decls) < len(copilot.COPILOT_TOOL_NAMES)
+
+    # 2. Repeat call hits 90s read-only cache
+    res2 = copilot.run_copilot_chat("Run get_dcf_valuation(symbol='JSWINFRA') again.")
+    assert res2["status"] == "success"
+    assert call_counts["dcf"] == 1
+
+    # 3. Chained prompt with bare tool name does NOT trigger fast-path
+    callables, _ = copilot.build_tool_registry()
+    assert copilot._extract_fastpath_calls("Run compare_stocks_battleground('JSWINFRA') and then get_dcf_valuation on top 2", callables) is None
+
+    # 4. Parallel tool execution helper runs >1 tools concurrently and preserves order
+    used, parts = copilot._execute_tool_calls(
+        [{"name": "get_dcf_valuation", "args": {"symbol": "TCS"}}, {"name": "get_reverse_dcf", "args": {"symbol": "TCS"}}],
+        callables,
+        step=1,
+        emit_fn=lambda e: None,
+    )
+    assert [u["tool"] for u in used] == ["get_dcf_valuation", "get_reverse_dcf"]
+    assert [p["functionResponse"]["name"] for p in parts] == ["get_dcf_valuation", "get_reverse_dcf"]
+    assert call_counts["rev"] == 1
+
+
+
 
 
 
