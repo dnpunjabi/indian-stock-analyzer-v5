@@ -2390,7 +2390,7 @@
           return await fetch(url, opts);
         } catch (netErr) {
           const msgTxt = String((netErr && netErr.message) || netErr || "");
-          if (/resolve host|failed to fetch|networkerror|load failed|err_name_not_resolved/i.test(msgTxt)) {
+          if (/resolve host|failed to fetch|networkerror|load failed|err_name_not_resolved|connection abort|econnreset|socket|broken pipe/i.test(msgTxt)) {
             state.liveStatus = "Reconnecting...";
             renderAll();
             await new Promise((r) => setTimeout(r, 1000));

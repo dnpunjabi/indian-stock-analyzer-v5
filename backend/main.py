@@ -23910,10 +23910,16 @@ async def copilot_chat_stream_endpoint(data: CopilotChatRequest):
     _threading.Thread(target=_worker, daemon=True).start()
 
     async def _event_gen():
+        idle_ticks = 0
         while True:
             try:
                 item = ev_queue.get_nowait()
+                idle_ticks = 0
             except _queue.Empty:
+                idle_ticks += 1
+                if idle_ticks >= 100:
+                    idle_ticks = 0
+                    yield ": keepalive\n\n"
                 await asyncio.sleep(0.05)
                 continue
             if item is None:
