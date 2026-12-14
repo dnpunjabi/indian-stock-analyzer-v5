@@ -2648,6 +2648,48 @@
         throw new Error(errData.detail || `HTTP ${resp.status}`);
       }
 
+      const processSseChunk = (chunk) => {
+        const line = chunk.trim();
+        if (!line.startsWith("data:")) return;
+        try {
+          const ev = JSON.parse(line.slice(5).trim());
+          if (ev.type === "status") {
+            state.liveStatus = ev.message || "Processing...";
+            renderAll();
+          } else if (ev.type === "tool_start") {
+            state.liveStatus = `Calling ${ev.tool}...`;
+            state.liveSteps.push({ tool: ev.tool, args: ev.args || {}, status: "running", ok: true });
+            renderAll();
+          } else if (ev.type === "tool_done") {
+            const idx = [...state.liveSteps].reverse().findIndex((s) => s.tool === ev.tool && s.status === "running");
+            if (idx !== -1) {
+              const realIdx = state.liveSteps.length - 1 - idx;
+              state.liveSteps[realIdx].status = "done";
+              state.liveSteps[realIdx].ok = !!ev.ok;
+            }
+            renderAll();
+          } else if (ev.type === "delta") {
+            state.liveStreamText += (ev.text || "");
+            const cleanStream = stripPartialFollowups(state.liveStreamText);
+            const mdHtml = cleanStream ? renderMarkdown(cleanStream) : "";
+            document.querySelectorAll(".aq-cp-live-stream-md").forEach((el) => {
+              el.style.display = cleanStream ? "" : "none";
+              el.innerHTML = mdHtml;
+            });
+            document.querySelectorAll(".aq-cp-thread").forEach((th) => {
+              th.scrollTop = th.scrollHeight;
+            });
+          } else if (ev.type === "final") {
+            state.liveStreamText = "";
+            finalData = ev.data;
+          } else if (ev.type === "error") {
+            throw new Error(ev.detail || "Streaming error");
+          }
+        } catch (parseErr) {
+          if (parseErr && parseErr.message && parseErr.message.includes("Streaming error")) throw parseErr;
+        }
+      };
+
       if (resp.body && typeof resp.body.getReader === "function") {
         const reader = resp.body.getReader();
         const decoder = new TextDecoder();
@@ -2658,52 +2700,28 @@
           buffer += decoder.decode(value, { stream: true });
           const chunks = buffer.split("\n\n");
           buffer = chunks.pop() || "";
-          for (const chunk of chunks) {
-            const line = chunk.trim();
-            if (!line.startsWith("data:")) continue;
-            try {
-              const ev = JSON.parse(line.slice(5).trim());
-              if (ev.type === "status") {
-                state.liveStatus = ev.message || "Processing...";
-                renderAll();
-              } else if (ev.type === "tool_start") {
-                state.liveStatus = `Calling ${ev.tool}...`;
-                state.liveSteps.push({ tool: ev.tool, args: ev.args || {}, status: "running", ok: true });
-                renderAll();
-              } else if (ev.type === "tool_done") {
-                const idx = [...state.liveSteps].reverse().findIndex((s) => s.tool === ev.tool && s.status === "running");
-                if (idx !== -1) {
-                  const realIdx = state.liveSteps.length - 1 - idx;
-                  state.liveSteps[realIdx].status = "done";
-                  state.liveSteps[realIdx].ok = !!ev.ok;
-                }
-                renderAll();
-              } else if (ev.type === "delta") {
-                state.liveStreamText += (ev.text || "");
-                const cleanStream = stripPartialFollowups(state.liveStreamText);
-                const mdHtml = cleanStream ? renderMarkdown(cleanStream) : "";
-                document.querySelectorAll(".aq-cp-live-stream-md").forEach((el) => {
-                  el.style.display = cleanStream ? "" : "none";
-                  el.innerHTML = mdHtml;
-                });
-                document.querySelectorAll(".aq-cp-thread").forEach((th) => {
-                  th.scrollTop = th.scrollHeight;
-                });
-              } else if (ev.type === "final") {
-                state.liveStreamText = "";
-                finalData = ev.data;
-              } else if (ev.type === "error") {
-                throw new Error(ev.detail || "Streaming error");
-              }
-            } catch (parseErr) {
-              if (parseErr && parseErr.message && parseErr.message.includes("Streaming error")) throw parseErr;
-            }
-          }
+          for (const chunk of chunks) processSseChunk(chunk);
         }
+        buffer += decoder.decode();
+        if (buffer.trim()) {
+          for (const chunk of buffer.split("\n\n")) processSseChunk(chunk);
+        }
+      } else {
+        const rawText = await resp.text();
+        for (const chunk of rawText.split("\n\n")) processSseChunk(chunk);
+      }
+
+      if (!finalData && state.liveStreamText && state.liveStreamText.trim()) {
+        finalData = {
+          reply: stripPartialFollowups(state.liveStreamText).trim(),
+          tools_used: state.liveSteps.map((s) => ({ tool: s.tool, args: s.args || {}, ok: s.ok !== false })),
+          followups: [],
+        };
+        state.liveStreamText = "";
       }
 
       if (!finalData) {
-        const fallbackResp = await fetch("/api/copilot/chat", {
+        const fallbackResp = await _fetchWithNetRetry("/api/copilot/chat", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: reqBody,

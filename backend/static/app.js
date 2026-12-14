@@ -330,10 +330,33 @@ window.getActiveChartSymbol = function() {
     
     window.showServerLoginModal = showServerLoginModal;
     
+    const _isTransientNetErr = (err) => {
+        const msg = String((err && err.message) || err || '');
+        return /resolve host|failed to fetch|networkerror|load failed|err_name_not_resolved|connection abort|econnreset|socket|broken pipe|timeout/i.test(msg);
+    };
+
+    const _fetchWithRetry = async (fn, targetUrl, init) => {
+        const delays = isCapacitor ? [800, 1500, 2500] : [0];
+        let lastErr;
+        for (let i = 0; i <= delays.length; i++) {
+            try {
+                return await fn(targetUrl, init);
+            } catch (err) {
+                lastErr = err;
+                if (!isCapacitor || i === delays.length || !_isTransientNetErr(err)) {
+                    throw err;
+                }
+                await new Promise((r) => setTimeout(r, delays[i]));
+            }
+        }
+        throw lastErr;
+    };
+
     const originalFetch = window.fetch;
     window.fetch = async function(input, init) {
         let isApi = typeof input === 'string' && input.startsWith('/api/');
         let targetUrl = isApi ? (apiBaseUrl + input) : input;
+        const isStreaming = typeof input === 'string' && input.includes('/api/copilot/chat/stream');
         
         const authToken = localStorage.getItem('server_auth_token');
         if (authToken && (isApi || (typeof input === 'string' && input.includes('my-stock-advisor.duckdns.org')))) {
@@ -348,7 +371,16 @@ window.getActiveChartSymbol = function() {
         }
         
         try {
-            const response = await originalFetch(targetUrl, init);
+            let response;
+            if (isCapacitor && isStreaming && typeof window.CapacitorWebFetch === 'function') {
+                try {
+                    response = await _fetchWithRetry(window.CapacitorWebFetch.bind(window), targetUrl, init);
+                } catch (_webFetchErr) {
+                    response = await _fetchWithRetry(originalFetch, targetUrl, init);
+                }
+            } else {
+                response = await _fetchWithRetry(originalFetch, targetUrl, init);
+            }
             if (response.status === 401 && isCapacitor) {
                 showServerLoginModal();
             }
