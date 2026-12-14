@@ -268,7 +268,7 @@ def test_call_gemini_rotates_key_on_429_and_fails_over_on_503(monkeypatch):
     assert any("KEY_ONE_123456" in u for u in seen_urls)
     assert any("KEY_TWO_654321" in u for u in seen_urls)
     assert any("gemini-3.5-flash-lite" in u for u in seen_urls)
-    assert copilot._mask_key("KEY_ONE_123456") in copilot.GEMINI_KEYS_COOLDOWN
+    assert (copilot._mask_key("KEY_ONE_123456"), "gemini-2.5-flash") in copilot._MODEL_KEY_COOLDOWN
 
 
 def test_verify_reply_groundedness_modes():
@@ -1077,6 +1077,38 @@ def test_thinking_mode_router_and_execution(monkeypatch):
     assert out["thinking_mode"] == "expert"
     assert "Expert" in out["thinking_label"]
     assert seen_budgets == [(4096, "gemini-3.8-flash", 65)]
+
+
+def test_per_model_cooldown_keeps_same_key_available_for_other_models(monkeypatch):
+    import requests as req_lib
+    import backend.copilot_engine as copilot
+
+    monkeypatch.setattr(copilot, "_get_gemini_keys_pool", lambda: ["SINGLE_KEY_999999"])
+    monkeypatch.setattr(copilot, "_MODEL_KEY_COOLDOWN", {})
+    monkeypatch.setattr(copilot, "GEMINI_KEYS_BLACKLIST", set())
+    monkeypatch.setattr(copilot, "_select_gemini_key", lambda keys: (keys[0], copilot._mask_key(keys[0])))
+
+    class _Resp:
+        def __init__(self, status_code, payload=None, text=""):
+            self.status_code = status_code
+            self._payload = payload or {}
+            self.text = text
+
+        def json(self):
+            return self._payload
+
+    def _fake_post(url, json=None, timeout=None):
+        if "gemini-3.6-flash:" in url:
+            return _Resp(429, text="RPD limit on 3.6-flash")
+        return _Resp(200, payload={"candidates": [{"content": {"parts": [{"text": "OK"}]}}]})
+
+    monkeypatch.setattr(req_lib, "post", _fake_post)
+    res = copilot._call_gemini_with_tools([{"role": "user", "parts": [{"text": "hi"}]}], [], model="gemini-3.6-flash")
+    assert res["_model_used"] == "gemini-3.5-flash-lite"
+    mask = copilot._mask_key("SINGLE_KEY_999999")
+    assert (mask, "gemini-3.6-flash") in copilot._MODEL_KEY_COOLDOWN
+    assert (mask, "gemini-3.5-flash-lite") not in copilot._MODEL_KEY_COOLDOWN
+
 
 
 

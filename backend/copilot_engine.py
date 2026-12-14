@@ -739,6 +739,9 @@ def _resolve_thinking_settings(
     return 0, "gemini-3.5-flash-lite", 35, "✨ Auto (Fast)"
 
 
+_MODEL_KEY_COOLDOWN: Dict[Tuple[str, str], float] = {}
+
+
 def _call_gemini_with_tools(
     contents: List[Dict[str, Any]],
     declarations: List[Dict[str, Any]],
@@ -793,13 +796,24 @@ def _call_gemini_with_tools(
 
         for attempt in range(max_key_tries):
             key, mask = _select_gemini_key(keys)
-            if not key or key in tried_keys:
-                next_k = next((k for k in keys if k not in tried_keys and _mask_key(k) not in GEMINI_KEYS_BLACKLIST), None)
+            now_ts = time.time()
+            if not key or key in tried_keys or _MODEL_KEY_COOLDOWN.get((mask, model_name), 0.0) > now_ts:
+                next_k = next(
+                    (
+                        k for k in keys
+                        if k not in tried_keys
+                        and _mask_key(k) not in GEMINI_KEYS_BLACKLIST
+                        and _MODEL_KEY_COOLDOWN.get((_mask_key(k), model_name), 0.0) <= now_ts
+                    ),
+                    None,
+                )
                 if next_k:
                     key, mask = next_k, _mask_key(next_k)
-                elif len(keys) == 1 and attempt > 0 and saw_503_or_429:
+                elif len(keys) == 1 and attempt > 0 and saw_503_or_429 and _MODEL_KEY_COOLDOWN.get((_mask_key(keys[0]), model_name), 0.0) <= now_ts:
                     key, mask = keys[0], _mask_key(keys[0])
                 else:
+                    if _MODEL_KEY_COOLDOWN.get((mask, model_name), 0.0) > now_ts:
+                        saw_503_or_429 = True
                     break
 
             tried_keys.add(key)
@@ -817,13 +831,16 @@ def _call_gemini_with_tools(
                     payload_no_think["generationConfig"] = {"temperature": 0.15}
                     resp = requests.post(url, json=payload_no_think, timeout=(10, timeout))
                 if resp.status_code == 200:
-                    return resp.json()
+                    res_json = resp.json()
+                    if isinstance(res_json, dict):
+                        res_json["_model_used"] = model_name
+                    return res_json
 
                 last_err = f"HTTP {resp.status_code} ({mask}, {model_name}): {resp.text[:300]}"
                 if resp.status_code == 429:
                     saw_503_or_429 = True
                     with _rotation_lock:
-                        GEMINI_KEYS_COOLDOWN[mask] = datetime.now() + timedelta(seconds=120)
+                        _MODEL_KEY_COOLDOWN[(mask, model_name)] = time.time() + 120.0
                     continue
                 if resp.status_code in (401, 403):
                     with _rotation_lock:
@@ -941,6 +958,8 @@ def run_copilot_chat(
         if t_budget > 0:
             gem_kwargs["thinking_budget"] = t_budget
         resp_json = _call_gemini_with_tools(contents, scoped_decls, **gem_kwargs)
+        actual_model = str(resp_json.get("_model_used") or "").strip() if isinstance(resp_json, dict) else ""
+        full_label = f"{t_label} · {actual_model}" if actual_model else t_label
         candidates = resp_json.get("candidates") or []
         if not candidates:
             return {
@@ -949,7 +968,8 @@ def run_copilot_chat(
                 "tools_used": tools_used,
                 "steps": step,
                 "thinking_mode": norm_mode,
-                "thinking_label": t_label,
+                "thinking_label": full_label,
+                "model_used": actual_model,
             }
 
         model_content = candidates[0].get("content") or {}
@@ -970,7 +990,8 @@ def run_copilot_chat(
                 "groundedness": groundedness,
                 "steps": step,
                 "thinking_mode": norm_mode,
-                "thinking_label": t_label,
+                "thinking_label": full_label,
+                "model_used": actual_model,
             }
 
         used_items, fn_response_parts = _execute_tool_calls(fn_calls, callables, step, _emit)
