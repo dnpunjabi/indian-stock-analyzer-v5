@@ -486,6 +486,10 @@
       .aq-cp-think-opt-t{font-size:12.5px;font-weight:700;display:block;}
       .aq-cp-think-opt-s{font-size:11px;color:#94a3b8;display:block;margin-top:1px;}
       .aq-cp-think-badge{font-size:11px;padding:2px 8px;border-radius:999px;background:rgba(56,189,248,0.1);color:#38bdf8;border:1px solid rgba(56,189,248,0.25);margin-left:6px;}
+      .aq-cp-mob-2row{position:relative;display:flex;flex-direction:column;gap:7px;margin:6px 10px 10px;padding:9px 10px 8px;border-radius:18px;border:1px solid rgba(148,163,184,0.24);background:rgba(15,23,42,0.72);}
+      .aq-cp-mob-2row .aq-cp-mob-input{width:100%;min-height:24px;max-height:96px;border:none!important;background:transparent!important;padding:2px 4px!important;font-size:14px;outline:none;resize:none;}
+      .aq-cp-mob-2row-bar{display:flex;align-items:center;justify-content:space-between;gap:6px;}
+      .aq-cp-mob-2row-grp{display:flex;align-items:center;gap:6px;}
     `;
     document.head.appendChild(st);
   }
@@ -1178,15 +1182,21 @@
             }
           </div>
         ` : ""}
-        <div class="aq-cp-mob-pill-composer">
+        <div class="aq-cp-mob-2row">
           <div id="${prefix}-slash" class="aq-cp-slash-menu" style="display:none;"></div>
           <input type="file" id="${prefix}-file-input" accept=".pdf,image/png,image/jpeg,image/webp" style="display:none;" onchange="window.aqCopilotHandleFile('${prefix}', this)" />
-          <button type="button" class="aq-cp-mob-zap" onclick="window.aqCopilotToggleMobSheet(true)" title="Browse Prompts & /Slash">⚡</button>
-          <button type="button" class="aq-cp-mob-zap" onclick="window.aqCopilotPickFile('${prefix}')" title="Attach PDF or Chart Screenshot">📎</button>
           <textarea id="${prefix}-input" class="aq-cp-mob-input" rows="1" placeholder="Ask anything or paste BSE PDF link..." oninput="window.aqCopilotHandleInput('${prefix}', this.value)" onkeydown="window.aqCopilotHandleKey(event, '${prefix}')">${escHtml(draftVal)}</textarea>
-          ${buildThinkingSelectorHtml(prefix, true)}
-          <button type="button" class="aq-cp-mob-zap ${state.listening ? "listening" : ""}" onclick="window.aqCopilotVoiceInput('${prefix}')" title="Voice Input">🎤</button>
-          <button type="button" class="aq-cp-mob-send" ${state.loading ? "disabled" : ""} onclick="window.aqCopilotSend('${prefix}')" title="Send">↑</button>
+          <div class="aq-cp-mob-2row-bar">
+            <div class="aq-cp-mob-2row-grp">
+              <button type="button" class="aq-cp-mob-zap" onclick="window.aqCopilotToggleMobSheet(true)" title="Browse Prompts & /Slash">⚡</button>
+              <button type="button" class="aq-cp-mob-zap" onclick="window.aqCopilotPickFile('${prefix}')" title="Attach PDF or Chart Screenshot">📎</button>
+            </div>
+            <div class="aq-cp-mob-2row-grp">
+              ${buildThinkingSelectorHtml(prefix, false)}
+              <button type="button" class="aq-cp-mob-zap ${state.listening ? "listening" : ""}" onclick="window.aqCopilotVoiceInput('${prefix}')" title="Voice Input">🎤</button>
+              <button type="button" class="aq-cp-mob-send" ${state.loading ? "disabled" : ""} onclick="window.aqCopilotSend('${prefix}')" title="Send">↑</button>
+            </div>
+          </div>
         </div>
       </div>
 
