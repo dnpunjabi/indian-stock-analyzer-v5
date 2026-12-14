@@ -718,23 +718,25 @@ def _resolve_thinking_settings(
         mode = "fast"
 
     if not is_synthesis:
-        return 0, None, 35, "⚡ Fast"
+        return 0, "gemini-3.5-flash-lite", 35, "⚡ Fast"
 
     if mode == "fast":
-        return 0, None, 35, "⚡ Fast"
+        return 0, "gemini-3.5-flash-lite", 35, "⚡ Fast"
     if mode == "expert":
-        return 4096, None, 65, "🎯 Expert (4096t)"
+        return 4096, "gemini-3.8-flash", 65, "🎯 Expert (4096t)"
     if mode == "heavy":
-        heavy_model = os.environ.get("GEMINI_HEAVY_MODEL") or None
+        env_heavy = os.environ.get("GEMINI_HEAVY_MODEL")
+        env_fast = os.environ.get("GEMINI_FAST_MODEL")
+        heavy_model = env_heavy if (env_heavy and env_heavy != env_fast) else "gemini-4-hydrogen"
         return 8192, heavy_model, 90, "🔥 Heavy (8192t)"
 
     # Smart Auto Router
     used_names = {str(u.get("tool") or "") for u in tools_used}
     if "analyze_company_filing" in used_names or _THINKING_JUDGMENT_RE.search(user_msg or ""):
-        return 2048, None, 50, "✨ Auto (2048t)"
+        return 2048, "gemini-3.6-flash", 50, "✨ Auto (2048t)"
     if len(tools_used) >= 2:
-        return 1024, None, 45, "✨ Auto (1024t)"
-    return 0, None, 35, "✨ Auto (Fast)"
+        return 1024, "gemini-3.6-flash", 45, "✨ Auto (1024t)"
+    return 0, "gemini-3.5-flash-lite", 35, "✨ Auto (Fast)"
 
 
 def _call_gemini_with_tools(
@@ -756,8 +758,12 @@ def _call_gemini_with_tools(
     raw_candidates = [
         primary_model,
         *env_fallbacks,
-        "gemini-2.5-flash-lite",
+        "gemini-3.5-flash-lite",
+        "gemini-3.1-flash-lite",
+        "gemini-3.6-flash",
         "gemini-3.8-flash",
+        "gemini-4-hydrogen",
+        "gemini-2.5-flash-lite",
         "gemini-flash-latest",
         "gemini-2.5-flash",
     ]
@@ -798,11 +804,16 @@ def _call_gemini_with_tools(
 
             tried_keys.add(key)
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={key}"
+            req_payload = payload
+            if model_name.startswith("gemini-4"):
+                t_lvl = "low" if thinking_budget <= 2048 else ("medium" if thinking_budget <= 4096 else "high")
+                req_payload = dict(payload)
+                req_payload["generationConfig"] = {"temperature": 0.15, "thinkingConfig": {"thinkingLevel": t_lvl}}
             try:
-                resp = requests.post(url, json=payload, timeout=(10, timeout))
-                if resp.status_code == 400 and "thinking" in resp.text.lower() and "thinkingConfig" in payload.get("generationConfig", {}):
+                resp = requests.post(url, json=req_payload, timeout=(10, timeout))
+                if resp.status_code == 400 and "thinking" in resp.text.lower() and "thinkingConfig" in req_payload.get("generationConfig", {}):
                     # Retry cleanly without thinkingConfig if this specific model version does not support it
-                    payload_no_think = dict(payload)
+                    payload_no_think = dict(req_payload)
                     payload_no_think["generationConfig"] = {"temperature": 0.15}
                     resp = requests.post(url, json=payload_no_think, timeout=(10, timeout))
                 if resp.status_code == 200:

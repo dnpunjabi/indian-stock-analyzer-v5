@@ -267,7 +267,7 @@ def test_call_gemini_rotates_key_on_429_and_fails_over_on_503(monkeypatch):
     assert out["candidates"][0]["content"]["parts"][0]["text"] == "OK"
     assert any("KEY_ONE_123456" in u for u in seen_urls)
     assert any("KEY_TWO_654321" in u for u in seen_urls)
-    assert any("gemini-2.5-flash-lite" in u for u in seen_urls)
+    assert any("gemini-3.5-flash-lite" in u for u in seen_urls)
     assert copilot._mask_key("KEY_ONE_123456") in copilot.GEMINI_KEYS_COOLDOWN
 
 
@@ -1048,16 +1048,16 @@ def test_thinking_mode_router_and_execution(monkeypatch):
 
     monkeypatch.setenv("GEMINI_HEAVY_MODEL", "gemini-2.5-pro")
 
-    # Step-1 tool selection is always 0 regardless of mode
-    assert copilot._resolve_thinking_settings("heavy", "debate JSWINFRA", [], is_synthesis=False)[0] == 0
+    # Step-1 tool selection is always 0 on 500-RPD flash-lite regardless of mode
+    assert copilot._resolve_thinking_settings("heavy", "debate JSWINFRA", [], is_synthesis=False)[:2] == (0, "gemini-3.5-flash-lite")
 
     # Synthesis routing across all 4 modes
-    assert copilot._resolve_thinking_settings("fast", "debate JSWINFRA", [{"tool": "a"}, {"tool": "b"}], True)[0] == 0
-    assert copilot._resolve_thinking_settings("auto", "show dcf", [{"tool": "get_dcf_valuation"}], True)[0] == 0
-    assert copilot._resolve_thinking_settings("auto", "run smc and dcf", [{"tool": "a"}, {"tool": "b"}], True)[0] == 1024
-    assert copilot._resolve_thinking_settings("auto", "should I buy or wait on JSWINFRA?", [{"tool": "get_dcf_valuation"}], True)[0] == 2048
-    assert copilot._resolve_thinking_settings("auto", "summarize", [{"tool": "analyze_company_filing"}], True)[0] == 2048
-    assert copilot._resolve_thinking_settings("expert", "run dcf", [{"tool": "get_dcf_valuation"}], True)[0] == 4096
+    assert copilot._resolve_thinking_settings("fast", "debate JSWINFRA", [{"tool": "a"}, {"tool": "b"}], True)[:2] == (0, "gemini-3.5-flash-lite")
+    assert copilot._resolve_thinking_settings("auto", "show dcf", [{"tool": "get_dcf_valuation"}], True)[:2] == (0, "gemini-3.5-flash-lite")
+    assert copilot._resolve_thinking_settings("auto", "run smc and dcf", [{"tool": "a"}, {"tool": "b"}], True)[:2] == (1024, "gemini-3.6-flash")
+    assert copilot._resolve_thinking_settings("auto", "should I buy or wait on JSWINFRA?", [{"tool": "get_dcf_valuation"}], True)[:2] == (2048, "gemini-3.6-flash")
+    assert copilot._resolve_thinking_settings("auto", "summarize", [{"tool": "analyze_company_filing"}], True)[:2] == (2048, "gemini-3.6-flash")
+    assert copilot._resolve_thinking_settings("expert", "run dcf", [{"tool": "get_dcf_valuation"}], True)[:2] == (4096, "gemini-3.8-flash")
     h_budget, h_model, h_timeout, h_lbl = copilot._resolve_thinking_settings("heavy", "run dcf", [{"tool": "get_dcf_valuation"}], True)
     assert h_budget == 8192
     assert h_model == "gemini-2.5-pro"
@@ -1076,7 +1076,7 @@ def test_thinking_mode_router_and_execution(monkeypatch):
     out = copilot.run_copilot_chat("Run get_dcf_valuation(symbol='JSWINFRA')", thinking_mode="expert")
     assert out["thinking_mode"] == "expert"
     assert "Expert" in out["thinking_label"]
-    assert seen_budgets == [(4096, None, 65)]
+    assert seen_budgets == [(4096, "gemini-3.8-flash", 65)]
 
 
 
