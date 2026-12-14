@@ -232,7 +232,7 @@ def clear_serpapi_key_state(keys=None) -> None:
 
 def get_gemini_keys_health() -> list:
     """Returns the masked status of all configured keys for dynamic health API."""
-    keys = _get_gemini_keys_pool() if keys_pool is None else keys_pool
+    keys = _get_gemini_keys_pool()
     health_list = []
     now = datetime.now()
     
@@ -544,7 +544,7 @@ def _call_gemini_with_rotation(task_type: str,
     Returns (response_text, success_boolean).
     """
     start_time = time.time()
-    keys = _get_gemini_keys_pool() if keys_pool is None else keys_pool
+    keys = _get_gemini_keys_pool()
     if not keys:
         return "ERROR: No Gemini API keys configured.", False
         
@@ -625,7 +625,7 @@ def _stream_gemini_with_rotation(task_type: str,
     Executes a streaming content generation request using the Gemini API key pool.
     Yields chunks of text. Rotates keys on failure before streaming starts.
     """
-    keys = _get_gemini_keys_pool() if keys_pool is None else keys_pool
+    keys = _get_gemini_keys_pool()
     if not keys:
         yield "ERROR: No Gemini API keys configured."
         return
@@ -1085,7 +1085,7 @@ def get_llm_config() -> dict:
     active_label = config["heavy_label"]
     
     if config["provider"] == "gemini":
-        keys = _get_gemini_keys_pool() if keys_pool is None else keys_pool
+        keys = _get_gemini_keys_pool()
         available_key, _ = _select_gemini_key(keys)
         if not available_key:
             # Fallback to Groq
