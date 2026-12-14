@@ -641,8 +641,48 @@
     return s;
   }
 
+  function stitchWrappedTableLines(rawLines) {
+    const out = [];
+    let tableCols = 0;
+    const countCells = (s) => s.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").length;
+    const isSep = (s) => /^\|?[\s:|-]+\|[\s:|-]*$/.test(s.trim());
+    for (let i = 0; i < rawLines.length; i++) {
+      const curTrim = rawLines[i].trim();
+      if (!curTrim) {
+        tableCols = 0;
+        out.push(rawLines[i]);
+        continue;
+      }
+      if (i + 1 < rawLines.length && curTrim.startsWith("|") && isSep(rawLines[i + 1])) {
+        tableCols = countCells(curTrim);
+        out.push(rawLines[i]);
+        continue;
+      }
+      if (tableCols > 1 && curTrim.startsWith("|") && !isSep(curTrim)) {
+        let merged = curTrim;
+        while (
+          countCells(merged) < tableCols &&
+          i + 1 < rawLines.length &&
+          rawLines[i + 1].trim() &&
+          rawLines[i + 1].trim().includes("|") &&
+          !/^(?:#{1,6}\s|[-*•]\s|\d+\.\s|```)/.test(rawLines[i + 1].trim())
+        ) {
+          i += 1;
+          const nxt = rawLines[i].trim();
+          const joiner = merged.endsWith("|") || nxt.startsWith("|") ? " " : " | ";
+          merged = `${merged}${joiner}${nxt}`;
+        }
+        out.push(merged);
+        continue;
+      }
+      if (!curTrim.startsWith("|")) tableCols = 0;
+      out.push(rawLines[i]);
+    }
+    return out;
+  }
+
   function renderMarkdown(md) {
-    const lines = cleanLatex(md).split(/\r?\n/);
+    const lines = stitchWrappedTableLines(cleanLatex(md).split(/\r?\n/));
     let html = "";
     let listTag = "";
     let inTable = false;
