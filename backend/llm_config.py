@@ -36,6 +36,13 @@ TIER_MODEL_CHAINS = {
         "gemini-3.1-flash-lite",
         "gemini-2.5-flash",
     ],
+    "medium": [
+        "gemini-4-hydrogen",
+        "gemini-3.8-flash",
+        "gemini-3.6-flash",
+        "gemini-3.5-flash-lite",
+        "gemini-2.5-flash",
+    ],
     "expert": [
         "gemini-4-hydrogen",
         "gemini-3.8-flash",
@@ -57,6 +64,7 @@ TIER_MODEL_CHAINS = {
 TIER_THINKING_DEFAULTS = {
     "fast": (0, 35.0),
     "auto": (1024, 50.0),
+    "medium": (3072, 45.0),
     "expert": (4096, 65.0),
     "heavy": (8192, 90.0),
 }
@@ -528,6 +536,203 @@ def call_gemini_smart(
         if not saw_retryable:
             break
 
+    return None, "", last_err
+
+
+def call_gemini_smart_stream(
+    payload: dict,
+    on_delta,
+    tier: str = "auto",
+    primary_model: str = None,
+    fallback_models: list = None,
+    thinking_budget: int = None,
+    timeout: float = None,
+    cooldown_store: dict = None,
+    rr_store: dict = None,
+    key_selector=None,
+    keys_pool: list = None,
+) -> tuple:
+    """
+    Streaming variant of call_gemini_smart using :streamGenerateContent?alt=sse.
+    Calls on_delta(text_chunk) live for visible text parts (ignoring hidden thought parts).
+    Falls back cleanly to non-streaming call_gemini_smart if streaming returns no text.
+    """
+    keys = _get_gemini_keys_pool() if keys_pool is None else keys_pool
+    if not keys:
+        return None, "", "No Gemini API keys configured."
+
+    norm_tier = (tier or "auto").strip().lower()
+    if norm_tier not in TIER_MODEL_CHAINS:
+        norm_tier = "auto"
+
+    default_budget, default_timeout = TIER_THINKING_DEFAULTS[norm_tier]
+    t_budget = default_budget if thinking_budget is None else int(thinking_budget)
+    req_timeout = float(default_timeout if timeout is None else timeout)
+    cd_map = MODEL_KEY_COOLDOWN if cooldown_store is None else cooldown_store
+    rr_map = MODEL_RR_INDEX if rr_store is None else rr_store
+    sel_fn = _select_gemini_key if key_selector is None else key_selector
+
+    raw_candidates = []
+    if primary_model:
+        raw_candidates.append(primary_model)
+    if fallback_models:
+        raw_candidates.extend(fallback_models)
+    else:
+        raw_candidates.extend(TIER_MODEL_CHAINS[norm_tier])
+
+    candidates = []
+    for m in raw_candidates:
+        if m and m not in candidates:
+            candidates.append(m)
+
+    last_err = "Unknown Gemini stream error"
+    emitted_any = False
+
+    for model_name in candidates:
+        tried_keys = set()
+        max_key_tries = max(len(keys), 1)
+        saw_retryable = False
+        with _rotation_lock:
+            rr_start = rr_map.get(model_name, 0) % len(keys)
+            rr_map[model_name] = (rr_start + 1) % len(keys)
+        ordered_keys = keys[rr_start:] + keys[:rr_start]
+
+        for attempt in range(max_key_tries):
+            if attempt == 0 and rr_start == 0:
+                key, mask = sel_fn(ordered_keys)
+            else:
+                key, mask = "", ""
+            now_ts = time.time()
+            if not key or key in tried_keys or cd_map.get((mask, model_name), 0.0) > now_ts:
+                next_k = next(
+                    (
+                        k for k in ordered_keys
+                        if k not in tried_keys
+                        and _mask_key(k) not in GEMINI_KEYS_BLACKLIST
+                        and cd_map.get((_mask_key(k), model_name), 0.0) <= now_ts
+                    ),
+                    None,
+                )
+                if next_k:
+                    key, mask = next_k, _mask_key(next_k)
+                else:
+                    if any(cd_map.get((_mask_key(k), model_name), 0.0) > now_ts for k in ordered_keys):
+                        saw_retryable = True
+                    break
+
+            tried_keys.add(key)
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:streamGenerateContent?alt=sse&key={key}"
+            req_payload = dict(payload)
+            gen_cfg = dict(req_payload.get("generationConfig") or {})
+            if model_name.startswith("gemini-4"):
+                t_lvl = "low" if t_budget <= 2048 else ("medium" if t_budget <= 4096 else "high")
+                gen_cfg["thinkingConfig"] = {"thinkingLevel": t_lvl}
+            elif "thinkingConfig" not in gen_cfg:
+                gen_cfg["thinkingConfig"] = {"thinkingBudget": t_budget}
+            req_payload["generationConfig"] = gen_cfg
+
+            try:
+                resp = requests.post(url, json=req_payload, timeout=(10, req_timeout), stream=True)
+                if resp.status_code == 400 and "thinkingConfig" in gen_cfg:
+                    no_think_cfg = dict(gen_cfg)
+                    no_think_cfg.pop("thinkingConfig", None)
+                    req_no_think = dict(req_payload)
+                    req_no_think["generationConfig"] = no_think_cfg
+                    resp = requests.post(url, json=req_no_think, timeout=(10, req_timeout), stream=True)
+
+                if resp.status_code == 200:
+                    text_chunks = []
+                    fn_parts = []
+                    for raw_line in resp.iter_lines(decode_unicode=True):
+                        if not raw_line:
+                            continue
+                        line = raw_line.strip()
+                        if not line.startswith("data:"):
+                            continue
+                        data_str = line[5:].strip()
+                        if not data_str or data_str == "[DONE]":
+                            continue
+                        try:
+                            chunk_obj = json.loads(data_str)
+                        except Exception:
+                            continue
+                        cands = chunk_obj.get("candidates") or []
+                        if not cands:
+                            continue
+                        parts = (cands[0].get("content") or {}).get("parts") or []
+                        for p in parts:
+                            if not isinstance(p, dict):
+                                continue
+                            if "functionCall" in p:
+                                fn_parts.append(p)
+                            elif "text" in p and not p.get("thought", False):
+                                txt = p.get("text") or ""
+                                if txt:
+                                    text_chunks.append(txt)
+                                    emitted_any = True
+                                    if on_delta:
+                                        try:
+                                            on_delta(txt)
+                                        except Exception:
+                                            pass
+                    out_parts = list(fn_parts)
+                    if text_chunks:
+                        out_parts.append({"text": "".join(text_chunks)})
+                    if out_parts:
+                        return {
+                            "candidates": [{"content": {"parts": out_parts}}],
+                            "_model_used": model_name,
+                        }, model_name, ""
+                    break
+
+                last_err = f"HTTP {resp.status_code} ({mask}, {model_name}): {resp.text[:300]}"
+                if resp.status_code == 429:
+                    saw_retryable = True
+                    low_err = (resp.text or "").lower()
+                    cd_sec = 900.0 if ("per day" in low_err or "rpd" in low_err or "daily" in low_err) else 60.0
+                    with _rotation_lock:
+                        cd_map[(mask, model_name)] = time.time() + cd_sec
+                    continue
+                if resp.status_code in (401, 403):
+                    with _rotation_lock:
+                        GEMINI_KEYS_BLACKLIST.add(mask)
+                    continue
+                if resp.status_code in (400, 404):
+                    saw_retryable = True
+                    break
+                if resp.status_code in (500, 502, 503, 504):
+                    saw_retryable = True
+                    if attempt + 1 < max_key_tries:
+                        time.sleep(0.5)
+                    continue
+            except (requests.exceptions.Timeout, requests.exceptions.ConnectionError) as e:
+                saw_retryable = True
+                last_err = f"Stream error ({mask}, {model_name}): {e}"
+                if emitted_any:
+                    break
+                if attempt + 1 < max_key_tries:
+                    time.sleep(0.5)
+            except Exception as e:
+                last_err = f"Stream error ({mask}, {model_name}): {e}"
+                if emitted_any:
+                    break
+
+        if not saw_retryable or emitted_any:
+            break
+
+    if not emitted_any:
+        return call_gemini_smart(
+            payload=payload,
+            tier=norm_tier,
+            primary_model=primary_model,
+            fallback_models=fallback_models,
+            thinking_budget=t_budget,
+            timeout=req_timeout,
+            cooldown_store=cd_map,
+            rr_store=rr_map,
+            key_selector=sel_fn,
+            keys_pool=keys,
+        )
     return None, "", last_err
 
 

@@ -33,6 +33,7 @@ from backend.llm_config import (
     _rotation_lock,
     _select_gemini_key,
     call_gemini_smart,
+    call_gemini_smart_stream,
 )
 
 # All 41 ApexQuant MCP tool names exposed to the in-app Copilot
@@ -718,7 +719,7 @@ def _resolve_thinking_settings(
     Step-1 tool selection always uses thinking_budget=0 for instant routing.
     """
     mode = (thinking_mode or "fast").strip().lower()
-    if mode not in ("fast", "auto", "expert", "heavy"):
+    if mode not in ("fast", "auto", "medium", "expert", "heavy"):
         mode = "fast"
 
     if not is_synthesis:
@@ -726,6 +727,8 @@ def _resolve_thinking_settings(
 
     if mode == "fast":
         return 0, "gemini-3.5-flash-lite", 35, "⚡ Fast"
+    if mode == "medium":
+        return 3072, "gemini-4-hydrogen", 45, "⚖️ Medium (3072t)"
     if mode == "expert":
         return 4096, "gemini-3.8-flash", 65, "🎯 Expert (4096t)"
     if mode == "heavy":
@@ -753,6 +756,7 @@ def _call_gemini_with_tools(
     model: Optional[str] = None,
     timeout: int = 35,
     thinking_budget: int = 0,
+    on_delta: Optional[Callable[[str], None]] = None,
 ) -> Dict[str, Any]:
     """Calls Gemini generateContent with tool declarations via shared call_gemini_smart router."""
     primary_model = model or os.environ.get("GEMINI_FAST_MODEL") or os.environ.get("GEMINI_HEAVY_MODEL") or "gemini-2.5-flash"
@@ -792,18 +796,33 @@ def _call_gemini_with_tools(
     if not keys:
         raise RuntimeError("No Gemini API keys configured on server.")
 
-    res_json, _used, last_err = call_gemini_smart(
-        payload=payload,
-        tier="auto",
-        primary_model=primary_model,
-        fallback_models=fallback_models,
-        thinking_budget=int(thinking_budget),
-        timeout=float(timeout),
-        cooldown_store=_MODEL_KEY_COOLDOWN,
-        rr_store=_MODEL_RR_INDEX,
-        key_selector=_select_gemini_key,
-        keys_pool=keys,
-    )
+    if on_delta is not None:
+        res_json, _used, last_err = call_gemini_smart_stream(
+            payload=payload,
+            on_delta=on_delta,
+            tier="auto",
+            primary_model=primary_model,
+            fallback_models=fallback_models,
+            thinking_budget=int(thinking_budget),
+            timeout=float(timeout),
+            cooldown_store=_MODEL_KEY_COOLDOWN,
+            rr_store=_MODEL_RR_INDEX,
+            key_selector=_select_gemini_key,
+            keys_pool=keys,
+        )
+    else:
+        res_json, _used, last_err = call_gemini_smart(
+            payload=payload,
+            tier="auto",
+            primary_model=primary_model,
+            fallback_models=fallback_models,
+            thinking_budget=int(thinking_budget),
+            timeout=float(timeout),
+            cooldown_store=_MODEL_KEY_COOLDOWN,
+            rr_store=_MODEL_RR_INDEX,
+            key_selector=_select_gemini_key,
+            keys_pool=keys,
+        )
     if res_json is not None:
         return res_json
     raise RuntimeError(f"Gemini Copilot request failed: {last_err}")
@@ -881,7 +900,7 @@ def run_copilot_chat(
         scoped_decls = []
 
     norm_mode = (thinking_mode or "fast").strip().lower()
-    if norm_mode not in ("fast", "auto", "expert", "heavy"):
+    if norm_mode not in ("fast", "auto", "medium", "expert", "heavy"):
         norm_mode = "fast"
 
     for step in range(1, max_steps + 1):
@@ -897,6 +916,8 @@ def run_copilot_chat(
         gem_kwargs: Dict[str, Any] = {"model": t_model, "timeout": t_timeout}
         if t_budget > 0:
             gem_kwargs["thinking_budget"] = t_budget
+        if on_event is not None and is_synth and "on_delta" in inspect.signature(_call_gemini_with_tools).parameters:
+            gem_kwargs["on_delta"] = lambda txt, _s=step: _emit({"type": "delta", "text": txt, "step": _s})
         resp_json = _call_gemini_with_tools(contents, scoped_decls, **gem_kwargs)
         actual_model = str(resp_json.get("_model_used") or "").strip() if isinstance(resp_json, dict) else ""
         full_label = f"{t_label} · {actual_model}" if actual_model else t_label

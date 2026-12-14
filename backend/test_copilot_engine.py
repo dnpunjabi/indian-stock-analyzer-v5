@@ -1197,6 +1197,54 @@ def test_llm_config_call_gemini_smart_flagship_first_tiers(monkeypatch):
     assert attempts["n"] == 2
 
 
+def test_medium_mode_and_synthesis_token_streaming(monkeypatch):
+    import json
+    import requests as req_lib
+    import backend.copilot_engine as copilot
+    import backend.llm_config as lc
+    import backend.mcp_server as mcp_mod
+
+    assert copilot._resolve_thinking_settings("medium", "run dcf", [{"tool": "get_dcf_valuation"}], True)[:3] == (
+        3072,
+        "gemini-4-hydrogen",
+        45,
+    )
+
+    monkeypatch.setattr(lc, "_get_gemini_keys_pool", lambda: ["KEY_S_123456"])
+    monkeypatch.setattr(lc, "MODEL_KEY_COOLDOWN", {})
+    monkeypatch.setattr(lc, "MODEL_RR_INDEX", {})
+    monkeypatch.setattr(lc, "GEMINI_KEYS_BLACKLIST", set())
+    monkeypatch.setattr(mcp_mod, "get_dcf_valuation", lambda symbol: {"symbol": symbol, "intrinsic_value": 334.0})
+
+    sse_lines = [
+        'data: {"candidates": [{"content": {"parts": [{"text": "thinking...", "thought": true}]}}]}',
+        'data: {"candidates": [{"content": {"parts": [{"text": "JSWINFRA "}]}}]}',
+        'data: {"candidates": [{"content": {"parts": [{"text": "DCF is Rs. 334."}]}}]}',
+        'data: [DONE]',
+    ]
+
+    class _StreamResp:
+        status_code = 200
+        def iter_lines(self, decode_unicode=True):
+            return iter(sse_lines)
+
+    monkeypatch.setattr(req_lib, "post", lambda *a, **kw: _StreamResp())
+
+    events = []
+    out = copilot.run_copilot_chat(
+        "Run get_dcf_valuation(symbol='JSWINFRA')",
+        on_event=events.append,
+        thinking_mode="medium",
+    )
+    assert out["status"] == "success"
+    assert out["reply"] == "JSWINFRA DCF is Rs. 334."
+    assert out["thinking_mode"] == "medium"
+    assert "Medium" in out["thinking_label"]
+    deltas = [e["text"] for e in events if e.get("type") == "delta"]
+    assert deltas == ["JSWINFRA ", "DCF is Rs. 334."]
+
+
+
 
 
 

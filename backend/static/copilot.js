@@ -433,10 +433,11 @@
     thinkingMode: (function () {
       try {
         const v = localStorage.getItem("aq_cp_thinking_mode");
-        return (v === "fast" || v === "auto" || v === "expert" || v === "heavy") ? v : "fast";
+        return (v === "fast" || v === "auto" || v === "medium" || v === "expert" || v === "heavy") ? v : "fast";
       } catch (_e) { return "fast"; }
     })(),
     thinkingMenuOpen: null,
+    liveStreamText: "",
     cardsCollapsed: false,
     pendingAttachment: null,
     uploadingAttachment: false,
@@ -465,8 +466,9 @@
   const THINKING_MODES = [
     { id: "fast", icon: "⚡", label: "Fast", sub: "Instant replies (~3–6s, budget 0)" },
     { id: "auto", icon: "✨", label: "Auto", sub: "Smart budget (0–2048t) by complexity" },
+    { id: "medium", icon: "⚖️", label: "Medium", sub: "Flagship 4-Hydrogen medium (~10–20s)" },
     { id: "expert", icon: "🎯", label: "Expert", sub: "Deep reasoning (4096t) for debates" },
-    { id: "heavy", icon: "🔥", label: "Heavy", sub: "Max depth (8192t + Heavy model)" },
+    { id: "heavy", icon: "🔥", label: "Heavy", sub: "Max depth (8192t + 4-Hydrogen high)" },
   ];
 
   function ensureThinkStyles() {
@@ -478,6 +480,7 @@
       .aq-cp-think-btn{display:inline-flex;align-items:center;gap:4px;padding:6px 10px;border-radius:999px;border:1px solid rgba(148,163,184,0.28);background:rgba(15,23,42,0.06);color:var(--text-primary,#e2e8f0);font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap;transition:all .15s;}
       .aq-cp-think-btn:hover{border-color:#38bdf8;background:rgba(56,189,248,0.12);}
       .aq-cp-think-btn.mode-auto{border-color:rgba(56,189,248,0.45);color:#38bdf8;}
+      .aq-cp-think-btn.mode-medium{border-color:rgba(16,185,129,0.5);color:#34d399;}
       .aq-cp-think-btn.mode-expert{border-color:rgba(168,85,247,0.5);color:#c084fc;}
       .aq-cp-think-btn.mode-heavy{border-color:rgba(249,115,22,0.55);color:#fb923c;}
       .aq-cp-think-menu{position:absolute;bottom:calc(100% + 8px);right:0;min-width:235px;background:#0f172a;border:1px solid rgba(148,163,184,0.25);border-radius:12px;padding:6px;box-shadow:0 12px 32px rgba(0,0,0,0.42);z-index:9999;display:flex;flex-direction:column;gap:3px;}
@@ -524,7 +527,7 @@
   };
 
   window.aqCopilotSelectThinkMode = function (modeId) {
-    if (modeId === "fast" || modeId === "auto" || modeId === "expert" || modeId === "heavy") {
+    if (modeId === "fast" || modeId === "auto" || modeId === "medium" || modeId === "expert" || modeId === "heavy") {
       state.thinkingMode = modeId;
       try { localStorage.setItem("aq_cp_thinking_mode", modeId); } catch (_e) {}
     }
@@ -564,6 +567,10 @@
     if (badge) badge.style.display = "none";
   }
 
+  function stripPartialFollowups(txt) {
+    return String(txt || "").replace(/<!--(?:FOLLOWUPS[\s\S]*)?$/i, "").trim();
+  }
+
   function buildLiveTickerHtml() {
     const stepsHtml = (state.liveSteps || [])
       .map((s) => {
@@ -575,10 +582,13 @@
         return `<span class="aq-cp-live-step ${s.ok ? "ok" : "err"}">${s.ok ? "✓" : "✕"} ${escHtml(lbl)}</span>`;
       })
       .join("");
+    const streamClean = stripPartialFollowups(state.liveStreamText);
+    const streamHtml = `<div class="aq-cp-md aq-cp-live-stream-md" style="margin-top:8px;${streamClean ? "" : "display:none;"}">${streamClean ? renderMarkdown(streamClean) : ""}</div>`;
     return `<div class="aq-cp-msg-row assistant">
       <div class="aq-cp-bubble assistant loading">
         <div class="aq-cp-live-status">⏳ ${escHtml(state.liveStatus || "Running ApexQuant tools...")}</div>
         ${stepsHtml ? `<div class="aq-cp-live-steps">${stepsHtml}</div>` : ""}
+        ${streamHtml}
       </div>
     </div>`;
   }
@@ -2410,6 +2420,7 @@
     state.historyOpen = false;
     state.liveStatus = "Selecting ApexQuant tools...";
     state.liveSteps = [];
+    state.liveStreamText = "";
     saveMessages(state.messages);
     state.loading = true;
     renderAll();
@@ -2480,7 +2491,19 @@
                   state.liveSteps[realIdx].ok = !!ev.ok;
                 }
                 renderAll();
+              } else if (ev.type === "delta") {
+                state.liveStreamText += (ev.text || "");
+                const cleanStream = stripPartialFollowups(state.liveStreamText);
+                const mdHtml = cleanStream ? renderMarkdown(cleanStream) : "";
+                document.querySelectorAll(".aq-cp-live-stream-md").forEach((el) => {
+                  el.style.display = cleanStream ? "" : "none";
+                  el.innerHTML = mdHtml;
+                });
+                document.querySelectorAll(".aq-cp-thread").forEach((th) => {
+                  th.scrollTop = th.scrollHeight;
+                });
               } else if (ev.type === "final") {
+                state.liveStreamText = "";
                 finalData = ev.data;
               } else if (ev.type === "error") {
                 throw new Error(ev.detail || "Streaming error");
@@ -2512,6 +2535,7 @@
       });
       syncThreadToServer();
     } catch (err) {
+      state.liveStreamText = "";
       state.messages.push({
         role: "assistant",
         text: `Error reaching ApexQuant AI Copilot: ${err.message}`,
