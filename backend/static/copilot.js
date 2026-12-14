@@ -68,7 +68,7 @@
       { title: "⚖️ Bull vs. Bear IC Debate", desc: "3-role Bull, Bear & PM verdict (Fundamentals + Technicals) for {SYM}", prompt: "Run a full Bull vs. Bear Investment Committee debate for {SYM} (covering fundamentals, cash flow, valuation, technicals, Stage 1-4, VSA, 5Y drawdown & catalysts) for swing & long-term horizons." },
       { title: "Full 360 Stock Deep Dive", desc: "Dossier, VSA/delivery, 30D catalysts & 5Y drawdown for {SYM}", prompt: "For {SYM}, combine get_full_dossier_context, get_vsa_and_delivery_audit, get_stock_catalysts_and_news, and get_returns_and_drawdown into a complete institutional memo." },
       { title: "Pre-Trade Sanity Check", desc: "TradePsych behavioral mirror, 11-screeners & VSA before buying {SYM}", prompt: "Before I buy {SYM} for a swing trade, run check_trade_psychology(symbol='{SYM}', action='BUY', horizon='swing'), get_11_screener_status, get_reverse_dcf, and get_vsa_and_delivery_audit." },
-      { title: "Cash Flow & ROCE Audit", desc: "10Y Cash Flow, CFO/EBITDA, working capital days & ROCE for {SYM}", prompt: "For {SYM}, combine get_stock_financials_screener(section='cash_flow', live_refresh=True), ratios, and get_reverse_dcf to audit CFO/EBITDA, working capital days, and ROCE trend." },
+      { title: "Cash Flow & ROCE Audit", desc: "10Y Cash Flow, CFO/EBITDA, working capital days & ROCE for {SYM}", prompt: "For {SYM}, combine get_stock_financials_screener(symbol='{SYM}', section='all', live_refresh=True) and get_reverse_dcf(symbol='{SYM}') to audit CFO/EBITDA, working capital days, and ROCE trend." },
       { title: "Quarterly P&L Inflection", desc: "Latest quarterly & annual P&L trend + Fuzzy rule score for {SYM}", prompt: "Pull get_stock_financials_screener(symbol='{SYM}', section='quarterly', live_refresh=True) and profit_loss alongside run_rule_scan(symbol='{SYM}')." },
       { title: "Balance Sheet & Debt Stress", desc: "Reserves, borrowings, Altman-Z, Piotroski & drawdown for {SYM}", prompt: "Combine get_stock_financials_screener(symbol='{SYM}', section='balance_sheet', live_refresh=True) with get_stock_profile_summary('{SYM}') and get_returns_and_drawdown('{SYM}')." },
       { title: "Std DCF vs Reverse DCF", desc: "Compare intrinsic fair value MoS vs implied 5Y EPS growth for {SYM}", prompt: "Compare get_stock_profile_summary('{SYM}') Standard DCF MoS against get_reverse_dcf('{SYM}') implied EPS growth and Bear/Base/Bull CAGR." },
@@ -490,6 +490,11 @@
       .aq-cp-mob-2row .aq-cp-mob-input{width:100%;min-height:24px;max-height:96px;border:none!important;background:transparent!important;padding:2px 4px!important;font-size:14px;outline:none;resize:none;}
       .aq-cp-mob-2row-bar{display:flex;align-items:center;justify-content:space-between;gap:6px;}
       .aq-cp-mob-2row-grp{display:flex;align-items:center;gap:6px;}
+      @media (max-width:768px){
+        .aq-cp-table-wrap{position:relative;overflow-x:auto;-webkit-overflow-scrolling:touch;}
+        .aq-cp-table-wrap th:first-child,.aq-cp-table-wrap td:first-child{position:sticky;left:0;z-index:2;background:#0f172a;box-shadow:2px 0 6px rgba(0,0,0,0.28);}
+        .aq-cp-table-wrap th:first-child{z-index:3;}
+      }
     `;
     document.head.appendChild(st);
   }
@@ -2380,7 +2385,21 @@
       });
 
       let finalData = null;
-      const resp = await fetch("/api/copilot/chat/stream", {
+      const _fetchWithNetRetry = async (url, opts) => {
+        try {
+          return await fetch(url, opts);
+        } catch (netErr) {
+          const msgTxt = String((netErr && netErr.message) || netErr || "");
+          if (/resolve host|failed to fetch|networkerror|load failed|err_name_not_resolved/i.test(msgTxt)) {
+            state.liveStatus = "Reconnecting...";
+            renderAll();
+            await new Promise((r) => setTimeout(r, 1000));
+            return await fetch(url, opts);
+          }
+          throw netErr;
+        }
+      };
+      const resp = await _fetchWithNetRetry("/api/copilot/chat/stream", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: reqBody,
