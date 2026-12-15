@@ -1325,6 +1325,70 @@ def delete_copilot_thread(thread_id: str) -> bool:
         return cur.rowcount > 0
 
 
+def _ensure_favorites_table(conn: sqlite3.Connection) -> None:
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS copilot_favorites (
+            id TEXT PRIMARY KEY,
+            title TEXT NOT NULL,
+            prompt TEXT NOT NULL,
+            category TEXT DEFAULT 'custom',
+            created_at TEXT NOT NULL
+        )
+        """
+    )
+
+
+def list_copilot_favorites(limit: int = 50) -> List[Dict[str, Any]]:
+    if not os.path.exists(DATABASE_PATH):
+        return []
+    with sqlite3.connect(DATABASE_PATH, timeout=15.0) as conn:
+        conn.row_factory = sqlite3.Row
+        _ensure_favorites_table(conn)
+        rows = conn.execute(
+            "SELECT id, title, prompt, category, created_at FROM copilot_favorites ORDER BY created_at DESC LIMIT ?",
+            (max(1, min(limit, 100)),),
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+
+def save_copilot_favorite(title: str, prompt: str, category: str = "custom") -> Dict[str, Any]:
+    clean_prompt = (prompt or "").strip()[:2000]
+    if not clean_prompt:
+        raise ValueError("Favorite prompt cannot be empty")
+    clean_title = (title or clean_prompt[:60]).strip()[:80]
+    clean_cat = (category or "custom").strip()[:40]
+    now_str = _ist_now_str()
+
+    os.makedirs(os.path.dirname(DATABASE_PATH), exist_ok=True)
+    with sqlite3.connect(DATABASE_PATH, timeout=15.0) as conn:
+        conn.row_factory = sqlite3.Row
+        _ensure_favorites_table(conn)
+        existing = conn.execute(
+            "SELECT id, title, prompt, category, created_at FROM copilot_favorites WHERE prompt = ? LIMIT 1",
+            (clean_prompt,),
+        ).fetchone()
+        if existing:
+            return dict(existing)
+        fid = f"fav_{uuid.uuid4().hex[:10]}"
+        conn.execute(
+            "INSERT INTO copilot_favorites (id, title, prompt, category, created_at) VALUES (?, ?, ?, ?, ?)",
+            (fid, clean_title, clean_prompt, clean_cat, now_str),
+        )
+        conn.commit()
+        return {"id": fid, "title": clean_title, "prompt": clean_prompt, "category": clean_cat, "created_at": now_str}
+
+
+def delete_copilot_favorite(fav_id: str) -> bool:
+    if not os.path.exists(DATABASE_PATH):
+        return False
+    with sqlite3.connect(DATABASE_PATH, timeout=15.0) as conn:
+        _ensure_favorites_table(conn)
+        cur = conn.execute("DELETE FROM copilot_favorites WHERE id = ?", (fav_id,))
+        conn.commit()
+        return cur.rowcount > 0
+
+
 # ---------------------------------------------------------------------------
 # Server-Side TTS (gTTS) & Branded PDF Memo Generator (ReportLab)
 # ---------------------------------------------------------------------------

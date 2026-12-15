@@ -23963,6 +23963,34 @@ async def copilot_delete_thread_endpoint(thread_id: str):
     return {"deleted": deleted}
 
 
+class CopilotFavoriteRequest(BaseModel):
+    title: str
+    prompt: str
+    category: str = "custom"
+
+
+@app.get("/api/copilot/favorites")
+async def copilot_list_favorites_endpoint(limit: int = 50):
+    from backend.copilot_engine import list_copilot_favorites
+    return {"favorites": await asyncio.to_thread(list_copilot_favorites, limit)}
+
+
+@app.post("/api/copilot/favorites")
+async def copilot_save_favorite_endpoint(data: CopilotFavoriteRequest):
+    from backend.copilot_engine import save_copilot_favorite
+    try:
+        return await asyncio.to_thread(save_copilot_favorite, data.title, data.prompt, data.category)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.delete("/api/copilot/favorites/{fav_id}")
+async def copilot_delete_favorite_endpoint(fav_id: str):
+    from backend.copilot_engine import delete_copilot_favorite
+    deleted = await asyncio.to_thread(delete_copilot_favorite, fav_id)
+    return {"deleted": deleted}
+
+
 class CopilotWatchdogChipArmRequest(BaseModel):
     kind: str  # "price_alert" | "smart_watchdog"
     payload: Dict[str, Any] = {}

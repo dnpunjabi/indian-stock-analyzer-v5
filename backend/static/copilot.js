@@ -7,7 +7,8 @@
   const STORAGE_KEY = "aq_copilot_messages_v1";
 
   const CATEGORIES = [
-    { id: "slash", label: "⚡ Slash (17)" },
+    { id: "favorites", label: "⭐ Favorites" },
+    { id: "slash", label: "⚡ Slash (18)" },
     { id: "morning", label: "Morning (6)" },
     { id: "ideas", label: "Idea Hunter (10)" },
     { id: "deepdive", label: "Deep Dive (11)" },
@@ -454,6 +455,8 @@
     liveSteps: [],
     threadId: `thr_${Date.now().toString(36)}`,
     threadsList: [],
+    favoritesList: [],
+    autoSwitchedFav: false,
     historyOpen: false,
     historyMenuId: null,
     renamingThreadId: null,
@@ -546,6 +549,13 @@
       [data-theme="light"] .aq-cp-dcf-card,[data-mode="light"] .aq-cp-dcf-card{background:#f8fafc;border-color:#cbd5e1;}
       [data-theme="light"] .aq-cp-dcf-fv,[data-mode="light"] .aq-cp-dcf-fv{color:#0f172a;}
       [data-theme="light"] .aq-cp-dcf-lbl,[data-mode="light"] .aq-cp-dcf-lbl{color:#334155;}
+      .aq-cp-tpl-card{position:relative;}
+      .aq-cp-tpl-acts{position:absolute;top:6px;right:6px;display:inline-flex;gap:3px;}
+      .aq-cp-tpl-act{background:rgba(15,23,42,0.55);border:1px solid rgba(148,163,184,0.28);color:#94a3b8;border-radius:6px;padding:1px 6px;font-size:11px;cursor:pointer;line-height:1.4;}
+      .aq-cp-tpl-act:hover{border-color:#38bdf8;color:#f8fafc;}
+      .aq-cp-tpl-act.fav{color:#fbbf24;border-color:rgba(251,191,36,0.55);background:rgba(251,191,36,0.14);}
+      .aq-cp-user-fav-btn{background:transparent;border:none;color:#64748b;cursor:pointer;font-size:13px;padding:2px 5px;border-radius:6px;align-self:center;opacity:0.75;transition:all .15s;}
+      .aq-cp-user-fav-btn:hover,.aq-cp-user-fav-btn.fav{color:#fbbf24;opacity:1;}
       @media (max-width:768px){
         .aq-cp-table-wrap{position:relative;overflow-x:auto;-webkit-overflow-scrolling:touch;}
         .aq-cp-table-wrap th:first-child,.aq-cp-table-wrap td:first-child{position:sticky;left:0;z-index:2;background:#0f172a;box-shadow:2px 0 6px rgba(0,0,0,0.28);}
@@ -897,14 +907,16 @@
   function buildTemplatesHtml(prefix) {
     const sym = resolveTemplateSymbol();
     const q = (state.tplQuery || "").trim().toLowerCase();
+    const favSet = new Set((state.favoritesList || []).map((f) => String(f.prompt || "").trim()));
     const catsHtml = CATEGORIES.map(
       (c) => {
         const isActive = c.id === state.activeCat && (!state.cardsCollapsed || !!q);
-        return `<button type="button" class="aq-cp-cat-btn ${isActive ? "active" : ""}" onclick="window.aqCopilotSelectCat('${c.id}')">${escHtml(c.label)}</button>`;
+        const lbl = c.id === "favorites" ? `⭐ Favorites (${(state.favoritesList || []).length})` : c.label;
+        return `<button type="button" class="aq-cp-cat-btn ${isActive ? "active" : ""}" onclick="window.aqCopilotSelectCat('${c.id}')">${escHtml(lbl)}</button>`;
       }
     ).join("");
 
-    let list = TEMPLATES[state.activeCat] || [];
+    let list = state.activeCat === "favorites" ? (state.favoritesList || []) : (TEMPLATES[state.activeCat] || []);
     let subBarHtml = "";
     if (q) {
       list = [];
@@ -975,16 +987,27 @@
     const cardsHtml = list.length
       ? list
           .map((t) => {
-            const pText = t.prompt.replace(/\{SYM\}/g, sym);
+            const rawPrompt = String(t.prompt || "");
+            const pText = rawPrompt.replace(/\{SYM\}/g, sym);
             const dText = (t.desc || pText).replace(/\{SYM\}/g, sym);
-            const tTitle = t.title.replace(/\{SYM\}/g, sym);
-            return `<button type="button" class="aq-cp-tpl-card" onclick="window.aqCopilotUseTemplate('${prefix}', this.dataset.prompt)" data-prompt="${escHtml(pText)}">
+            const tTitle = String(t.title || rawPrompt.slice(0, 60)).replace(/\{SYM\}/g, sym);
+            const isFav = state.activeCat === "favorites" || favSet.has(rawPrompt.trim());
+            const favId = t.id ? escHtml(t.id) : "";
+            return `<button type="button" class="aq-cp-tpl-card" style="padding-right:52px;" onclick="window.aqCopilotUseTemplate('${prefix}', this.dataset.prompt)" data-prompt="${escHtml(pText)}">
+              <div class="aq-cp-tpl-acts">
+                <span role="button" tabindex="0" class="aq-cp-tpl-act" title="Prefill in input to edit" onclick="event.stopPropagation(); window.aqCopilotPrefillTemplate('${prefix}', this.closest('.aq-cp-tpl-card').dataset.prompt)">✎</span>
+                <span role="button" tabindex="0" class="aq-cp-tpl-act ${isFav ? "fav" : ""}" title="${isFav ? "Remove from Favorites" : "Pin to Favorites"}" onclick="event.stopPropagation(); window.aqCopilotToggleFavTemplate(this.dataset.title, this.dataset.rawprompt, '${favId}')" data-title="${escHtml(t.title || "")}" data-rawprompt="${escHtml(rawPrompt)}">${isFav ? "★" : "☆"}</span>
+              </div>
               <div class="aq-cp-tpl-title">${escHtml(tTitle)}</div>
               <div class="aq-cp-tpl-sub">${escHtml(dText)}</div>
             </button>`;
           })
           .join("")
-      : `<div style="font-size:12px; color:var(--text-secondary,#94a3b8); padding:8px;">No matching templates for "${escHtml(q)}".</div>`;
+      : `<div style="font-size:12px; color:var(--text-secondary,#94a3b8); padding:8px;">${
+          state.activeCat === "favorites" && !q
+            ? "No pinned prompts yet. Tap ☆ on any template or ☆ next to any sent message!"
+            : `No matching templates for "${escHtml(q)}".`
+        }</div>`;
     const chipsHtml = `${subBarHtml}${cardsHtml}`;
 
     return { catsHtml, chipsHtml };
@@ -1110,7 +1133,11 @@
     return state.messages
       .map((m, idx) => {
         if (m.role === "user") {
-          return `<div class="aq-cp-msg-row user"><div class="aq-cp-bubble user">${escHtml(m.text)}</div></div>`;
+          const isFavUser = (state.favoritesList || []).some((f) => f.prompt === m.text || (state.activeSymbol && f.prompt === m.text.replace(new RegExp(`\\b${state.activeSymbol.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "gi"), "{SYM}")));
+          return `<div class="aq-cp-msg-row user">
+            <button type="button" class="aq-cp-user-fav-btn ${isFavUser ? "fav" : ""}" title="${isFavUser ? "Pinned to Favorites" : "Bookmark prompt to Favorites"}" onclick="window.aqCopilotBookmarkUserMsg(${idx})">${isFavUser ? "★" : "☆"}</button>
+            <div class="aq-cp-bubble user">${escHtml(m.text)}</div>
+          </div>`;
         }
         const tools = Array.isArray(m.tools_used) ? m.tools_used : [];
         const evId = `${prefix}-ev-${idx}`;
@@ -1280,7 +1307,7 @@
             <button type="button" class="aq-cp-mob-starter" onclick="window.aqCopilotSendText('Run Reverse DCF for ${escHtml(sym)} and summarize implied growth & 5Y targets.')">⚖️ ${escHtml(sym)} DCF<span>Implied 5Y growth</span></button>
             <button type="button" class="aq-cp-mob-starter" onclick="window.aqCopilotSendText('Run get_sector_radar(limit_per_sector=4) and highlight leading vs lagging sectors.')">🌊 Sector Radar<span>Leaders vs laggards</span></button>
           </div>
-          <button type="button" class="aq-cp-mob-browse" onclick="window.aqCopilotToggleMobSheet(true)">📚 Browse 85+ Prompts &amp; /Slash</button>
+          <button type="button" class="aq-cp-mob-browse" onclick="window.aqCopilotToggleMobSheet(true)">📚 Browse 270+ Prompts &amp; /Slash</button>
         </div>`
       : `${msgsHtml}${state.loading ? buildLiveTickerHtml() : ""}`;
 
@@ -1350,7 +1377,7 @@
 
           ${state.mobileMoreOpen ? `
             <div class="aq-cp-mob-more-menu">
-              <button type="button" class="aq-cp-mob-more-btn" onclick="window.aqCopilotToggleMobSheet(true)">📚 85+ Prompts &amp; /Slash</button>
+              <button type="button" class="aq-cp-mob-more-btn" onclick="window.aqCopilotToggleMobSheet(true)">📚 270+ Prompts &amp; /Slash</button>
               <button type="button" class="aq-cp-mob-more-btn" onclick="window.aqCopilotExportMd(); window.aqCopilotToggleMobMore();">⬇️ Export Markdown</button>
               <button type="button" class="aq-cp-mob-more-btn" onclick="window.aqCopilotClearChat(); window.aqCopilotToggleMobMore();">🗑️ Clear Chat</button>
             </div>
@@ -2307,6 +2334,74 @@
     URL.revokeObjectURL(url);
   };
 
+  async function loadFavoritesFromServer() {
+    try {
+      const resp = await fetch("/api/copilot/favorites?limit=50");
+      if (!resp.ok) return;
+      const data = await resp.json();
+      if (Array.isArray(data.favorites)) {
+        state.favoritesList = data.favorites;
+        if (state.favoritesList.length > 0 && !state.autoSwitchedFav) {
+          state.activeCat = "favorites";
+          state.autoSwitchedFav = true;
+        }
+        renderAll();
+      }
+    } catch (_e) {}
+  }
+
+  window.aqCopilotPrefillTemplate = function (prefix, promptText) {
+    state.mobileSheetOpen = false;
+    renderAll();
+    const el = document.getElementById(`${prefix}-input`);
+    if (el) {
+      el.value = String(promptText || "");
+      el.focus();
+    }
+  };
+
+  window.aqCopilotToggleFavTemplate = async function (title, rawPrompt, existingFavId) {
+    const cleanPrompt = String(rawPrompt || "").trim();
+    if (!cleanPrompt) return;
+    const match = (existingFavId && state.favoritesList.find((f) => f.id === existingFavId))
+      || state.favoritesList.find((f) => String(f.prompt || "").trim() === cleanPrompt);
+    try {
+      if (match) {
+        const resp = await fetch(`/api/copilot/favorites/${encodeURIComponent(match.id)}`, { method: "DELETE" });
+        if (resp.ok) {
+          state.favoritesList = state.favoritesList.filter((f) => f.id !== match.id);
+        }
+      } else {
+        const resp = await fetch("/api/copilot/favorites", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            title: String(title || cleanPrompt.slice(0, 60)).trim(),
+            prompt: cleanPrompt,
+            category: state.activeCat || "template",
+          }),
+        });
+        if (resp.ok) {
+          const saved = await resp.json();
+          if (saved && saved.id) state.favoritesList = [saved, ...state.favoritesList.filter((f) => f.id !== saved.id)];
+        }
+      }
+    } catch (_e) {}
+    renderAll();
+  };
+
+  window.aqCopilotBookmarkUserMsg = async function (msgIdx) {
+    const m = state.messages[msgIdx];
+    if (!m || !m.text) return;
+    let tmpl = String(m.text).trim();
+    if (state.activeSymbol) {
+      const escSym = state.activeSymbol.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      tmpl = tmpl.replace(new RegExp(`\\b${escSym}\\b`, "gi"), "{SYM}");
+    }
+    const smartTitle = buildSmartThreadTitle(tmpl.replace(/\{SYM\}/g, state.activeSymbol || "{SYM}"), state.activeSymbol || "{SYM}");
+    await window.aqCopilotToggleFavTemplate(smartTitle, tmpl, "");
+  };
+
   async function loadThreadsFromServer() {
     try {
       const resp = await fetch("/api/copilot/threads?limit=20");
@@ -2369,6 +2464,7 @@
       });
       if (resp.ok) {
         loadThreadsFromServer();
+    loadFavoritesFromServer();
       }
     } catch (_e) {}
   }
@@ -2380,6 +2476,7 @@
       state.renamingThreadId = null;
     } else {
       loadThreadsFromServer();
+    loadFavoritesFromServer();
     }
     renderAll();
   };
@@ -3238,6 +3335,7 @@
     initDrawerResizer();
     refreshBriefingBadge();
     loadThreadsFromServer();
+    loadFavoritesFromServer();
     let _lastMob = isMobileView();
     window.addEventListener("resize", function () {
       const curMob = isMobileView();
