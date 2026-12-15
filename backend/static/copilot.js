@@ -24,6 +24,7 @@
   const TEMPLATES = {
     slash: [
       { slash: "/debate", title: "/debate", desc: "Bull vs. Bear Investment Committee debate (Fundamentals + Technicals) for {SYM}", prompt: "Run a full Bull vs. Bear Investment Committee debate for {SYM} (covering fundamentals, cash flow, valuation, technicals, Stage 1-4, VSA, 5Y drawdown & catalysts) for swing & long-term horizons." },
+      { slash: "/stresstest", title: "/stresstest", desc: "Pre-Trade Stress Test (Portfolio Impact + Psychology + Support + Staggered Entry) for {SYM}", prompt: "/stresstest {SYM} ₹2L" },
       { slash: "/morning_market_briefing", title: "/morning_market_briefing", desc: "Portfolio P&L, triggered alerts & top 5 Hybrid screener ideas", prompt: "Run audit_portfolio_health, get_alerts_summary, and run_quant_screener(strategy='hybrid', style='all', limit=10) for today's morning briefing." },
       { slash: "/stock_deep_dive", title: "/stock_deep_dive", desc: "Institutional deep-dive memo for {SYM} (Dossier + VSA + Delivery)", prompt: "Run get_full_dossier_context(symbol='{SYM}') and get_vsa_and_delivery_audit(symbol='{SYM}') and produce a structured buy/hold/wait research memo." },
       { slash: "/portfolio_rebalance_check", title: "/portfolio_rebalance_check", desc: "Audit overvaluation, quality flags & Bottom-Up rotation ideas", prompt: "Run audit_portfolio_health() and run_quant_screener(strategy='bottom_up', style='all', limit=10) to flag overvalued/weak holdings and rotation candidates." },
@@ -518,6 +519,33 @@
       .aq-cp-skel-line{height:10px;border-radius:6px;background:linear-gradient(90deg,rgba(148,163,184,0.14) 25%,rgba(56,189,248,0.22) 50%,rgba(148,163,184,0.14) 75%);background-size:200% 100%;animation:aqCpShimmer 1.4s infinite linear;}
       @keyframes aqCpShimmer{0%{background-position:200% 0;}100%{background-position:-200% 0;}}
       [data-theme="light"] .aq-cp-live-hdr,[data-mode="light"] .aq-cp-live-hdr{color:#0f172a;}
+      .aq-cp-wd-strip{margin-top:10px;padding-top:8px;border-top:1px dashed rgba(148,163,184,0.2);}
+      .aq-cp-wd-lbl{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:#94a3b8;margin-bottom:6px;}
+      .aq-cp-wd-list{display:flex;flex-wrap:wrap;gap:6px;}
+      .aq-cp-wd-pill{display:inline-flex;align-items:center;gap:5px;padding:6px 10px;border-radius:999px;border:1px solid rgba(56,189,248,0.35);background:rgba(56,189,248,0.08);color:#bae6fd;font-size:12px;font-weight:600;cursor:pointer;transition:all .15s;}
+      .aq-cp-wd-pill:hover{background:rgba(56,189,248,0.18);border-color:#38bdf8;}
+      .aq-cp-wd-pill.armed{border-color:rgba(16,185,129,0.55);background:rgba(16,185,129,0.14);color:#6ee7b7;}
+      .aq-cp-wd-pill.armed:hover{background:rgba(239,68,68,0.14);border-color:rgba(239,68,68,0.45);color:#fca5a5;}
+      [data-theme="light"] .aq-cp-wd-pill,[data-mode="light"] .aq-cp-wd-pill{color:#0369a1;background:rgba(14,165,233,0.08);}
+      [data-theme="light"] .aq-cp-wd-pill.armed,[data-mode="light"] .aq-cp-wd-pill.armed{color:#047857;background:rgba(16,185,129,0.12);}
+      .aq-cp-dcf-card{margin-top:12px;padding:12px;border-radius:12px;border:1px solid rgba(56,189,248,0.28);background:rgba(15,23,42,0.55);}
+      .aq-cp-dcf-hdr{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;}
+      .aq-cp-dcf-title{font-size:12px;font-weight:700;color:#38bdf8;}
+      .aq-cp-dcf-reset{background:transparent;border:1px solid rgba(148,163,184,0.3);color:#94a3b8;border-radius:6px;padding:2px 8px;font-size:11px;cursor:pointer;}
+      .aq-cp-dcf-reset:hover{border-color:#38bdf8;color:#e2e8f0;}
+      .aq-cp-dcf-stats{display:flex;flex-wrap:wrap;gap:12px;align-items:baseline;margin-bottom:10px;}
+      .aq-cp-dcf-fv{font-size:18px;font-weight:800;color:#f8fafc;}
+      .aq-cp-dcf-mos{font-size:12px;font-weight:700;padding:2px 8px;border-radius:999px;}
+      .aq-cp-dcf-mos.pos{background:rgba(16,185,129,0.16);color:#34d399;}
+      .aq-cp-dcf-mos.neg{background:rgba(239,68,68,0.16);color:#f87171;}
+      .aq-cp-dcf-cmp{font-size:11.5px;color:#94a3b8;}
+      .aq-cp-dcf-sliders{display:flex;flex-direction:column;gap:8px;}
+      .aq-cp-dcf-row{display:flex;flex-direction:column;gap:3px;}
+      .aq-cp-dcf-lbl{display:flex;justify-content:space-between;font-size:11.5px;color:#cbd5e1;font-weight:600;}
+      .aq-cp-dcf-range{width:100%;accent-color:#38bdf8;cursor:pointer;height:22px;touch-action:pan-y;}
+      [data-theme="light"] .aq-cp-dcf-card,[data-mode="light"] .aq-cp-dcf-card{background:#f8fafc;border-color:#cbd5e1;}
+      [data-theme="light"] .aq-cp-dcf-fv,[data-mode="light"] .aq-cp-dcf-fv{color:#0f172a;}
+      [data-theme="light"] .aq-cp-dcf-lbl,[data-mode="light"] .aq-cp-dcf-lbl{color:#334155;}
       @media (max-width:768px){
         .aq-cp-table-wrap{position:relative;overflow-x:auto;-webkit-overflow-scrolling:touch;}
         .aq-cp-table-wrap th:first-child,.aq-cp-table-wrap td:first-child{position:sticky;left:0;z-index:2;background:#0f172a;box-shadow:2px 0 6px rgba(0,0,0,0.28);}
@@ -1167,13 +1195,65 @@
             ${rawToggleBtn}
           </div>`;
 
+        const wdChips = !state.loading && Array.isArray(m.watchdog_chips) ? m.watchdog_chips : [];
+        const watchdogHtml = wdChips.length > 0
+          ? `<div class="aq-cp-wd-strip">
+              <div class="aq-cp-wd-lbl">⚡ 1-Click Watchdogs</div>
+              <div class="aq-cp-wd-list">
+                ${wdChips
+                  .map((c, cIdx) => {
+                    const isBusy = !!c._busy;
+                    const isArmed = !!c.armed_id;
+                    const cleanLbl = String(c.label || "").replace(/^🔔\s*/, "");
+                    const txt = isBusy
+                      ? (isArmed ? "⏳ Disarming..." : "⏳ Arming...")
+                      : (isArmed ? `✅ Armed · ${cleanLbl} (Tap to Disarm)` : c.label);
+                    return `<button type="button" class="aq-cp-wd-pill ${isArmed ? "armed" : ""}" ${isBusy ? "disabled" : ""} onclick="window.aqCopilotToggleWatchdogChip(${idx}, ${cIdx})">${escHtml(txt)}</button>`;
+                  })
+                  .join("")}
+              </div>
+            </div>`
+          : "";
+
+        const dcfW = m.dcf_widget && Number(m.dcf_widget.shares_cr) > 0 ? m.dcf_widget : null;
+        const dcfWidgetHtml = dcfW ? (() => {
+          const gCur = dcfW._cur_growth !== undefined ? Number(dcfW._cur_growth) : Number(dcfW.growth_pct || 12);
+          const wCur = dcfW._cur_wacc !== undefined ? Number(dcfW._cur_wacc) : Number(dcfW.wacc_pct || 11.5);
+          const calc = computeLiveDcf(dcfW, gCur, wCur);
+          const mosCls = calc.mosPct >= 0 ? "pos" : "neg";
+          const mosSign = calc.mosPct >= 0 ? "+" : "";
+          return `<div class="aq-cp-dcf-card">
+            <div class="aq-cp-dcf-hdr">
+              <span class="aq-cp-dcf-title">🎛️ Live What-If DCF · ${escHtml(dcfW.symbol || "")}</span>
+              <button type="button" class="aq-cp-dcf-reset" onclick="window.aqCopilotResetDcf(${idx}, '${prefix}')">Reset</button>
+            </div>
+            <div class="aq-cp-dcf-stats">
+              <span class="aq-cp-dcf-fv" id="${prefix}-dcf-fv-${idx}">₹${Math.round(calc.fairValue).toLocaleString("en-IN")}</span>
+              <span class="aq-cp-dcf-mos ${mosCls}" id="${prefix}-dcf-mos-${idx}">${mosSign}${calc.mosPct.toFixed(1)}% MoS</span>
+              ${dcfW.cmp ? `<span class="aq-cp-dcf-cmp">CMP ₹${Number(dcfW.cmp).toLocaleString("en-IN")} · Exit ${Number(dcfW.exit_mult).toFixed(1)}x ${escHtml(dcfW.exit_metric || "EV/EBITDA")}</span>` : ""}
+            </div>
+            <div class="aq-cp-dcf-sliders">
+              <div class="aq-cp-dcf-row">
+                <div class="aq-cp-dcf-lbl"><span>5Y Growth Rate</span><span id="${prefix}-dcf-gval-${idx}">${gCur.toFixed(1)}%</span></div>
+                <input type="range" class="aq-cp-dcf-range" id="${prefix}-dcf-gr-${idx}" min="0" max="35" step="0.5" value="${gCur}" oninput="window.aqCopilotSlideDcf(${idx}, '${prefix}')" />
+              </div>
+              <div class="aq-cp-dcf-row">
+                <div class="aq-cp-dcf-lbl"><span>Discount Rate (WACC)</span><span id="${prefix}-dcf-wval-${idx}">${wCur.toFixed(2)}%</span></div>
+                <input type="range" class="aq-cp-dcf-range" id="${prefix}-dcf-wr-${idx}" min="7" max="18" step="0.25" value="${wCur}" oninput="window.aqCopilotSlideDcf(${idx}, '${prefix}')" />
+              </div>
+            </div>
+          </div>`;
+        })() : "";
+
         return `<div class="aq-cp-msg-row assistant">
           <div class="aq-cp-bubble assistant">
             ${kpiHtml}
             <div class="aq-cp-md" id="${prefix}-md-${idx}">${renderMarkdown(m.text)}</div>
+            ${dcfWidgetHtml}
             ${chartsHtml}
             ${toolsHtml}
             ${followupsHtml}
+            ${watchdogHtml}
             ${actionBar}
           </div>
         </div>`;
@@ -2752,6 +2832,8 @@
         text: finalData.reply || "Completed.",
         tools_used: finalData.tools_used || [],
         followups: Array.isArray(finalData.followups) ? finalData.followups : [],
+        watchdog_chips: Array.isArray(finalData.watchdog_chips) ? finalData.watchdog_chips : [],
+        dcf_widget: finalData.dcf_widget || null,
         groundedness: finalData.groundedness || null,
         thinking_label: finalData.thinking_label || "",
       });
@@ -2814,6 +2896,108 @@
     const m = state.messages[msgIdx];
     const q = m && Array.isArray(m.followups) ? m.followups[fIdx] : "";
     if (q) window.aqCopilotSendText(q);
+  };
+
+  function computeLiveDcf(w, gPct, waccPct) {
+    const g0 = Math.min(Math.max(Number(w.growth_pct || 12) / 100.0, -0.2), 0.5);
+    const r0 = Math.min(Math.max(Number(w.wacc_pct || 11.5) / 100.0, 0.06), 0.25);
+    const g = Math.min(Math.max(Number(gPct) / 100.0, -0.2), 0.5);
+    const r = Math.min(Math.max(Number(waccPct) / 100.0, 0.06), 0.25);
+    const gRatio = (1.0 + g) / Math.max(1.0 + g0, 0.01);
+    const rRatio = (1.0 + r0) / Math.max(1.0 + r, 0.01);
+    const pvFcf0 = Array.isArray(w.pv_fcf_0) ? w.pv_fcf_0 : [];
+    const pvTv0 = Number(w.pv_tv_0 || 0);
+    const shares = Math.max(Number(w.shares_cr || 1), 1e-4);
+    const netCash = Number(w.net_cash_cr || 0);
+    const isLending = !!w.is_lending_fin;
+    const cmp = Number(w.cmp || 0);
+
+    let pv5y = 0;
+    for (let i = 0; i < 5; i++) {
+      const basePv = Number(pvFcf0[i] || 0);
+      pv5y += basePv * Math.pow(gRatio, i + 1) * Math.pow(rRatio, i + 1);
+    }
+    const pvTv = pvTv0 * Math.pow(gRatio, 5) * Math.pow(rRatio, 5);
+    const ev = pv5y + pvTv;
+    const eq = isLending ? Math.max(ev, shares * 10.0) : Math.max(ev + netCash, shares * 10.0);
+    const fairValue = eq / shares;
+    const mosPct = fairValue > 0 && cmp > 0 ? ((fairValue - cmp) / fairValue) * 100.0 : 0;
+    return { fairValue, mosPct };
+  }
+
+  window.aqCopilotSlideDcf = function (msgIdx, prefix) {
+    const m = state.messages[msgIdx];
+    const w = m && m.dcf_widget;
+    if (!w) return;
+    const gEl = document.getElementById(`${prefix}-dcf-gr-${msgIdx}`);
+    const wEl = document.getElementById(`${prefix}-dcf-wr-${msgIdx}`);
+    if (!gEl || !wEl) return;
+    const gPct = parseFloat(gEl.value);
+    const waccPct = parseFloat(wEl.value);
+    w._cur_growth = gPct;
+    w._cur_wacc = waccPct;
+    const calc = computeLiveDcf(w, gPct, waccPct);
+    const fvEl = document.getElementById(`${prefix}-dcf-fv-${msgIdx}`);
+    const mosEl = document.getElementById(`${prefix}-dcf-mos-${msgIdx}`);
+    const gValEl = document.getElementById(`${prefix}-dcf-gval-${msgIdx}`);
+    const wValEl = document.getElementById(`${prefix}-dcf-wval-${msgIdx}`);
+    if (fvEl) fvEl.textContent = `₹${Math.round(calc.fairValue).toLocaleString("en-IN")}`;
+    if (mosEl) {
+      const sign = calc.mosPct >= 0 ? "+" : "";
+      mosEl.textContent = `${sign}${calc.mosPct.toFixed(1)}% MoS`;
+      mosEl.className = `aq-cp-dcf-mos ${calc.mosPct >= 0 ? "pos" : "neg"}`;
+    }
+    if (gValEl) gValEl.textContent = `${gPct.toFixed(1)}%`;
+    if (wValEl) wValEl.textContent = `${waccPct.toFixed(2)}%`;
+  };
+
+  window.aqCopilotResetDcf = function (msgIdx, prefix) {
+    const m = state.messages[msgIdx];
+    const w = m && m.dcf_widget;
+    if (!w) return;
+    w._cur_growth = w.growth_pct;
+    w._cur_wacc = w.wacc_pct;
+    const gEl = document.getElementById(`${prefix}-dcf-gr-${msgIdx}`);
+    const wEl = document.getElementById(`${prefix}-dcf-wr-${msgIdx}`);
+    if (gEl) gEl.value = w.growth_pct;
+    if (wEl) wEl.value = w.wacc_pct;
+    window.aqCopilotSlideDcf(msgIdx, prefix);
+  };
+
+  window.aqCopilotToggleWatchdogChip = async function (msgIdx, cIdx) {
+    const m = state.messages[msgIdx];
+    const chip = m && Array.isArray(m.watchdog_chips) ? m.watchdog_chips[cIdx] : null;
+    if (!chip || chip._busy) return;
+    chip._busy = true;
+    renderAll();
+    try {
+      if (chip.armed_id) {
+        const resp = await fetch("/api/copilot/watchdog-chip/disarm", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ kind: chip.kind, id: String(chip.armed_id) }),
+        });
+        if (resp.ok) {
+          chip.armed_id = null;
+        }
+      } else {
+        const resp = await fetch("/api/copilot/watchdog-chip/arm", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ kind: chip.kind, payload: chip.payload || {} }),
+        });
+        if (resp.ok) {
+          const res = await resp.json();
+          if (res && res.id) chip.armed_id = String(res.id);
+        }
+      }
+    } catch (_e) {
+    } finally {
+      chip._busy = false;
+      saveMessages(state.messages);
+      syncThreadToServer();
+      renderAll();
+    }
   };
 
   window.aqCopilotSend = function (prefix) {

@@ -23963,6 +23963,86 @@ async def copilot_delete_thread_endpoint(thread_id: str):
     return {"deleted": deleted}
 
 
+class CopilotWatchdogChipArmRequest(BaseModel):
+    kind: str  # "price_alert" | "smart_watchdog"
+    payload: Dict[str, Any] = {}
+
+
+class CopilotWatchdogChipDisarmRequest(BaseModel):
+    kind: str
+    id: str
+
+
+@app.post("/api/copilot/watchdog-chip/arm")
+async def copilot_arm_watchdog_chip(data: CopilotWatchdogChipArmRequest):
+    kind = (data.kind or "").strip().lower()
+    p = data.payload or {}
+    if kind == "price_alert":
+        from backend.mcp_server import create_price_alert, _resolve_symbol
+        from backend.agent import get_db
+
+        sym = await asyncio.to_thread(_resolve_symbol, str(p.get("symbol") or ""))
+        cond = str(p.get("condition_type") or "PRICE").strip().upper()
+        op = str(p.get("operator") or "<=").strip().upper()
+        val = float(p.get("value") or 0.0)
+
+        def _check_or_create_alert():
+            with get_db() as conn:
+                row = conn.execute(
+                    "SELECT id FROM alerts WHERE UPPER(ticker) = ? AND UPPER(condition_type) = ? AND UPPER(operator) = ? AND ABS(value - ?) < 0.05 LIMIT 1",
+                    (sym.upper(), cond, op, val),
+                ).fetchone()
+                if row:
+                    return {"status": "already_armed", "kind": "price_alert", "id": row[0]}
+            res = create_price_alert(symbol=sym, condition_type=cond, operator=op, value=val)
+            if "error" in res:
+                raise HTTPException(status_code=400, detail=res["error"])
+            return {"status": "armed", "kind": "price_alert", "id": res["id"]}
+
+        return await asyncio.to_thread(_check_or_create_alert)
+
+    if kind == "smart_watchdog":
+        from backend.mcp_server import create_smart_watchdog
+        from backend.watchdog_engine import list_watchdogs
+
+        name = str(p.get("name") or "ApexQuant Watchdog").strip()[:100]
+
+        def _check_or_create_wd():
+            existing = list_watchdogs() or {}
+            for w in (existing.get("watchdogs") or []):
+                if str(w.get("name") or "").strip().lower() == name.lower() and str(w.get("status") or "").lower() != "deleted":
+                    return {"status": "already_armed", "kind": "smart_watchdog", "id": w.get("id")}
+            res = create_smart_watchdog(
+                name=name,
+                scope=str(p.get("scope") or "CUSTOM"),
+                symbols=p.get("symbols") or [],
+                conditions=p.get("conditions") or {},
+                cooldown_hours=int(p.get("cooldown_hours") or 24),
+                notify_whatsapp=bool(p.get("notify_whatsapp", True)),
+            )
+            if "error" in res:
+                raise HTTPException(status_code=400, detail=res["error"])
+            return {"status": "armed", "kind": "smart_watchdog", "id": res.get("id")}
+
+        return await asyncio.to_thread(_check_or_create_wd)
+
+    raise HTTPException(status_code=400, detail=f"Unsupported watchdog chip kind: {data.kind}")
+
+
+@app.post("/api/copilot/watchdog-chip/disarm")
+async def copilot_disarm_watchdog_chip(data: CopilotWatchdogChipDisarmRequest):
+    kind = (data.kind or "").strip().lower()
+    if kind == "price_alert":
+        from backend.mcp_server import delete_price_alert
+        res = await asyncio.to_thread(delete_price_alert, data.id)
+        return {"status": "disarmed", "kind": "price_alert", "id": data.id, "detail": res}
+    if kind == "smart_watchdog":
+        from backend.mcp_server import manage_smart_watchdogs
+        res = await asyncio.to_thread(manage_smart_watchdogs, "delete", data.id)
+        return {"status": "disarmed", "kind": "smart_watchdog", "id": data.id, "detail": res}
+    raise HTTPException(status_code=400, detail=f"Unsupported watchdog chip kind: {data.kind}")
+
+
 class CopilotTTSRequest(BaseModel):
     text: str
 

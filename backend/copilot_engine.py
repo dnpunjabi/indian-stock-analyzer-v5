@@ -328,6 +328,132 @@ def _build_fallback_followups(
     return cleaned
 
 
+def _extract_dcf_widget(tools_used: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """Extracts exact DCF slider inputs from get_dcf_valuation / get_full_dossier_context tool outputs."""
+    for item in (tools_used or []):
+        if not item.get("ok"):
+            continue
+        data = item.get("data")
+        if not isinstance(data, dict):
+            continue
+        tri = data.get("tripartite_dcf") if isinstance(data.get("tripartite_dcf"), dict) else data
+        si = tri.get("slider_inputs") if isinstance(tri, dict) else None
+        if isinstance(si, dict) and float(si.get("shares_cr") or 0) > 0 and float(si.get("base_fair_value") or 0) > 0:
+            return dict(si)
+    return None
+
+
+def _build_watchdog_chips(tools_used: List[Dict[str, Any]], active_symbol: Optional[str]) -> List[Dict[str, Any]]:
+    """Deterministically builds up to 3 high-signal 1-click alert/watchdog chips from tool outputs."""
+    chips: List[Dict[str, Any]] = []
+    seen_keys = set()
+
+    def _add_chip(key: str, label: str, kind: str, payload: Dict[str, Any]) -> None:
+        if len(chips) >= 3 or key in seen_keys:
+            return
+        seen_keys.add(key)
+        chips.append({"key": key, "label": label, "kind": kind, "payload": payload})
+
+    def _clean_sym(val: Any) -> str:
+        s = str(val or "").strip().upper().replace(".NS", "").replace(".BO", "")
+        return s if s and len(s) <= 20 else ""
+
+    for item in (tools_used or []):
+        if not item.get("ok"):
+            continue
+        tname = str(item.get("tool") or "").strip()
+        data = item.get("data")
+        if not isinstance(data, dict):
+            continue
+        args = item.get("args") or {}
+        sym = _clean_sym(data.get("symbol") or data.get("ticker") or args.get("symbol") or active_symbol)
+        if not sym:
+            continue
+
+        # 1. DCF / Valuation Entry Pullback Alert
+        cmp_val = float(data.get("cmp") or data.get("current_price") or (data.get("price") or {}).get("cmp") or 0)
+        iv_val = float(
+            data.get("intrinsic_value")
+            or (data.get("tripartite_dcf") or {}).get("base_fair_value")
+            or (data.get("dcf") or {}).get("intrinsic_value")
+            or 0
+        )
+        if iv_val > 0 and cmp_val > iv_val * 1.02:
+            target_iv = round(iv_val, 2)
+            _add_chip(
+                f"price:{sym}:iv:{int(round(target_iv))}",
+                f"🔔 Alert if {sym} ≤ ₹{target_iv:,.0f} (DCF Value)",
+                "price_alert",
+                {"symbol": sym, "condition_type": "PRICE", "operator": "<=", "value": target_iv},
+            )
+
+        # 2. Key Technical Support Alert (EMA50 / SMA50 / Support / EMA200)
+        ma_block = data.get("moving_averages") or data.get("technicals") or data
+        sup_block = data.get("trendlines_and_breaks") or {}
+        ema50 = float((ma_block.get("ema_50") or ma_block.get("sma_50") or ma_block.get("sma50") or 0) if isinstance(ma_block, dict) else 0)
+        ema200 = float((ma_block.get("ema_200") or ma_block.get("sma_200") or ma_block.get("sma200") or 0) if isinstance(ma_block, dict) else 0)
+        sup_lvl = float(sup_block.get("current_support") or 0) if isinstance(sup_block, dict) else 0
+
+        if ema50 > 0 and cmp_val > ema50 * 1.015:
+            lvl = round(ema50, 2)
+            _add_chip(
+                f"price:{sym}:ema50:{int(round(lvl))}",
+                f"🔔 Alert at 50-EMA (₹{lvl:,.0f})",
+                "price_alert",
+                {"symbol": sym, "condition_type": "PRICE", "operator": "<=", "value": lvl},
+            )
+        elif sup_lvl > 0 and cmp_val > sup_lvl * 1.015:
+            lvl = round(sup_lvl, 2)
+            _add_chip(
+                f"price:{sym}:sup:{int(round(lvl))}",
+                f"🔔 Alert at Support (₹{lvl:,.0f})",
+                "price_alert",
+                {"symbol": sym, "condition_type": "PRICE", "operator": "<=", "value": lvl},
+            )
+        elif ema200 > 0 and cmp_val > ema200 * 1.015:
+            lvl = round(ema200, 2)
+            _add_chip(
+                f"price:{sym}:ema200:{int(round(lvl))}",
+                f"🔔 Alert at 200-EMA (₹{lvl:,.0f})",
+                "price_alert",
+                {"symbol": sym, "condition_type": "PRICE", "operator": "<=", "value": lvl},
+            )
+
+        # 3. Smart-Money / VSA Accumulation Watchdog
+        if tname in ("get_smart_money_fii_dii", "get_smart_money_and_divergence", "get_vsa_and_delivery_audit", "get_full_dossier_context"):
+            _add_chip(
+                f"wd:{sym}:accum",
+                f"🔔 Watch {sym}: FII + VSA Accumulation",
+                "smart_watchdog",
+                {
+                    "name": f"{sym} FII + VSA Accumulation",
+                    "scope": "CUSTOM",
+                    "symbols": [sym],
+                    "conditions": {"vsa_signal": "ACCUMULATION", "fii_delta_qoq_min": 0.1},
+                    "cooldown_hours": 24,
+                    "notify_whatsapp": True,
+                },
+            )
+
+        # 4. Stage 2 + Margin of Safety Watchdog
+        if tname in ("get_11_screener_status", "get_confluence_story_and_setups", "get_stock_profile_summary"):
+            _add_chip(
+                f"wd:{sym}:stage2_mos",
+                f"🔔 Watch {sym}: Stage 2 + 15% MoS",
+                "smart_watchdog",
+                {
+                    "name": f"{sym} Stage 2 + 15% MoS",
+                    "scope": "CUSTOM",
+                    "symbols": [sym],
+                    "conditions": {"stage": 2, "mos_pct_min": 15},
+                    "cooldown_hours": 24,
+                    "notify_whatsapp": True,
+                },
+            )
+
+    return chips[:3]
+
+
 def _extract_and_clean_followups(
     reply_text: str,
     tools_used: List[Dict[str, Any]],
@@ -549,16 +675,71 @@ def _extract_debate_symbol(user_msg: str, active_symbol: Optional[str]) -> Optio
     return None
 
 
+_STRESSTEST_RE = re.compile(
+    r"(?:/stresstest\b|pre[- ]?trade\s+stress[- ]?test|\b(?:putting|invest(?:ing)?|allocat(?:e|ing)|deploy(?:ing)?|buy(?:ing)?)\s+(?:₹|rs\.?|inr)?\s*[\d,.]+\s*(?:k|l|lakh|lakhs|lac|cr|crore)?\s+(?:in|into|of)\b)",
+    re.I,
+)
+_AMOUNT_RE = re.compile(
+    r"(?:₹|rs\.?|inr)?\s*([\d,]+(?:\.\d+)?)\s*(k|lakh|lakhs|lac|l|cr|crore)?\b",
+    re.I,
+)
+
+
+def _extract_stresstest_spec(user_msg: str, active_symbol: Optional[str]) -> Optional[Tuple[str, float]]:
+    """Extracts (symbol, amount_inr) for /stresstest or natural-language pre-trade allocation prompts."""
+    if not user_msg or not _STRESSTEST_RE.search(user_msg):
+        return None
+    sym = _extract_debate_symbol(user_msg, active_symbol)
+    if not sym:
+        return None
+    amt_inr = 100000.0
+    for m in _AMOUNT_RE.finditer(user_msg):
+        raw_num = m.group(1).replace(",", "")
+        unit = (m.group(2) or "").lower()
+        try:
+            val = float(raw_num)
+        except Exception:
+            continue
+        if val <= 0:
+            continue
+        if unit in ("l", "lakh", "lakhs", "lac"):
+            amt_inr = val * 100000.0
+            break
+        elif unit in ("cr", "crore"):
+            amt_inr = val * 10000000.0
+            break
+        elif unit == "k":
+            amt_inr = val * 1000.0
+            break
+        elif val >= 1000:
+            amt_inr = val
+            break
+    return sym, round(amt_inr, 2)
+
+
 def _extract_fastpath_calls(
     user_msg: str,
     callables: Dict[str, Callable[..., Any]],
     active_symbol: Optional[str] = None,
 ) -> Optional[List[Dict[str, Any]]]:
-    """Extracts deterministic tool calls from explicit template/slash prompts or /debate to skip Step-1 LLM."""
+    """Extracts deterministic tool calls from explicit template/slash prompts, /debate, or /stresstest to skip Step-1 LLM."""
     if not user_msg:
         return None
 
     low = user_msg.lower()
+    st_spec = _extract_stresstest_spec(user_msg, active_symbol)
+    if st_spec:
+        sym, amt_inr = st_spec
+        st_specs = [
+            ("check_trade_psychology", {"symbol": sym, "action": "BUY", "horizon": "swing"}),
+            ("audit_portfolio_health", {}),
+            ("simulate_portfolio_whatif", {"trades": [{"action": "BUY", "symbol": sym, "amount": amt_inr}], "fresh_cash": amt_inr}),
+            ("get_smc_and_price_chart", {"symbol": sym, "period": "1y", "interval": "1d"}),
+        ]
+        calls = [{"name": n, "args": a} for n, a in st_specs if n in callables]
+        if calls:
+            return calls
+
     if "/debate" in low or re.search(r"\bbull\s+vs\.?\s+bear\b", low):
         sym = _extract_debate_symbol(user_msg, active_symbol)
         if sym:
@@ -890,10 +1071,22 @@ def run_copilot_chat(
             f"Tool `{u['tool']}` (args={json.dumps(u['args'], default=str)}):\n{json.dumps(u['data'], default=str)}"
             for u in used_items
         ]
+        st_hint = ""
+        if _extract_stresstest_spec(user_msg, active_symbol):
+            st_hint = (
+                "\n\nFormat as a Pre-Trade Stress Test Memo with:\n"
+                "1. 🛡️ Verdict (BUY NOW / STAGGER ENTRY / WAIT) & Proposed Allocation\n"
+                "2. 📊 Portfolio & Sector Impact (if portfolio is inactive/empty, note it clearly and skip concentration claims)\n"
+                "3. 📈 Technical Extension & Key Support Levels (50-EMA, 200-EMA, Support)\n"
+                "4. 🧠 Psychology & Risk Guardrails\n"
+                "5. 🎯 Suggested Staggered Entry Plan (Starter tranche now vs. pullback tranche near support + stop-loss)"
+            )
         contents[-1]["parts"].append({
             "text": (
                 "[Pre-fetched ApexQuant Tool Results — already executed deterministically. "
-                "Synthesize the grounded response directly from these results without calling tools again:]\n"
+                "Synthesize the grounded response directly from these results without calling tools again:]"
+                + st_hint
+                + "\n\n"
                 + "\n\n".join(prefetched_blocks)
             )
         })
@@ -941,12 +1134,16 @@ def run_copilot_chat(
             text_parts = [p.get("text", "") for p in parts if isinstance(p, dict) and "text" in p]
             raw_text = "\n".join(t for t in text_parts if t).strip()
             clean_reply, followups = _extract_and_clean_followups(raw_text, tools_used, user_msg, active_symbol)
+            watchdog_chips = _build_watchdog_chips(tools_used, active_symbol)
+            dcf_widget = _extract_dcf_widget(tools_used)
             groundedness = verify_reply_groundedness(clean_reply, tools_used)
             return {
                 "status": "success",
                 "reply": clean_reply or "Completed.",
                 "tools_used": tools_used,
                 "followups": followups,
+                "watchdog_chips": watchdog_chips,
+                "dcf_widget": dcf_widget,
                 "groundedness": groundedness,
                 "steps": step,
                 "thinking_mode": norm_mode,
