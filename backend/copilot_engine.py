@@ -372,6 +372,8 @@ def _build_watchdog_chips(tools_used: List[Dict[str, Any]], active_symbol: Optio
 
         # 1. DCF / Valuation Entry Pullback Alert
         cmp_val = float(data.get("cmp") or data.get("current_price") or (data.get("price") or {}).get("cmp") or 0)
+        if not cmp_val and isinstance(data.get("chart_series"), list) and data["chart_series"]:
+            cmp_val = float((data["chart_series"][-1] or {}).get("close") or 0)
         iv_val = float(
             data.get("intrinsic_value")
             or (data.get("tripartite_dcf") or {}).get("base_fair_value")
@@ -387,9 +389,10 @@ def _build_watchdog_chips(tools_used: List[Dict[str, Any]], active_symbol: Optio
                 {"symbol": sym, "condition_type": "PRICE", "operator": "<=", "value": target_iv},
             )
 
-        # 2. Key Technical Support Alert (EMA50 / SMA50 / Support / EMA200)
+        # 2. Key Technical Support / Reclaim Alert (EMA20 / EMA50 / Support / EMA200)
         ma_block = data.get("moving_averages") or data.get("technicals") or data
         sup_block = data.get("trendlines_and_breaks") or {}
+        ema20 = float((ma_block.get("ema_20") or ma_block.get("sma_20") or ma_block.get("sma20") or 0) if isinstance(ma_block, dict) else 0)
         ema50 = float((ma_block.get("ema_50") or ma_block.get("sma_50") or ma_block.get("sma50") or 0) if isinstance(ma_block, dict) else 0)
         ema200 = float((ma_block.get("ema_200") or ma_block.get("sma_200") or ma_block.get("sma200") or 0) if isinstance(ma_block, dict) else 0)
         sup_lvl = float(sup_block.get("current_support") or 0) if isinstance(sup_block, dict) else 0
@@ -417,6 +420,23 @@ def _build_watchdog_chips(tools_used: List[Dict[str, Any]], active_symbol: Optio
                 f"🔔 Alert at 200-EMA (₹{lvl:,.0f})",
                 "price_alert",
                 {"symbol": sym, "condition_type": "PRICE", "operator": "<=", "value": lvl},
+            )
+
+        if cmp_val > 0 and ema20 > 0 and cmp_val < ema20 * 0.99:
+            lvl = round(ema20, 2)
+            _add_chip(
+                f"price:{sym}:reclaim20:{int(round(lvl))}",
+                f"🔔 Alert if {sym} ≥ ₹{lvl:,.0f} (Reclaims 20-EMA)",
+                "price_alert",
+                {"symbol": sym, "condition_type": "PRICE", "operator": ">=", "value": lvl},
+            )
+        elif cmp_val > 0 and ema50 > 0 and cmp_val < ema50 * 0.99:
+            lvl = round(ema50, 2)
+            _add_chip(
+                f"price:{sym}:reclaim50:{int(round(lvl))}",
+                f"🔔 Alert if {sym} ≥ ₹{lvl:,.0f} (Reclaims 50-EMA)",
+                "price_alert",
+                {"symbol": sym, "condition_type": "PRICE", "operator": ">=", "value": lvl},
             )
 
         # 3. Smart-Money / VSA Accumulation Watchdog
@@ -1072,14 +1092,34 @@ def run_copilot_chat(
             for u in used_items
         ]
         st_hint = ""
-        if _extract_stresstest_spec(user_msg, active_symbol):
+        st_spec_ctx = _extract_stresstest_spec(user_msg, active_symbol)
+        if st_spec_ctx:
+            st_sym, st_amt = st_spec_ctx
+            st_cmp = 0.0
+            for u in used_items:
+                d = u.get("data")
+                if not isinstance(d, dict):
+                    continue
+                st_cmp = float(d.get("cmp") or d.get("current_price") or (d.get("price") or {}).get("cmp") or 0)
+                if not st_cmp and isinstance(d.get("chart_series"), list) and d["chart_series"]:
+                    st_cmp = float((d["chart_series"][-1] or {}).get("close") or 0)
+                if st_cmp > 0:
+                    break
+            shares_note = (
+                f" (≈ {int(round(st_amt / st_cmp)):,} new shares at CMP ₹{st_cmp:,.2f})"
+                if st_cmp > 0
+                else ""
+            )
             st_hint = (
-                "\n\nFormat as a Pre-Trade Stress Test Memo with:\n"
+                f"\n\nFormat as a Pre-Trade Stress Test Memo for {st_sym} (Proposed Fresh Allocation: ₹{st_amt:,.0f}{shares_note}) with:\n"
                 "1. 🛡️ Verdict (BUY NOW / STAGGER ENTRY / WAIT) & Proposed Allocation\n"
                 "2. 📊 Portfolio & Sector Impact (if portfolio is inactive/empty, note it clearly and skip concentration claims)\n"
-                "3. 📈 Technical Extension & Key Support Levels (50-EMA, 200-EMA, Support)\n"
+                "3. 📈 Technical Extension & Key Support Levels (20-EMA, 50-EMA, 200-EMA, Support)\n"
                 "4. 🧠 Psychology & Risk Guardrails\n"
-                "5. 🎯 Suggested Staggered Entry Plan (Starter tranche now vs. pullback tranche near support + stop-loss)"
+                "5. 🎯 Suggested Staggered Entry Plan (Starter tranche now vs. confirmation/pullback tranche + stop-loss)\n"
+                "STRICT MATH RULES:\n"
+                "- Use ONLY the exact proposed share count computed above (never invent share counts).\n"
+                "- For any new BUY entry, stop_loss MUST be strictly BELOW entry_price and CMP (never recommend a stop-loss above entry price)."
             )
         contents[-1]["parts"].append({
             "text": (
