@@ -2328,18 +2328,23 @@ def simulate_portfolio_whatif(
                 "beta": float(f.get("beta") or p.get("beta") or 1.0),
                 "cmp": float(p.get("current_price") or f.get("cmp") or 0.0),
             }
-            if not p or out["roce"] is None or not out["stage"]:
+            if not p or out["roce"] is None or not out["stage"] or out["beta"] == 1.0:
                 try:
                     prof = get_stock_profile_summary(sym)
                     if isinstance(prof, dict) and not prof.get("error"):
                         pm = prof.get("pe_matrix") or {}
-                        out["sector"] = out["sector"] if out["sector"] != "Other" else (prof.get("sector") or "Other")
-                        out["pe_ratio"] = out["pe_ratio"] if out["pe_ratio"] is not None else (pm.get("current_pe") or prof.get("pe_ratio"))
-                        out["roce"] = out["roce"] if out["roce"] is not None else prof.get("roce")
-                        out["dcf_mos_pct"] = out["dcf_mos_pct"] if out["dcf_mos_pct"] is not None else prof.get("margin_of_safety_pct")
-                        out["stage"] = out["stage"] or str(prof.get("stage") or "")
-                        out["beta"] = float(prof.get("beta") or out["beta"] or 1.0)
-                        out["cmp"] = out["cmp"] or float(prof.get("cmp") or 0.0)
+                        pf = prof.get("fundamentals") or {}
+                        pt = prof.get("technicals") or {}
+                        pdcf = prof.get("dcf_model") or {}
+                        out["sector"] = out["sector"] if out["sector"] != "Other" else (prof.get("sector") or pf.get("sector") or "Other")
+                        out["pe_ratio"] = out["pe_ratio"] if out["pe_ratio"] is not None else (pm.get("current_pe") or pf.get("pe_ratio") or prof.get("pe_ratio"))
+                        out["roce"] = out["roce"] if out["roce"] is not None else (pf.get("roce") if pf.get("roce") is not None else (pf.get("roce_pct") if pf.get("roce_pct") is not None else prof.get("roce")))
+                        out["dcf_mos_pct"] = out["dcf_mos_pct"] if out["dcf_mos_pct"] is not None else (pdcf.get("margin_of_safety") if pdcf.get("margin_of_safety") is not None else prof.get("margin_of_safety_pct"))
+                        out["stage"] = out["stage"] or str(pt.get("stage") or pt.get("weinstein_stage") or prof.get("stage") or "")
+                        b_val = pf.get("beta") or pt.get("beta") or prof.get("beta")
+                        if b_val is not None and float(b_val) > 0:
+                            out["beta"] = float(b_val)
+                        out["cmp"] = out["cmp"] or float(pf.get("cmp") or pdcf.get("current_price") or prof.get("cmp") or 0.0)
                 except Exception:
                     pass
             return out
