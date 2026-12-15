@@ -1457,7 +1457,19 @@ def synthesize_copilot_tts(text: str, max_chars: int = 1800) -> bytes:
 def _pdf_safe_text(s: str) -> str:
     from xml.sax.saxutils import escape
 
-    txt = str(s or "").replace("₹", "Rs. ")
+    txt = (
+        str(s or "")
+        .replace("₹", "Rs. ")
+        .replace("Rs. )", "Rs.)")
+        .replace("→", "->")
+        .replace("←", "<-")
+        .replace("≤", "<=")
+        .replace("≥", ">=")
+        .replace("—", "-")
+        .replace("–", "-")
+        .replace("≈", "~")
+        .replace("•", "*")
+    )
     # Strip non-Latin1/emoji characters that Helvetica cannot render
     txt = txt.encode("latin-1", errors="ignore").decode("latin-1")
     txt = escape(txt)

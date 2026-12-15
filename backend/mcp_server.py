@@ -2292,13 +2292,14 @@ def simulate_portfolio_whatif(
     mos_threshold_pct: float = -20.0,
     fresh_cash: float = 0.0,
     market_shock_pct: float = 0.0,
-    tax_rate_pct: float = 20.0,
+    tax_rate_pct: float = 12.5,
 ) -> Dict[str, Any]:
     """
     100% read-only dry-run Portfolio What-If & Rotation Simulator.
     Simulates trades (SELL/BUY rotations, fresh cash deployment), rule-based rebalances
     ('trim_overvalued', 'exit_stage4', 'cap_weight', 'equal_weight', 'trim_top_sector',
     'tax_loss_harvest'), or market crash stress-tests (market_shock_pct < 0).
+    Defaults to 12.5% LTCG tax rate (pass 20.0 for STCG).
     Returns deterministic Before vs. After metrics, sector shifts, and estimated tax impact.
     """
     with contextlib.redirect_stdout(sys.stderr):
@@ -2311,34 +2312,37 @@ def simulate_portfolio_whatif(
 
         def _enrich_symbol(sym: str, p_json: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
             p = p_json or {}
-            if not p:
+            f = p.get("fundamentals") or {}
+            dcf = p.get("dcf_model") or {}
+            t = p.get("technicals") or p.get("stage_analysis") or {}
+            sa = p.get("stage_analysis") or {}
+            sc = p.get("screener_data") or {}
+            roce_val = f.get("roce") if f.get("roce") is not None else (f.get("roce_pct") if f.get("roce_pct") is not None else (p.get("roce") if p.get("roce") is not None else sc.get("roce")))
+            stage_val = str(sa.get("stage") or t.get("stage") or t.get("weinstein_stage") or p.get("stage") or p.get("weinstein_stage") or "")
+            out = {
+                "sector": p.get("sector") or f.get("sector") or "Other",
+                "pe_ratio": f.get("pe_ratio"),
+                "roce": roce_val,
+                "dcf_mos_pct": dcf.get("margin_of_safety"),
+                "stage": stage_val,
+                "beta": float(f.get("beta") or p.get("beta") or 1.0),
+                "cmp": float(p.get("current_price") or f.get("cmp") or 0.0),
+            }
+            if not p or out["roce"] is None or not out["stage"]:
                 try:
                     prof = get_stock_profile_summary(sym)
                     if isinstance(prof, dict) and not prof.get("error"):
                         pm = prof.get("pe_matrix") or {}
-                        return {
-                            "sector": prof.get("sector") or "Other",
-                            "pe_ratio": pm.get("current_pe") or prof.get("pe_ratio"),
-                            "roce": prof.get("roce"),
-                            "dcf_mos_pct": prof.get("margin_of_safety_pct"),
-                            "stage": str(prof.get("stage") or ""),
-                            "beta": float(prof.get("beta") or 1.0),
-                            "cmp": float(prof.get("cmp") or 0.0),
-                        }
+                        out["sector"] = out["sector"] if out["sector"] != "Other" else (prof.get("sector") or "Other")
+                        out["pe_ratio"] = out["pe_ratio"] if out["pe_ratio"] is not None else (pm.get("current_pe") or prof.get("pe_ratio"))
+                        out["roce"] = out["roce"] if out["roce"] is not None else prof.get("roce")
+                        out["dcf_mos_pct"] = out["dcf_mos_pct"] if out["dcf_mos_pct"] is not None else prof.get("margin_of_safety_pct")
+                        out["stage"] = out["stage"] or str(prof.get("stage") or "")
+                        out["beta"] = float(prof.get("beta") or out["beta"] or 1.0)
+                        out["cmp"] = out["cmp"] or float(prof.get("cmp") or 0.0)
                 except Exception:
                     pass
-            f = p.get("fundamentals") or {}
-            dcf = p.get("dcf_model") or {}
-            t = p.get("technicals") or p.get("stage_analysis") or {}
-            return {
-                "sector": p.get("sector") or f.get("sector") or "Other",
-                "pe_ratio": f.get("pe_ratio"),
-                "roce": f.get("roce"),
-                "dcf_mos_pct": dcf.get("margin_of_safety"),
-                "stage": str(t.get("stage") or p.get("stage") or ""),
-                "beta": float(f.get("beta") or p.get("beta") or 1.0),
-                "cmp": float(p.get("current_price") or f.get("cmp") or 0.0),
-            }
+            return out
 
         holdings: Dict[str, Dict[str, Any]] = {}
         for h in (portfolio.get("enriched_holdings") or []):

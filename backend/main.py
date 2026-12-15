@@ -12335,6 +12335,7 @@ async def get_portfolio_fuzzy_swaps():
         
         swap_recommendations = []
         portfolio_symbols = set(p["symbol"] for p in portfolio_positions)
+        used_swap_symbols = set()
         
         for p in dedup_underperforming:
             cur_sym = p["symbol"]
@@ -12357,8 +12358,9 @@ async def get_portfolio_fuzzy_swaps():
             candidates.sort(key=lambda x: x.get("fuzzy_score", 0.0), reverse=True)
             
             if candidates:
-                best_match = candidates[0]
+                best_match = next((c for c in candidates if c["symbol"] not in used_swap_symbols), candidates[0])
                 rec_sym = best_match["symbol"]
+                used_swap_symbols.add(rec_sym)
                 rec_name = best_match.get("company_name", rec_sym)
                 rec_score = best_match.get("fuzzy_score", 0.0)
                 rec_rating = best_match.get("fuzzy_rating", "Buy")
