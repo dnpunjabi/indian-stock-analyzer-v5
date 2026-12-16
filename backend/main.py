@@ -3135,6 +3135,19 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+from starlette.middleware.gzip import GZipMiddleware as _StarletteGZipMiddleware
+
+
+class _SseSafeGZipMiddleware(_StarletteGZipMiddleware):
+    async def __call__(self, scope, receive, send):
+        if scope.get("type") == "http" and str(scope.get("path", "")).endswith("/stream"):
+            await self.app(scope, receive, send)
+            return
+        await super().__call__(scope, receive, send)
+
+
+app.add_middleware(_SseSafeGZipMiddleware, minimum_size=1000, compresslevel=5)
+
 # Pydantic models for structured endpoints
 class DCFOverrideRequest(BaseModel):
     query: str

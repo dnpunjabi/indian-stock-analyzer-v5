@@ -415,7 +415,7 @@
       const raw = localStorage.getItem(STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed.slice(-12);
       }
     } catch (_e) {}
     return DEFAULT_WELCOME.slice();
@@ -423,7 +423,7 @@
 
   function saveMessages(msgs) {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(msgs.slice(-30)));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify((msgs || []).slice(-12)));
     } catch (_e) {}
   }
 
@@ -2008,7 +2008,10 @@
   }
 
   function renderAll() {
-    renderContainer("aq-cp-page");
+    const pageRoot = typeof document !== "undefined" ? document.getElementById("aq-cp-page-root") : null;
+    if (pageRoot && (pageRoot.offsetParent !== null || !pageRoot.hasChildNodes())) {
+      renderContainer("aq-cp-page");
+    }
     if (state.drawerOpen) renderContainer("aq-cp-drawer");
     if (state.spotlightOpen) renderSpotlight();
   }
@@ -2334,7 +2337,7 @@
     URL.revokeObjectURL(url);
   };
 
-  async function loadFavoritesFromServer() {
+  async function loadFavoritesFromServer(skipRender) {
     try {
       const resp = await fetch("/api/copilot/favorites?limit=50");
       if (!resp.ok) return;
@@ -2345,7 +2348,7 @@
           state.activeCat = "favorites";
           state.autoSwitchedFav = true;
         }
-        renderAll();
+        if (!skipRender) renderAll();
       }
     } catch (_e) {}
   }
@@ -2402,14 +2405,14 @@
     await window.aqCopilotToggleFavTemplate(smartTitle, tmpl, "");
   };
 
-  async function loadThreadsFromServer() {
+  async function loadThreadsFromServer(skipRender) {
     try {
       const resp = await fetch("/api/copilot/threads?limit=20");
       if (!resp.ok) return;
       const data = await resp.json();
       if (Array.isArray(data.threads)) {
         state.threadsList = data.threads;
-        renderAll();
+        if (!skipRender) renderAll();
       }
     } catch (_e) {}
   }
@@ -3331,11 +3334,17 @@
     window.openApexCopilotDrawer();
   };
 
-  document.addEventListener("DOMContentLoaded", function () {
+  function _initCopilotApp() {
     initDrawerResizer();
     refreshBriefingBadge();
-    loadThreadsFromServer();
-    loadFavoritesFromServer();
+    renderAll();
+    Promise.all([loadThreadsFromServer(true), loadFavoritesFromServer(true)]).then(() => renderAll());
+    const pageRoot = document.getElementById("aq-cp-page-root");
+    if (pageRoot && typeof IntersectionObserver === "function") {
+      new IntersectionObserver((entries) => {
+        if (entries.some((e) => e.isIntersecting)) renderContainer("aq-cp-page");
+      }).observe(pageRoot);
+    }
     let _lastMob = isMobileView();
     window.addEventListener("resize", function () {
       const curMob = isMobileView();
@@ -3373,6 +3382,10 @@
         window.initApexCopilotPage();
       });
     }
-    renderContainer("aq-cp-page");
-  });
+  }
+  if (document.readyState !== "loading") {
+    _initCopilotApp();
+  } else {
+    document.addEventListener("DOMContentLoaded", _initCopilotApp);
+  }
 })();
