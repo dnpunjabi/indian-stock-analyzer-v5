@@ -45,7 +45,7 @@
     ],
     morning: [
       { title: "Morning Command Briefing", desc: "Portfolio P&L, risk flags, triggered alerts, 14D events & market breadth", prompt: "Run audit_portfolio_health, get_alerts_summary, get_events_and_earnings(days=14), and get_market_movers to give me today's portfolio P&L, risk flags, triggered alerts, and market breadth." },
-      { title: "WhatsApp Digest Preview", desc: "Preview daily screener & wrap-up digests and flag portfolio stocks", prompt: "Preview today's screener and wrapup WhatsApp digests (preview_only=True) and cross-check any portfolio/watchlist stocks against get_11_screener_status." },
+      { title: "WhatsApp Digest Preview", desc: "Preview daily screener & wrap-up digests and flag portfolio stocks", prompt: "Run trigger_whatsapp_digest(digest_type='both', preview_only=True) and get_portfolio_and_watchlist() to preview today's digests and cross-check any portfolio/watchlist stocks against get_11_screener_status." },
       { title: "Portfolio Movers & News", desc: "Compare holdings vs Nifty/Sensex + catalysts on top gainer & loser", prompt: "Fetch my portfolio via get_portfolio_and_watchlist, compare against get_market_movers, and run get_stock_catalysts_and_news on my top gainer and top loser." },
       { title: "Watchlist Trigger Check", desc: "Check active alerts and see which watchlist stocks are in Stage 2", prompt: "Pull my watchlist (get_portfolio_and_watchlist) and active alerts (get_alerts_summary), then check which watchlist stocks are in Stage 2." },
       { title: "30-Day Earnings & Split Guard", desc: "Upcoming splits, dividends, buybacks & earnings for your stocks", prompt: "Check my portfolio & watchlist against get_events_and_earnings(days=30) and list every holding/watchlist stock with upcoming splits, dividends, buybacks, or earnings." },
@@ -172,7 +172,7 @@
       { title: "Leading Sectors + FII Flow", desc: "Top 3 strongest sectors matched against early FII buying", prompt: "Run get_sector_radar(limit_per_sector=5) and cross-reference leading sector stocks with get_smart_money_fii_dii(mode='fii', opportunity_filter='EARLY', limit=20)." },
       { title: "Volume Shockers + VSA", desc: "Verify today's top volume shockers for genuine delivery accumulation", prompt: "Take the top 5 volume shockers from run_technical_scans() and run get_vsa_and_delivery_audit on each to separate real accumulation from churn." },
       { title: "Battleground: Top 3 Confluence", desc: "Compare the top 3 Multi-Confluence setups side-by-side", prompt: "Run get_confluence_story_and_setups(limit=3) and run compare_stocks_battleground on those 3 symbols." },
-      { title: "Sector Rotation: IT vs Pharma vs Auto", desc: "Compare relative strength across defensive vs cyclical sectors", prompt: "Run get_sector_radar(limit_per_sector=3) and summarize 1W, 1M, 3M, and 1Y rotation trends." },
+      { title: "Sector Rotation: IT vs Pharma vs Auto", desc: "Compare relative strength & FII/DII flow across defensive vs cyclical sectors", prompt: "Run get_sector_radar(limit_per_sector=3) and get_smart_money_fii_dii(mode='both', opportunity_filter='ALL', limit=20) and summarize 1W, 1M, 3M, 1Y rotation trends and institutional money flow." },
       { title: "All-Weather Winner (Fund + Tech + Val)", desc: "Battleground v2 + 11-Screener + Reverse DCF winner among {SYM} peers", prompt: "Run compare_stocks_battleground('{SYM}') and get_11_screener_status on the top 2 contenders to pick the best all-weather stock." },
     ],
     tax: [
