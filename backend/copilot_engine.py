@@ -390,7 +390,7 @@ def _build_watchdog_chips(tools_used: List[Dict[str, Any]], active_symbol: Optio
             )
 
         # 2. Key Technical Support / Reclaim Alert (EMA20 / EMA50 / Support / EMA200)
-        ma_block = data.get("moving_averages") or data.get("technicals") or data
+        ma_block = data.get("latest_emas") or data.get("moving_averages") or data.get("technicals") or data
         sup_block = data.get("trendlines_and_breaks") or {}
         ema20 = float((ma_block.get("ema_20") or ma_block.get("sma_20") or ma_block.get("sma20") or 0) if isinstance(ma_block, dict) else 0)
         ema50 = float((ma_block.get("ema_50") or ma_block.get("sma_50") or ma_block.get("sma50") or 0) if isinstance(ma_block, dict) else 0)
