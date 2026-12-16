@@ -38809,9 +38809,13 @@ body.light-theme .valuation-modal-backdrop {
 }
 .aq-cp-cat-strip {
     display: flex;
+    align-items: center;
     gap: 6px;
     overflow-x: auto;
+    flex-shrink: 0;
+    min-height: 34px;
     padding-bottom: 4px;
+    -webkit-overflow-scrolling: touch;
 }
 .aq-cp-cat-btn {
     padding: 5px 12px;
@@ -38822,6 +38826,7 @@ body.light-theme .valuation-modal-backdrop {
     font-size: 12px;
     font-weight: 600;
     white-space: nowrap;
+    flex-shrink: 0;
     cursor: pointer;
 }
 .aq-cp-cat-btn.active {
@@ -40262,7 +40267,12 @@ body.light-theme .valuation-modal-backdrop {
     opacity: 0.5;
     margin: 0 auto;
 }
+.aq-cp-mob-sheet .aq-cp-tpl-search {
+    flex-shrink: 0;
+}
 .aq-cp-mob-sheet-list {
+    flex: 1;
+    min-height: 0;
     overflow-y: auto;
     display: flex;
     flex-direction: column;

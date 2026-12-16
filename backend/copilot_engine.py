@@ -1474,6 +1474,7 @@ def _pdf_safe_text(s: str) -> str:
     txt = txt.encode("latin-1", errors="ignore").decode("latin-1")
     txt = escape(txt)
     txt = re.sub(r"\*\*([^*]+)\*\*", r"<b>\1</b>", txt)
+    txt = re.sub(r"(?<!\*)\*([^*]+)\*(?!\*)", r"<i>\1</i>", txt)
     txt = re.sub(r"`([^`]+)`", r"<font name='Courier'>\1</font>", txt)
     return txt
 
