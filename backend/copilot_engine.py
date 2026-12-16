@@ -483,7 +483,7 @@ def _extract_and_clean_followups(
     """Strips <!--FOLLOWUPS:[...]--> from reply and falls back to deterministic suggestions."""
     text = str(reply_text or "")
     parsed_list: List[str] = []
-    match = re.search(r"<!--\s*FOLLOWUPS\s*:\s*(\[.*?\])\s*-->", text, flags=re.DOTALL | re.IGNORECASE)
+    match = re.search(r"<!(?:--|—|–)\s*FOLLOW(?:UPS)?\s*:\s*(\[.*?\])\s*(?:--|—|–)>", text, flags=re.DOTALL | re.IGNORECASE)
     if match:
         try:
             raw_items = json.loads(match.group(1))
@@ -495,8 +495,8 @@ def _extract_and_clean_followups(
                         parsed_list.append(s)
         except Exception:
             pass
-    # Always strip any FOLLOWUPS comment (even malformed)
-    clean_text = re.sub(r"<!--\s*FOLLOWUPS\s*:.*?(-->|$)", "", text, flags=re.DOTALL | re.IGNORECASE).strip()
+    # Always strip any FOLLOW / FOLLOWUPS comment (even malformed or em-dash variants)
+    clean_text = re.sub(r"<!(?:--|—|–)\s*FOLLOW(?:UPS)?\s*:.*?(?:(?:--|—|–)>|$)", "", text, flags=re.DOTALL | re.IGNORECASE).strip()
 
     if len(parsed_list) >= 2:
         return clean_text, parsed_list[:4]
