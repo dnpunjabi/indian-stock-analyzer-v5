@@ -1369,26 +1369,30 @@ def compare_stocks_battleground(symbols: str) -> Dict[str, Any]:
                 prof = get_stock_profile_summary(sym) or {}
                 if isinstance(prof, dict) and not prof.get("error"):
                     pm = prof.get("pe_matrix") or {}
+                    pf = prof.get("fundamentals") or {}
+                    pt = prof.get("technicals") or {}
+                    pdcf = prof.get("dcf_model") or {}
+                    peq = prof.get("earnings_quality") or {}
                     m.update({
-                        "cmp": prof.get("cmp"),
-                        "market_cap_cr": prof.get("market_cap_cr") or prof.get("market_cap"),
-                        "pe_ratio": pm.get("current_pe") or prof.get("pe_ratio"),
-                        "peg_ratio": prof.get("peg_ratio"),
+                        "cmp": pf.get("cmp") or pdcf.get("current_price") or prof.get("cmp"),
+                        "market_cap_cr": pf.get("market_cap_cr") or pf.get("market_cap") or prof.get("market_cap_cr") or prof.get("market_cap"),
+                        "pe_ratio": pm.get("current_pe") or pf.get("pe_ratio") or prof.get("pe_ratio"),
+                        "peg_ratio": pf.get("peg_ratio") or prof.get("peg_ratio"),
                         "pe_1y_median": pm.get("pe_1y_median"),
                         "pe_3y_median": pm.get("pe_3y_median"),
                         "pe_5y_median": pm.get("pe_5y_median"),
                         "sector_pe": pm.get("sector_pe"),
-                        "sales_growth_3y": prof.get("sales_growth_3y") or prof.get("sales_growth"),
-                        "pat_growth_3y": prof.get("profit_growth_3y") or prof.get("pat_growth"),
-                        "opm_pct": prof.get("opm_pct") or prof.get("opm"),
-                        "roce_pct": prof.get("roce"),
-                        "roe_pct": prof.get("roe"),
-                        "debt_to_equity": prof.get("debt_to_equity"),
-                        "dcf_mos_pct": prof.get("margin_of_safety_pct"),
-                        "piotroski_score": prof.get("piotroski_score"),
-                        "altman_z": prof.get("altman_z_score"),
-                        "stage": prof.get("stage"),
-                        "fii_delta_qoq": prof.get("fii_delta_qoq"),
+                        "sales_growth_3y": pf.get("sales_growth_3y") or pf.get("sales_growth") or prof.get("sales_growth_3y"),
+                        "pat_growth_3y": pf.get("profit_growth_3y") or pf.get("pat_growth") or prof.get("profit_growth_3y"),
+                        "opm_pct": pf.get("opm_pct") or pf.get("opm") or prof.get("opm_pct"),
+                        "roce_pct": pf.get("roce") if pf.get("roce") is not None else prof.get("roce"),
+                        "roe_pct": pf.get("roe") if pf.get("roe") is not None else prof.get("roe"),
+                        "debt_to_equity": pf.get("debt_to_equity") if pf.get("debt_to_equity") is not None else prof.get("debt_to_equity"),
+                        "dcf_mos_pct": pdcf.get("margin_of_safety") if pdcf.get("margin_of_safety") is not None else prof.get("margin_of_safety_pct"),
+                        "piotroski_score": peq.get("piotroski_score") if peq.get("piotroski_score") is not None else prof.get("piotroski_score"),
+                        "altman_z": peq.get("altman_z_score") if peq.get("altman_z_score") is not None else prof.get("altman_z_score"),
+                        "stage": pt.get("stage") or pt.get("weinstein_stage") or prof.get("stage"),
+                        "fii_delta_qoq": (prof.get("shareholding") or {}).get("fii_delta_qoq") or prof.get("fii_delta_qoq"),
                     })
             except Exception:
                 pass
@@ -1413,7 +1417,7 @@ def compare_stocks_battleground(symbols: str) -> Dict[str, Any]:
                     dd = ret.get("drawdown") or {}
                     perf = ret.get("returns") or {}
                     m["max_drawdown_5y_pct"] = dd.get("max_drawdown_pct")
-                    m["cagr_5y_pct"] = perf.get("cagr_pct") or perf.get("stock_cagr_pct")
+                    m["cagr_5y_pct"] = perf.get("annualized_return_pct") if perf.get("annualized_return_pct") is not None else (perf.get("cagr_pct") or perf.get("stock_cagr_pct"))
             except Exception:
                 pass
             return m
