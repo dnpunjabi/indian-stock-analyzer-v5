@@ -339,7 +339,10 @@ def _extract_dcf_widget(tools_used: List[Dict[str, Any]]) -> Optional[Dict[str, 
         tri = data.get("tripartite_dcf") if isinstance(data.get("tripartite_dcf"), dict) else data
         si = tri.get("slider_inputs") if isinstance(tri, dict) else None
         if isinstance(si, dict) and float(si.get("shares_cr") or 0) > 0 and float(si.get("base_fair_value") or 0) > 0:
-            return dict(si)
+            out = dict(si)
+            if not float(out.get("cmp") or 0):
+                out["cmp"] = round(float(data.get("cmp") or data.get("current_price") or (data.get("price") or {}).get("cmp") or 0), 2)
+            return out
     return None
 
 
