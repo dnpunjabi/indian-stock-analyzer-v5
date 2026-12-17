@@ -1198,6 +1198,42 @@ def run_copilot_chat(
         tools_used.extend(used_items)
         contents.append({"role": "user", "parts": fn_response_parts})
 
+    if any(u.get("ok") for u in tools_used):
+        try:
+            t_budget, t_model, t_timeout, t_label = _resolve_thinking_settings(norm_mode, user_msg, tools_used, True)
+            _emit({"type": "status", "message": f"Synthesizing ({t_label})...", "step": max_steps})
+            synth_contents = list(contents) + [{
+                "role": "user",
+                "parts": [{"text": "Stop calling tools and synthesize a complete, grounded response directly from the successful tool results collected above."}],
+            }]
+            gem_kwargs: Dict[str, Any] = {"model": t_model, "timeout": t_timeout}
+            if t_budget > 0:
+                gem_kwargs["thinking_budget"] = t_budget
+            resp_json = _call_gemini_with_tools(synth_contents, [], **gem_kwargs)
+            actual_model = str(resp_json.get("_model_used") or "").strip() if isinstance(resp_json, dict) else ""
+            full_label = f"{t_label} · {actual_model}" if actual_model else t_label
+            cands = (resp_json.get("candidates") or []) if isinstance(resp_json, dict) else []
+            if cands:
+                s_parts = (cands[0].get("content") or {}).get("parts") or []
+                raw_text = "\n".join(p.get("text", "") for p in s_parts if isinstance(p, dict) and p.get("text")).strip()
+                if raw_text:
+                    clean_reply, followups = _extract_and_clean_followups(raw_text, tools_used, user_msg, active_symbol)
+                    return {
+                        "status": "success",
+                        "reply": clean_reply,
+                        "tools_used": tools_used,
+                        "followups": followups,
+                        "watchdog_chips": _build_watchdog_chips(tools_used, active_symbol),
+                        "dcf_widget": _extract_dcf_widget(tools_used),
+                        "groundedness": verify_reply_groundedness(clean_reply, tools_used),
+                        "steps": max_steps,
+                        "thinking_mode": norm_mode,
+                        "thinking_label": full_label,
+                        "model_used": actual_model,
+                    }
+        except Exception:
+            pass
+
     return {
         "status": "success",
         "reply": "Reached tool execution step limit. Here are the tool results collected so far.",
