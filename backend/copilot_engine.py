@@ -1492,7 +1492,7 @@ def generate_copilot_memo_pdf(
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
     from reportlab.lib.units import inch
-    from reportlab.platypus import Image as RLImage, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+    from reportlab.platypus import Image as RLImage, KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
     buf = io.BytesIO()
     doc = SimpleDocTemplate(
@@ -1590,10 +1590,12 @@ def generate_copilot_memo_pdf(
             img_bytes = base64.b64decode(data_url.split("base64,", 1)[1])
             img_buf = io.BytesIO(img_bytes)
             title = str(ch.get("title") or "")
+            chart_block = []
             if title:
-                story.append(Paragraph(_pdf_safe_text(title), s_h))
-            story.append(RLImage(img_buf, width=5.8 * inch, height=2.6 * inch, kind="proportional"))
-            story.append(Spacer(1, 6))
+                chart_block.append(Paragraph(_pdf_safe_text(title), s_h))
+            chart_block.append(RLImage(img_buf, width=5.8 * inch, height=2.6 * inch, kind="proportional"))
+            chart_block.append(Spacer(1, 6))
+            story.append(KeepTogether(chart_block))
         except Exception:
             continue
 
