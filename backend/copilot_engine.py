@@ -459,7 +459,7 @@ def _build_watchdog_chips(tools_used: List[Dict[str, Any]], active_symbol: Optio
             )
 
         # 4. Stage 2 + Margin of Safety Watchdog
-        if tname in ("get_11_screener_status", "get_confluence_story_and_setups", "get_stock_profile_summary"):
+        if tname in ("get_11_screener_status", "get_confluence_story_and_setups", "get_stock_profile_summary", "get_dcf_valuation"):
             _add_chip(
                 f"wd:{sym}:stage2_mos",
                 f"🔔 Watch {sym}: Stage 2 + 15% MoS",
