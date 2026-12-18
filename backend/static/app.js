@@ -22833,7 +22833,7 @@ function filterAndRenderUniverse() {
         html += `        <span style="color: #60a5fa;">${midCount} Mid</span>`;
         html += `        <span style="color: #f59e0b;">${smallCount} Small</span>`;
         html += `        <span style="color: #a78bfa;">${microCount} Micro</span>`;
-        if (customCount > 0) html += `        <span style="color: #94a3b8;">+${customCount} Watch/IPO</span>`;
+        if (customCount > 0) html += `        <span style="color: #94a3b8;">+${customCount} Watchlist</span>`;
         html += '      </div>';
         html += '    </div>';
 
@@ -22916,7 +22916,7 @@ function updateUniverseCacheGauge(filtered) {
     if (statsMidEl) statsMidEl.innerText = `${midCount} Mid`;
     if (statsSmallEl) statsSmallEl.innerText = `${smallCount} Small`;
     if (statsMicroEl) statsMicroEl.innerText = `${microCount} Micro`;
-    if (statsCustomEl) statsCustomEl.innerText = customCount > 0 ? `+${customCount} Watch/IPO` : '';
+    if (statsCustomEl) statsCustomEl.innerText = customCount > 0 ? `+${customCount} Watchlist` : '';
 
     const titleEl = document.getElementById('universe-cache-title-status');
     const descEl = document.getElementById('universe-cache-desc-text');
