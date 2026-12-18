@@ -22784,6 +22784,8 @@ function filterAndRenderUniverse() {
         const largeCount = filtered.filter(item => item.cap_type === 'large').length;
         const midCount = filtered.filter(item => item.cap_type === 'mid').length;
         const smallCount = filtered.filter(item => item.cap_type === 'small').length;
+        const microCount = filtered.filter(item => item.cap_type === 'micro').length;
+        const customCount = filtered.filter(item => item.cap_type === 'watchlist' || item.cap_type === 'ipo').length;
 
         let accentColor = '#EF4444'; // red (cold cache warning)
         let ratingTitle = '❄️ COLD DATABASE STATUS (Latency Exists)';
@@ -22830,6 +22832,8 @@ function filterAndRenderUniverse() {
         html += `        <span style="color: #10B981;">${largeCount} Large</span>`;
         html += `        <span style="color: #60a5fa;">${midCount} Mid</span>`;
         html += `        <span style="color: #f59e0b;">${smallCount} Small</span>`;
+        html += `        <span style="color: #a78bfa;">${microCount} Micro</span>`;
+        if (customCount > 0) html += `        <span style="color: #94a3b8;">+${customCount} Watch/IPO</span>`;
         html += '      </div>';
         html += '    </div>';
 
@@ -22885,6 +22889,8 @@ function updateUniverseCacheGauge(filtered) {
     const largeCount = filtered.filter(item => item.cap_type === 'large').length;
     const midCount = filtered.filter(item => item.cap_type === 'mid').length;
     const smallCount = filtered.filter(item => item.cap_type === 'small').length;
+    const microCount = filtered.filter(item => item.cap_type === 'micro').length;
+    const customCount = filtered.filter(item => item.cap_type === 'watchlist' || item.cap_type === 'ipo').length;
 
     // Set numbers
     const rateNumEl = document.getElementById('universe-cache-rate-num');
@@ -22904,9 +22910,13 @@ function updateUniverseCacheGauge(filtered) {
     const statsLargeEl = document.getElementById('universe-stats-large');
     const statsMidEl = document.getElementById('universe-stats-mid');
     const statsSmallEl = document.getElementById('universe-stats-small');
+    const statsMicroEl = document.getElementById('universe-stats-micro');
+    const statsCustomEl = document.getElementById('universe-stats-custom');
     if (statsLargeEl) statsLargeEl.innerText = `${largeCount} Large`;
     if (statsMidEl) statsMidEl.innerText = `${midCount} Mid`;
     if (statsSmallEl) statsSmallEl.innerText = `${smallCount} Small`;
+    if (statsMicroEl) statsMicroEl.innerText = `${microCount} Micro`;
+    if (statsCustomEl) statsCustomEl.innerText = customCount > 0 ? `+${customCount} Watch/IPO` : '';
 
     const titleEl = document.getElementById('universe-cache-title-status');
     const descEl = document.getElementById('universe-cache-desc-text');
@@ -38396,6 +38406,7 @@ window.renderTVAdvancedChart = renderTVAdvancedChart;
         const largeTemp = document.getElementById('large-cap-temp-val');
         const midTemp = document.getElementById('mid-cap-temp-val');
         const smallTemp = document.getElementById('small-cap-temp-val');
+        const microTemp = document.getElementById('micro-cap-temp-val');
 
         if (largeTemp) {
             largeTemp.innerText = (data.large_cap_temp >= 0 ? '+' : '') + data.large_cap_temp.toFixed(2) + '%';
@@ -38408,6 +38419,10 @@ window.renderTVAdvancedChart = renderTVAdvancedChart;
         if (smallTemp) {
             smallTemp.innerText = (data.small_cap_temp >= 0 ? '+' : '') + data.small_cap_temp.toFixed(2) + '%';
             smallTemp.className = data.small_cap_temp >= 0 ? 'change-pct positive' : 'change-pct negative';
+        }
+        if (microTemp && data.micro_cap_temp !== undefined) {
+            microTemp.innerText = (data.micro_cap_temp >= 0 ? '+' : '') + Number(data.micro_cap_temp || 0).toFixed(2) + '%';
+            microTemp.className = data.micro_cap_temp >= 0 ? 'change-pct positive' : 'change-pct negative';
         }
 
         // 3. Render Indices Grid

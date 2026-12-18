@@ -989,11 +989,8 @@ def rebalance_index_universe() -> int:
         "large": ["https://archives.nseindia.com/content/indices/ind_nifty100list.csv"],
         "mid": ["https://archives.nseindia.com/content/indices/ind_niftymidcap150list.csv"],
         "small": ["https://archives.nseindia.com/content/indices/ind_niftysmallcap250list.csv"],
-        "micro": [
-            "https://www.niftyindices.com/IndexConstituent/ind_niftymicrocap250list.csv",
-            "https://nsearchives.nseindia.com/content/indices/ind_niftymicrocap250list.csv",
-            "https://archives.nseindia.com/content/indices/ind_niftymicrocap250list.csv",
-        ],
+        # Nifty Total Market (750+) directly provides all 250+ Microcap constituents once large/mid/small are loaded
+        "micro": ["https://archives.nseindia.com/content/indices/ind_niftytotalmarket_list.csv"],
     }
 
     headers = {
@@ -1330,7 +1327,8 @@ _MARKET_MOVERS_CACHE = {
     "indices": [],
     "large_cap_temp": 0.0,
     "mid_cap_temp": 0.0,
-    "small_cap_temp": 0.0
+    "small_cap_temp": 0.0,
+    "micro_cap_temp": 0.0
 }
 try:
     _movers_disk = os.path.join(os.path.dirname(__file__), "data", "market_movers_cache.json")
@@ -1980,6 +1978,7 @@ async def _refresh_market_movers_once():
             large_cap_changes = []
             mid_cap_changes = []
             small_cap_changes = []
+            micro_cap_changes = []
             
             if not df_stocks.empty:
                 is_multi_stocks = isinstance(df_stocks.columns, pd.MultiIndex)
@@ -2020,6 +2019,8 @@ async def _refresh_market_movers_once():
                                 mid_cap_changes.append(change_pct)
                             elif cap == "small":
                                 small_cap_changes.append(change_pct)
+                            elif cap == "micro":
+                                micro_cap_changes.append(change_pct)
                     except Exception as sym_err:
                         pass
             
@@ -2035,10 +2036,13 @@ async def _refresh_market_movers_once():
             mid_losers = [s for s in losers_all if s["cap_type"] == "mid"][:15]
             small_gainers = [s for s in gainers_all if s["cap_type"] == "small"][:15]
             small_losers = [s for s in losers_all if s["cap_type"] == "small"][:15]
+            micro_gainers = [s for s in gainers_all if s["cap_type"] == "micro"][:15]
+            micro_losers = [s for s in losers_all if s["cap_type"] == "micro"][:15]
             
             avg_large = sum(large_cap_changes) / len(large_cap_changes) if large_cap_changes else 0.0
             avg_mid = sum(mid_cap_changes) / len(mid_cap_changes) if mid_cap_changes else 0.0
             avg_small = sum(small_cap_changes) / len(small_cap_changes) if small_cap_changes else 0.0
+            avg_micro = sum(micro_cap_changes) / len(micro_cap_changes) if micro_cap_changes else 0.0
             
             vix_item = next((i for i in parsed_indices if i["symbol"] == "^INDIAVIX"), None)
             india_vix_val = vix_item["price"] if (vix_item and vix_item.get("price")) else 0.0
@@ -2063,18 +2067,21 @@ async def _refresh_market_movers_once():
                     "all": gainers_all[:15],
                     "large": large_gainers,
                     "mid": mid_gainers,
-                    "small": small_gainers
+                    "small": small_gainers,
+                    "micro": micro_gainers
                 },
                 "losers": {
                     "all": losers_all[:15],
                     "large": large_losers,
                     "mid": mid_losers,
-                    "small": small_losers
+                    "small": small_losers,
+                    "micro": micro_losers
                 },
                 "indices": parsed_indices,
                 "large_cap_temp": round(avg_large, 2),
                 "mid_cap_temp": round(avg_mid, 2),
-                "small_cap_temp": round(avg_small, 2)
+                "small_cap_temp": round(avg_small, 2),
+                "micro_cap_temp": round(avg_micro, 2)
             }
             try:
                 _movers_disk = os.path.join(os.path.dirname(__file__), "data", "market_movers_cache.json")
