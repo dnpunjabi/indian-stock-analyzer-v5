@@ -1837,8 +1837,8 @@ def handle_ai_screener_strategy_menu(strategy_key: str = "hybrid", recipient: Op
             "rows": [
                 {
                     "id": f"run:aiscreen:{strat}:all:all",
-                    "title": "🌐 All Segments (500)",
-                    "description": "Full Nifty 500: Large + Mid + Small Cap Universe"
+                    "title": "🌐 All Segments (750+)",
+                    "description": "Full Nifty 750+: Large + Mid + Small + Micro + Watchlist"
                 },
                 {
                     "id": f"run:aiscreen:{strat}:large:all",
@@ -1854,6 +1854,11 @@ def handle_ai_screener_strategy_menu(strategy_key: str = "hybrid", recipient: Op
                     "id": f"run:aiscreen:{strat}:small:all",
                     "title": "🌱 Small Cap Discoveries",
                     "description": "Smallcap 250 emerging multibagger opportunities"
+                },
+                {
+                    "id": f"run:aiscreen:{strat}:micro:all",
+                    "title": "🔬 Microcap 250 Leaders",
+                    "description": "Microcap 250 high-growth emerging companies"
                 }
             ]
         },
@@ -1994,10 +1999,11 @@ def handle_run_ai_screener(
         "top_down": "TOP-DOWN ALLOCATION"
     }
     univ_labels = {
-        "all": "All Segments (Nifty 500)",
+        "all": "All Segments (Nifty 750+)",
         "large": "Large Cap Bluechips",
         "mid": "Mid Cap Leaders",
-        "small": "Small Cap Discoveries"
+        "small": "Small Cap Discoveries",
+        "micro": "Microcap 250 Leaders",
     }
     style_labels = {
         "all": "Standard (No Overlay)",
@@ -3025,7 +3031,7 @@ def handle_fii_buying(recipient: Optional[str] = None, universe: str = "all", mo
     if not items:
         cap_txt = f" ({uni.upper()} CAP)" if uni != "all" else ""
         return send_whatsapp_interactive_buttons(
-            f"{mode_header}{cap_txt}\n━━━━━━━━━━━━━━━━━━━━\nNo NSE 500 stocks currently meet {mode_rule} in this segment.",
+            f"{mode_header}{cap_txt}\n━━━━━━━━━━━━━━━━━━━━\nNo NSE 750+ stocks currently meet {mode_rule} in this segment.",
             buttons=[("nav:sub:fundamental", "🏛️ Fundamental"), ("nav:menu:main", "🏠 Main Menu")],
             recipient=recipient
         )
@@ -3758,7 +3764,7 @@ def handle_stage_masterclass_hub(recipient: Optional[str] = None) -> Dict[str, A
         "💡 *How to Run:*\n"
         "• Text `STAGE <SYM>` (e.g. `STAGE BOSCH`, `STAGE POLYCAB`, `STAGE TRENT`)\n"
         "• Text `WEINSTEIN <SYM>` or `RYAN <SYM>`\n\n"
-        "Or tap an instant Nifty 500 preset below to run live:"
+        "Or tap an instant Nifty 750+ preset below to run live:"
     )
     buttons = [
         ("run:stage:BOSCHLTD", "🏛️ BOSCH"),

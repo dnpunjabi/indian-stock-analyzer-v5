@@ -360,7 +360,7 @@
       { title: "11-Screener: Episodic Pivot (EP)", desc: "High-volume earnings/catalyst gap-up pivots", prompt: "Run run_11_quant_screener(screener='episodic_pivot', limit=15)." },
       { title: "11-Screener: RS Line New High", desc: "Stocks whose relative strength line vs Nifty hit a new high", prompt: "Run run_11_quant_screener(screener='rs_line_new_high', limit=20)." },
       { slash: "/rule_scan", title: "Fuzzy Rule Scan (run_rule_scan)", desc: "Fuzzy Logic rating & triggered rules for {SYM} or Strong Buy list", prompt: "Run run_rule_scan(symbol='{SYM}') and also show top 10 Strong Buy stocks from run_rule_scan(rating_class='Strong Buy', limit=10)." },
-      { slash: "/nl_scan", title: "NL Rule Scanner (run_nl_rule_scanner)", desc: "Plain-English AI scan across Nifty 500 (RSI, PE, Volume, 52W)", prompt: "Run run_nl_rule_scanner(prompt='Scan for mid-cap stocks with RSI below 35', limit=15)." },
+      { slash: "/nl_scan", title: "NL Rule Scanner (run_nl_rule_scanner)", desc: "Plain-English AI scan across Nifty 750+ (RSI, PE, Volume, 52W)", prompt: "Run run_nl_rule_scanner(prompt='Scan for mid-cap stocks with RSI below 35', limit=15)." },
       { title: "NL Scan: Large-Cap Near 52W Low", desc: "Find large-cap value stocks trading near 52-week lows", prompt: "Run run_nl_rule_scanner(prompt='Find large cap stocks near their 52-week low', limit=15)." },
       { title: "NL Scan: Debt-Free High ROE", desc: "Screen for quality debt-free stocks with strong ROE", prompt: "Run run_nl_rule_scanner(condition_type='COMBO_VALUE_REVERSAL', operator='<', value='35', universe='all', limit=15)." },
       { title: "NL Scan: High Dividend + Low P/E", desc: "Defensive income value stocks with dividend yield > 2%", prompt: "Run run_nl_rule_scanner(prompt='Scan for stocks with dividend yield above 2% and PE below 20', limit=15)." },
@@ -629,6 +629,23 @@
     const badge = document.getElementById("aq-cp-fab-badge");
     if (badge) badge.style.display = "none";
   }
+
+  // Auto-hide mobile Ask AI FAB while scrolling down so card buttons underneath stay clickable
+  (function initMobileFabScrollHide() {
+    let lastY = window.scrollY || 0;
+    window.addEventListener("scroll", () => {
+      if (window.innerWidth > 768) return;
+      const fab = document.getElementById("aq-copilot-fab");
+      if (!fab) return;
+      const curY = window.scrollY || 0;
+      if (curY > lastY + 12 && curY > 80) {
+        fab.classList.add("aq-cp-fab--hidden");
+      } else if (curY < lastY - 8 || curY <= 40) {
+        fab.classList.remove("aq-cp-fab--hidden");
+      }
+      lastY = curY;
+    }, { passive: true });
+  })();
 
   function stripPartialFollowups(txt) {
     return String(txt || "").replace(/<!--(?:FOLLOWUPS[\s\S]*)?$/i, "").trim();

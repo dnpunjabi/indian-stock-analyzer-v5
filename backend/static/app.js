@@ -29964,7 +29964,7 @@ const RULE_SCANNER_STRATEGY_GUIDE = {
     'COMBO_SHORT_TERM_REVERSION': '<strong>Combo: Short Pullback in Uptrend:</strong> Minor pullback setup where price drops below 50 SMA but stays above 200 SMA.',
     'COMBO_BB_SQUEEZE_BREAK': '<strong>Combo: BB Squeeze Breakout:</strong> Volatility squeeze breakout where Bollinger Band width is narrow and price breaks above upper band on high volume.',
     'COMBO_CONTRARIAN_VALUE': '<strong>Combo: Contrarian Value Play:</strong> Extreme value setups where P/E &lt; 12, price is below 200 SMA, and RSI is deeply oversold (&lt; 30).',
-    'COMBO_FII_BUYING': '<strong>Combo: FII Buying Accumulation:</strong> Screens NSE 500 stocks where quarterly Foreign Institutional shareholding increased by at least the target % QoQ (default +0.5%).',
+    'COMBO_FII_BUYING': '<strong>Combo: FII Buying Accumulation:</strong> Screens NSE 750+ stocks where quarterly Foreign Institutional shareholding increased by at least the target % QoQ (default +0.5%).',
     'ROE': '<strong>Return on Equity (ROE %):</strong> Filters capital-efficient compounders generating high return on shareholder equity (e.g. ROE &gt; 20%).',
     'DE': '<strong>Debt-to-Equity (D/E):</strong> Screens balance-sheet leverage. D/E &lt; 0.1 identifies virtually debt-free fortresses.',
     'DIVIDEND_YIELD_FLOOR': '<strong>Dividend Yield (%):</strong> Filters income-generating stocks paying steady cash dividends above your threshold (e.g. &gt; 3%).',

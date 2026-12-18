@@ -6138,7 +6138,7 @@
 
                         <!-- Quick Selection Preset Pills -->
                         <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 20px;">
-                            <span style="font-size: 11.5px; color: #94a3b8; font-weight: 700; margin-right: 4px;">Nifty 500 Presets:</span>
+                            <span style="font-size: 11.5px; color: #94a3b8; font-weight: 700; margin-right: 4px;">Nifty 750+ Presets:</span>
                             <button onclick="window.runStockStageSimulator && window.runStockStageSimulator('SUZLON.NS')" class="btn-secondary" style="padding: 4px 10px; font-size: 11.5px; background: rgba(56, 189, 248, 0.15); border: 1px solid rgba(56,189,248,0.4); color: #38bdf8; border-radius: 6px; cursor: pointer; font-weight: 700;">
                                 SUZLON
                             </button>
@@ -7097,7 +7097,7 @@
                                     <span class="status-indicator" style="width: 7px; height: 7px; border-radius: 50%; background-color: #10b981; box-shadow: 0 0 8px #10b981;"></span>
                                     <span style="font-size: 13px; font-weight: 800; color: #34d399; letter-spacing: 0.08em; text-transform: uppercase;">QUANT ENGINE 5.0 LIVE</span>
                                 </div>
-                                <span style="font-size: 13.5px; color: rgba(255,255,255,0.4); font-weight: 600;">• NSE Nifty 500 Universe</span>
+                                <span style="font-size: 13.5px; color: rgba(255,255,255,0.4); font-weight: 600;">• NSE Nifty 750+ Universe</span>
                                 <button type="button" class="aq-cp-ctx-ask-btn" onclick="window.askApexCopilot && window.askApexCopilot('Run run_quant_screener(strategy=\\'hybrid\\', style=\\'all\\', limit=15) and compare the top 5 matches.')" title="Ask AI about Quant Screener">✨ Ask AI</button>
                             </div>
                             <h2 style="margin: 0; font-size: 22px; font-weight: 800; color: var(--text-primary); letter-spacing: -0.02em; font-family: 'Outfit', sans-serif;">Quant Screener & Scanner</h2>
@@ -7689,7 +7689,7 @@
                                     <span class="status-indicator" style="width: 7px; height: 7px; border-radius: 50%; background-color: #0ea5e9; box-shadow: 0 0 8px #0ea5e9;"></span>
                                     <span style="font-size: 13px; font-weight: 800; color: #38bdf8; letter-spacing: 0.08em; text-transform: uppercase;">PERSISTENT CONSTITUENT REGISTRY</span>
                                 </div>
-                                <span style="font-size: 13.5px; color: rgba(255,255,255,0.4); font-weight: 600;">• Nifty 500 Database</span>
+                                <span style="font-size: 13.5px; color: rgba(255,255,255,0.4); font-weight: 600;">• Nifty 750+ Database</span>
                             </div>
                             <h2 style="margin: 0; font-size: 22px; font-weight: 800; color: var(--text-primary); letter-spacing: -0.02em; font-family: 'Outfit', sans-serif;">Index Universe Registry</h2>
                             <p style="margin: 6px 0 0 0; font-size: 12.5px; color: #94a3b8; line-height: 1.5; max-width: 660px;">Query, filter, and monitor persistent database records of Nifty index constituents, sector classification metrics, and market capitalization segments.</p>
@@ -7718,10 +7718,13 @@
                         <div style="display: flex; flex-direction: column; gap: 6px; min-width: 240px;">
                             <label for="universe-explorer-select" style="font-family: 'Outfit', sans-serif; font-size: 13.5px; color: var(--text-secondary); font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em;">Select Index Segment</label>
                             <select id="universe-explorer-select" style="padding: 10px 14px; border-radius: 8px; font-size: 13.5px; cursor: pointer; outline: none; transition: all 0.2s; min-width: 240px; box-shadow: inset 0 1px 2px rgba(0,0,0,0.25);">
-                                <option value="all">All Synchronized Indexes (500 Stocks)</option>
+                                <option value="all">All Synchronized Indexes (750+ Stocks)</option>
                                 <option value="large">Nifty 100 (Large Cap)</option>
                                 <option value="mid">Nifty Midcap 150 (Mid Cap)</option>
                                 <option value="small">Nifty Smallcap 250 (Small Cap)</option>
+                                <option value="micro">Nifty Microcap 250 (Micro Cap)</option>
+                                <option value="watchlist">Watchlist &amp; Portfolio Extras</option>
+                                <option value="ipo">Recent Listed IPOs</option>
                             </select>
                         </div>
                         <div style="display: flex; flex-direction: column; gap: 6px; flex-grow: 1;">
@@ -7969,7 +7972,7 @@
                     <div class="card-header" style="display: flex; justify-content: space-between; align-items: center; border: none; padding: 0 0 15px 0; flex-wrap: wrap; gap: 10px; background: transparent;">
                         <div>
                             <h3 style="margin: 0; font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em;">🏆 Movers & Shakers</h3>
-                            <p style="margin: 4px 0 0 0; font-size: 13.5px; color: var(--text-muted);">Top 10 gainers and losers from the universe of 500 stocks.</p>
+                            <p style="margin: 4px 0 0 0; font-size: 13.5px; color: var(--text-muted);">Top 10 gainers and losers from the universe of 750+ stocks.</p>
                         </div>
                         <div class="movers-filter-segmented" id="movers-segmented-control" style="display: flex; flex-direction: row; flex-wrap: nowrap; overflow-x: auto; width: 100%; max-width: 100%; box-sizing: border-box; background: rgba(0,0,0,0.2); padding: 4px; border-radius: 8px; border: 1px solid var(--border-glass); gap: 4px;">
                             <button class="segmented-btn active" data-filter="all" style="flex: 1; text-align: center; white-space: nowrap; padding: 6px 10px; border: none; background: transparent; color: var(--text-secondary); font-size: 13px; font-weight: 700; cursor: pointer; border-radius: 6px; transition: all 0.2s;">All Caps</button>
@@ -9050,7 +9053,7 @@
                                     <div style="font-size: 13px; color: var(--text-secondary);">Advance Ratio: <strong id="quant-banner-adv-ratio" style="color:#38bdf8;">--</strong></div>
                                 </div>
                             </div>
-                            <div style="font-size: 12.5px; color: var(--text-muted); border-top: 1px solid rgba(255,255,255,0.06); padding-top: 6px;">Real-time NSE Nifty 500 Confluence</div>
+                            <div style="font-size: 12.5px; color: var(--text-muted); border-top: 1px solid rgba(255,255,255,0.06); padding-top: 6px;">Real-time NSE Nifty 750+ Confluence</div>
                         </div>
 
                         <!-- Column 2: Live AI Quant Opportunities Feed (3 Mini Cards) -->
@@ -9100,7 +9103,7 @@
                                     <div class="desktop-cmd-card-header" style="margin-bottom: 12px; padding-bottom: 8px;">
                                         <div class="header-left">
                                             <span class="header-icon">📊</span>
-                                            <span class="header-title">Nifty 500 Market Breadth</span>
+                                            <span class="header-title">Nifty 750+ Market Breadth</span>
                                         </div>
                                         <div class="header-right">
                                             <span id="market-breadth-ratio-badge" class="badge-status-text" style="font-weight: 700; color: var(--color-primary, #3b82f6);">ADR: --</span>
@@ -9140,7 +9143,7 @@
                                     <div class="desktop-cmd-card-header">
                                         <div class="header-left">
                                             <span class="header-icon">📈</span>
-                                            <span class="header-title">Today's Market Leaders (Nifty 500)</span>
+                                            <span class="header-title">Today's Market Leaders (Nifty 750+)</span>
                                         </div>
                                         <div class="header-right" style="display: flex; align-items: center; gap: 8px;">
                                             <button id="desktop-movers-view-all-btn" class="no-print" style="background: rgba(255,255,255,0.03); color: var(--text-secondary); border: 1px solid var(--border-glass); padding: 4px 12px; font-size: 13.5px; border-radius: 4px; cursor: pointer; font-family: 'Outfit', sans-serif; font-weight: 600; transition: all 0.2s; margin-right: 4px;">View All</button>

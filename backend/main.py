@@ -971,39 +971,145 @@ def seed_default_universe() -> int:
         conn.commit()
     return len(seed_data)
 
-def rebalance_index_universe() -> int:
+def _fetch_nse_index_csv(url: str, headers: Dict[str, str], session: Optional[requests.Session] = None) -> Optional[pd.DataFrame]:
+    """Downloads an NSE/NiftyIndices constituent CSV and validates that it has Symbol/Company Name columns."""
     import io
+    client = session or requests
+    res = client.get(url, headers=headers, timeout=12)
+    if res.status_code != 200 or not res.text or "<html" in res.text[:300].lower():
+        return None
+    df = pd.read_csv(io.StringIO(res.text))
+    if "Symbol" not in df.columns:
+        return None
+    return df
+
+
+def rebalance_index_universe() -> int:
     urls = {
-        "large": "https://archives.nseindia.com/content/indices/ind_nifty100list.csv",
-        "mid": "https://archives.nseindia.com/content/indices/ind_niftymidcap150list.csv",
-        "small": "https://archives.nseindia.com/content/indices/ind_niftysmallcap250list.csv"
+        "large": ["https://archives.nseindia.com/content/indices/ind_nifty100list.csv"],
+        "mid": ["https://archives.nseindia.com/content/indices/ind_niftymidcap150list.csv"],
+        "small": ["https://archives.nseindia.com/content/indices/ind_niftysmallcap250list.csv"],
+        "micro": [
+            "https://www.niftyindices.com/IndexConstituent/ind_niftymicrocap250list.csv",
+            "https://nsearchives.nseindia.com/content/indices/ind_niftymicrocap250list.csv",
+            "https://archives.nseindia.com/content/indices/ind_niftymicrocap250list.csv",
+        ],
     }
-    
+
     headers = {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+        "Accept": "text/csv,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
     }
-    
+
     timestamp = datetime.now().isoformat()
-    new_universe = []
-    
-    for cap, url in urls.items():
+    merged: Dict[str, Dict[str, Any]] = {}
+    core_count = 0
+
+    def _add_entry(raw_sym: str, name: str, sector: str, cap_type: str, prefer_ns: bool = True) -> None:
+        s = str(raw_sym or "").strip().upper()
+        if not s or "DUMMY" in s or s.startswith("^"):
+            return
+        base = s.replace(".NS", "").replace(".BO", "").strip()
+        if not base:
+            return
+        if s.endswith(".NS") or s.endswith(".BO"):
+            full_sym = s
+        else:
+            full_sym = f"{base}.NS"
+        if base in merged:
+            # Prefer .NS over .BO if both appear in custom/IPO sources (NSE index entries load first and never get overwritten)
+            if prefer_ns and merged[base]["cap_type"] in ("watchlist", "ipo") and merged[base]["symbol"].endswith(".BO") and full_sym.endswith(".NS"):
+                merged[base]["symbol"] = full_sym
+            return
+        merged[base] = {
+            "symbol": full_sym,
+            "base": base,
+            "name": (str(name or "").strip() or base),
+            "sector": (str(sector or "").strip() or "Diversified"),
+            "cap_type": cap_type,
+            "timestamp": timestamp,
+        }
+
+    nse_session = requests.Session()
+    nse_session.headers.update(headers)
+    try:
+        nse_session.get("https://www.niftyindices.com/", timeout=8)
+    except Exception:
+        pass
+
+    for cap, candidate_urls in urls.items():
+        df = None
+        for url in candidate_urls:
+            try:
+                req_headers = dict(headers)
+                if "niftyindices.com" in url:
+                    req_headers["Referer"] = "https://www.niftyindices.com/"
+                df = _fetch_nse_index_csv(url, req_headers, session=nse_session if "niftyindices.com" in url else None)
+                if df is not None and not df.empty:
+                    break
+            except Exception as e:
+                print(f"Error downloading {cap} CSV list ({url}): {e}")
+        if df is not None and not df.empty:
+            for _, row in df.iterrows():
+                sym = str(row.get("Symbol") or "").strip()
+                if not sym:
+                    continue
+                _add_entry(
+                    f"{sym}.NS",
+                    str(row.get("Company Name") or sym),
+                    str(row.get("Industry") or "Diversified"),
+                    cap,
+                    prefer_ns=True,
+                )
+                if cap in ("large", "mid", "small"):
+                    core_count += 1
+
+    # Partial-download safety guard: never wipe screener_universe if core NSE 500 downloads failed
+    if core_count < 450:
+        print(f"Index rebalance skipped: only {core_count} core Nifty 500 constituents fetched (threshold 450).")
+        return 0
+
+    # Fallback: preserve existing microcap rows if niftyindices.com blocked automated microcap CSV fetch
+    has_micro = any(v["cap_type"] == "micro" for v in merged.values())
+    with get_db() as conn:
+        cursor = conn.cursor()
+        if not has_micro:
+            try:
+                for row in cursor.execute(
+                    "SELECT symbol, company_name, sector FROM screener_universe WHERE cap_type = 'micro' AND symbol NOT LIKE '%DUMMY%'"
+                ).fetchall():
+                    _add_entry(row["symbol"], row["company_name"], row["sector"], "micro")
+            except Exception:
+                pass
+
+        # Merge Portfolio + Watchlists + Listed IPOs (only if base_symbol not already in Nifty 750)
         try:
-            res = requests.get(url, headers=headers, timeout=10)
-            if res.status_code == 200:
-                df = pd.read_csv(io.StringIO(res.text))
-                for _, row in df.iterrows():
-                    symbol = f"{row['Symbol'].strip()}.NS"
-                    new_universe.append({
-                        "symbol": symbol,
-                        "base": row['Symbol'].strip(),
-                        "name": row['Company Name'].strip(),
-                        "sector": row['Industry'].strip(),
-                        "cap_type": cap,
-                        "timestamp": timestamp
-                    })
-        except Exception as e:
-            print(f"Error downloading {cap} CSV list: {e}")
-            
+            for row in cursor.execute("SELECT DISTINCT symbol, name, sector FROM portfolio_items WHERE symbol IS NOT NULL AND symbol != ''").fetchall():
+                _add_entry(row["symbol"], row["name"], row["sector"], "watchlist")
+        except Exception:
+            pass
+        try:
+            for row in cursor.execute("SELECT DISTINCT symbol, name, sector FROM watchlist_items WHERE symbol IS NOT NULL AND symbol != ''").fetchall():
+                _add_entry(row["symbol"], row["name"], row["sector"], "watchlist")
+        except Exception:
+            pass
+
+    ipo_db_path = os.path.join(os.path.dirname(DB_PATH), "ipo_cache.db")
+    if os.path.exists(ipo_db_path):
+        try:
+            import sqlite3 as _sq
+            today_str = datetime.now().strftime("%Y-%m-%d")
+            with _sq.connect(ipo_db_path) as iconn:
+                iconn.row_factory = _sq.Row
+                for row in iconn.execute(
+                    "SELECT symbol, company_name, sector FROM ipo_master WHERE symbol IS NOT NULL AND symbol != '' AND (listing_price > 0 OR (listing_date IS NOT NULL AND listing_date <= ?))",
+                    (today_str,),
+                ).fetchall():
+                    _add_entry(row["symbol"], row["company_name"], row["sector"], "ipo")
+        except Exception:
+            pass
+
+    new_universe = list(merged.values())
     if new_universe:
         with get_db() as conn:
             cursor = conn.cursor()
@@ -1060,17 +1166,30 @@ async def run_background_cache_warmer():
             with get_db() as conn:
                 cursor = conn.cursor()
                 cursor.execute("""
-                    SELECT symbol FROM screener_universe WHERE symbol NOT LIKE '%DUMMY%'
-                    UNION
-                    SELECT DISTINCT symbol FROM watchlist_items WHERE symbol IS NOT NULL AND symbol != ''
+                    SELECT symbol,
+                           CASE cap_type
+                               WHEN 'watchlist' THEN 1
+                               WHEN 'ipo' THEN 2
+                               WHEN 'large' THEN 3
+                               WHEN 'mid' THEN 4
+                               WHEN 'small' THEN 5
+                               ELSE 6
+                           END AS prio
+                    FROM screener_universe WHERE symbol NOT LIKE '%DUMMY%'
+                    UNION ALL
+                    SELECT DISTINCT symbol, 0 AS prio FROM watchlist_items WHERE symbol IS NOT NULL AND symbol != ''
+                    UNION ALL
+                    SELECT DISTINCT symbol, 0 AS prio FROM portfolio_items WHERE symbol IS NOT NULL AND symbol != ''
+                    ORDER BY prio ASC
                 """)
                 raw_symbols = [row["symbol"].strip().upper() for row in cursor.fetchall() if row["symbol"]]
                 symbols = []
-                seen_syms = set()
+                seen_bases = set()
                 for s in raw_symbols:
                     norm_s = s if ('.' in s or s.startswith('^')) else f"{s}.NS"
-                    if norm_s not in seen_syms:
-                        seen_syms.add(norm_s)
+                    base_s = norm_s.replace(".NS", "").replace(".BO", "")
+                    if base_s not in seen_bases:
+                        seen_bases.add(base_s)
                         symbols.append(norm_s)
             
             expected_q = _expected_latest_shareholding_quarter()
