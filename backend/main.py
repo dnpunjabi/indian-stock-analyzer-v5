@@ -1091,7 +1091,7 @@ def rebalance_index_universe() -> int:
         except Exception:
             pass
 
-    ipo_db_path = os.path.join(os.path.dirname(DB_PATH), "ipo_cache.db")
+    ipo_db_path = os.path.join(DATABASE_DIR, "ipo_cache.db")
     if os.path.exists(ipo_db_path):
         try:
             import sqlite3 as _sq
