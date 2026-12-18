@@ -1091,25 +1091,6 @@ def rebalance_index_universe() -> int:
         except Exception:
             pass
 
-    ipo_db_path = os.path.join(DATABASE_DIR, "ipo_cache.db")
-    if os.path.exists(ipo_db_path):
-        try:
-            import sqlite3 as _sq
-            today_str = datetime.now().strftime("%Y-%m-%d")
-            cutoff_180d = (datetime.now() - timedelta(days=180)).strftime("%Y-%m-%d")
-            with _sq.connect(ipo_db_path) as iconn:
-                iconn.row_factory = _sq.Row
-                for row in iconn.execute(
-                    """SELECT symbol, company_name, sector FROM ipo_master
-                       WHERE symbol IS NOT NULL AND symbol != ''
-                         AND (segment IS NULL OR segment = '' OR LOWER(segment) = 'mainboard')
-                         AND listing_date IS NOT NULL AND listing_date >= ? AND listing_date <= ?""",
-                    (cutoff_180d, today_str),
-                ).fetchall():
-                    _add_entry(row["symbol"], row["company_name"], row["sector"], "ipo")
-        except Exception:
-            pass
-
     new_universe = list(merged.values())
     if new_universe:
         with get_db() as conn:
