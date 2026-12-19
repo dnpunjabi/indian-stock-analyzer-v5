@@ -1984,7 +1984,7 @@ def handle_run_ai_screener(
     recipient: Optional[str] = None
 ) -> Dict[str, Any]:
     """
-    Executes the AI Quant Stock Screener dynamically across 500+ NSE equities
+    Executes the AI Quant Stock Screener dynamically across 750+ NSE equities
     with the selected strategy (Hybrid, Bottom-Up, Top-Down), universe cap, and style overlay.
     """
     from backend.agent import run_ai_stock_screener
@@ -2210,7 +2210,7 @@ def handle_screeners_menu(recipient: Optional[str] = None) -> Dict[str, Any]:
     ]
     body = (
         "🎯 *QUANT & AI SCREENER VAULT*\n"
-        "Multi-factor AI discovery & algorithmic price models across 500+ NSE equities.\n\n"
+        "Multi-factor AI discovery & algorithmic price models across 750+ NSE equities.\n\n"
         "⚡ *Direct Shortcuts:*\n"
         "• Text `SCREEN HYBRID MID GROWTH` or `SCREEN BOTTOMUP VALUE`\n"
         "• Text `SCREEN TOPDOWN`, `CONFLUENCE`, or `MY SCREENS`\n\n"
@@ -2773,7 +2773,7 @@ def handle_fundamental_menu(recipient: Optional[str] = None) -> Dict[str, Any]:
     ]
     body = (
         "🏛️ *FUNDAMENTAL & VALUE VAULT*\n"
-        "Multi-factor fundamental & balance sheet models across 500+ NSE equities (Top 15 Picks).\n\n"
+        "Multi-factor fundamental & balance sheet models across 750+ NSE equities (Top 15 Picks).\n\n"
         "⚡ *Direct Shortcuts (optional `LARGE`/`MID`/`SMALL` suffix):*\n"
         "• `BUFFETT`, `ZERO DEBT`, `DEEP VALUE`, `GARP`, `HIGH ROE`, `VALUE REVERSAL`, `CLEAN GOVERNANCE`, `HIGH FII/DII`, `DIVIDEND`, `SMART MONEY`, `FII BUYING`, `DII BUYING`, `BOTH BUYING`, `FUZZY BREAKOUT`, `FUZZY AVOID`\n"
         "• Example: `BUFFETT MID` or `SMART MONEY SMALL`\n\n"
@@ -2849,11 +2849,11 @@ def handle_run_fundamental(fund_key: str, recipient: Optional[str] = None, unive
     if ":" in (fund_key or ""):
         parts = fund_key.split(":", 1)
         fund_key = parts[0].strip()
-        if parts[1].strip().lower() in ("all", "large", "mid", "small"):
+        if parts[1].strip().lower() in ("all", "large", "mid", "small", "micro", "watchlist"):
             universe = parts[1].strip().lower()
 
     uni = (universe or "all").lower().strip()
-    if uni not in ("all", "large", "mid", "small"):
+    if uni not in ("all", "large", "mid", "small", "micro", "watchlist"):
         uni = "all"
 
     fund_configs = {
@@ -2998,7 +2998,7 @@ def handle_tech_digest(recipient: Optional[str] = None, format_mode: str = "pf_o
 def handle_fii_buying(recipient: Optional[str] = None, universe: str = "all", mode: str = "fii") -> Dict[str, Any]:
     """Displays Top 15 NSE stocks with Institutional QoQ stake accumulation >= +0.5% + 0-100 Opportunity Score."""
     uni = (universe or "all").lower().strip()
-    if uni not in ("all", "large", "mid", "small"):
+    if uni not in ("all", "large", "mid", "small", "micro", "watchlist"):
         uni = "all"
     norm_mode = (mode or "fii").lower().strip()
     if norm_mode not in ("fii", "dii", "combined", "both"):
@@ -3108,7 +3108,7 @@ def handle_ai_scan_prompt(recipient: Optional[str] = None) -> Dict[str, Any]:
     """Displays the AI Scan Command Radar guide, Custom Screens shortcut, and 1-tap sample executions."""
     body = (
         "🤖 *AI SCAN COMMAND RADAR*\n"
-        "Screen 500+ NSE equities using free-form plain English or run your saved Desktop/Mobile Custom Screens!\n\n"
+        "Screen 750+ NSE equities using free-form plain English or run your saved Desktop/Mobile Custom Screens!\n\n"
         "💬 *Simply text your criteria, for example:*\n"
         "• `scan midcaps with PE < 15 and RSI < 30`\n"
         "• `find large caps with zero debt and ROE > 20`\n"
@@ -4272,18 +4272,29 @@ def handle_watchlist_stage_matrix(wl_id: int, recipient: Optional[str] = None) -
 # ==============================================================================
 
 def handle_movers_menu(recipient: Optional[str] = None) -> Dict[str, Any]:
-    """Renders 3 Market Cap segment buttons for Movers."""
+    """Renders Market Cap segment list for Movers including Micro Cap and All Caps (750+)."""
     body = (
         "🚀 *TOP MARKET MOVERS*\n"
-        "Real-time top gainers and losers across 500+ NSE equities.\n\n"
+        "Real-time top gainers and losers across 750+ NSE equities.\n\n"
         "Select a market cap segment below:"
     )
-    buttons = [
-        ("run:movers:large", "🐘 Large Cap"),
-        ("run:movers:mid", "🐎 Mid Cap"),
-        ("run:movers:small", "🐇 Small Cap")
-    ]
-    return send_whatsapp_interactive_buttons(body, buttons=buttons, recipient=recipient)
+    sections = [{
+        "title": "Market Cap Segments",
+        "rows": [
+            {"id": "run:movers:all",   "title": "🌐 All Caps (750+)", "description": "Overall top gainers & losers across full universe"},
+            {"id": "run:movers:large", "title": "🐘 Large Cap",       "description": "Nifty 100 market leaders"},
+            {"id": "run:movers:mid",   "title": "🐎 Mid Cap",         "description": "Nifty Midcap 150 compounding equities"},
+            {"id": "run:movers:small", "title": "🐇 Small Cap",       "description": "Nifty Smallcap 250 emerging stocks"},
+            {"id": "run:movers:micro", "title": "🔬 Micro Cap",       "description": "Nifty Microcap 250 high-growth stocks"},
+        ]
+    }]
+    return send_whatsapp_interactive_list(
+        body_text=body,
+        button_text="Choose Segment",
+        sections=sections,
+        recipient=recipient,
+        header_text="🚀 Top Market Movers",
+    )
 
 
 def handle_run_movers(cap_type: str, recipient: Optional[str] = None) -> Dict[str, Any]:
@@ -4394,11 +4405,11 @@ def handle_run_movers(cap_type: str, recipient: Optional[str] = None) -> Dict[st
         "Switch market cap or return home:"
     )
 
-    alt_caps = [c for c in ["large", "mid", "small"] if c != cap_type_clean]
+    alt_caps = [c for c in ["large", "mid", "small", "micro"] if c != cap_type_clean]
     buttons = [
         (f"run:movers:{alt_caps[0]}", f"Switch to {alt_caps[0].title()}"),
         (f"run:movers:{alt_caps[1]}", f"Switch to {alt_caps[1].title()}"),
-        ("nav:menu:main", "🏠 Main Menu")
+        ("nav:sub:movers", "🚀 All Segments")
     ]
     return send_whatsapp_interactive_buttons(body, buttons=buttons, recipient=recipient)
 
@@ -9895,7 +9906,7 @@ def handle_alerts_guide(recipient: Optional[str] = None) -> Dict[str, Any]:
     body = (
         "🔔 *SMART PRICE & STOP-LOSS ALERT GUIDE*\n"
         "━━━━━━━━━━━━━━━━━━━━\n"
-        "ApexQuant Sentinel monitors 500+ NSE stocks in real-time during market hours "
+        "ApexQuant Sentinel monitors 750+ NSE stocks in real-time during market hours "
         "and pushes instant WhatsApp notifications the moment your level is touched.\n\n"
         "🎯 *Profit Targets (ABOVE)*:\n"
         "• `ALERT INFY > 2000`\n"
@@ -11182,6 +11193,10 @@ def dispatch_incoming_whatsapp_message(text_body: str, sender: Optional[str] = N
             univ = "mid"
         elif "SMALL" in cmd_text:
             univ = "small"
+        elif "MICRO" in cmd_text:
+            univ = "micro"
+        elif "WATCHLIST" in cmd_text or " WL" in f" {cmd_text}":
+            univ = "watchlist"
 
         sty = "all"
         if "VALUE" in cmd_text:
@@ -11191,7 +11206,7 @@ def dispatch_incoming_whatsapp_message(text_body: str, sender: Optional[str] = N
         elif "CONTRA" in cmd_text or "REVERSAL" in cmd_text:
             sty = "contra"
 
-        if any(k in cmd_text for k in ["HYBRID", "BOTTOM", "TOP", "LARGE", "MID", "SMALL", "VALUE", "GROWTH", "CONTRA"]):
+        if any(k in cmd_text for k in ["HYBRID", "BOTTOM", "TOP", "LARGE", "MID", "SMALL", "MICRO", "WATCHLIST", "VALUE", "GROWTH", "CONTRA"]):
             return handle_run_ai_screener(strategy=strat, universe=univ, style=sty, recipient=sender)
 
     # Direct Scan Text Aliases (14 Web Scans Support)
@@ -11342,7 +11357,7 @@ def dispatch_incoming_whatsapp_message(text_body: str, sender: Optional[str] = N
         # Check Fundamental Vault + Fuzzy command aliases with optional trailing cap (LARGE/MID/SMALL)
         _fund_cap = "all"
         _fund_base = upper
-        _cap_match = re.match(r"^(.*?)\s+(LARGE(?:\s*CAP)?|MID(?:\s*CAP)?|SMALL(?:\s*CAP)?|ALL(?:\s*CAPS)?)$", upper)
+        _cap_match = re.match(r"^(.*?)\s+(LARGE(?:\s*CAP)?|MID(?:\s*CAP)?|SMALL(?:\s*CAP)?|MICRO(?:\s*CAP)?|WATCHLIST|WL|ALL(?:\s*CAPS)?)$", upper)
         if _cap_match:
             _fund_base = _cap_match.group(1).strip()
             _cap_tok = _cap_match.group(2)
@@ -11352,6 +11367,10 @@ def dispatch_incoming_whatsapp_message(text_body: str, sender: Optional[str] = N
                 _fund_cap = "mid"
             elif _cap_tok.startswith("SMALL"):
                 _fund_cap = "small"
+            elif _cap_tok.startswith("MICRO"):
+                _fund_cap = "micro"
+            elif _cap_tok in ("WATCHLIST", "WL"):
+                _fund_cap = "watchlist"
 
         _fund_alias_map = {
             "BUFFETT": "buffett_quality", "BUFFETT QUALITY": "buffett_quality",
