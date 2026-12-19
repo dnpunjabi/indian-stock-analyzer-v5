@@ -4952,8 +4952,12 @@ async def get_technical_scans():
                         segment = "Mid Cap"
                     elif cap_raw == "small":
                         segment = "Small Cap"
+                    elif cap_raw == "micro":
+                        segment = "Micro Cap"
+                    elif cap_raw == "watchlist":
+                        segment = "Watchlist"
                     else:
-                        segment = "Small Cap"
+                        segment = "Other"
                     
                     try:
                         p = json.loads(r["profile_json"])
