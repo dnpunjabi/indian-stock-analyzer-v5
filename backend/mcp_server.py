@@ -317,9 +317,9 @@ def run_quant_screener(
     limit: int = 20,
 ) -> Dict[str, Any]:
     """
-    Runs ApexQuant's multi-factor Quant Screener across cached Nifty 500 profiles.
+    Runs ApexQuant's multi-factor Quant Screener across cached Nifty 750+ profiles (Large, Mid, Small, Micro + Watchlist).
     strategy: 'hybrid' | 'bottom_up' | 'top_down'
-    universe: 'all' | 'large' | 'mid' | 'small'
+    universe: 'all' | 'large' | 'mid' | 'small' | 'micro' | 'watchlist'
     style: 'all' | 'value' | 'growth' | 'contra'
     """
     with contextlib.redirect_stdout(sys.stderr):
@@ -1682,7 +1682,7 @@ def get_smart_money_fii_dii(
 ) -> Dict[str, Any]:
     """
     Returns ApexQuant's Institutional Flow Radar (Smart Money & Early Opportunity):
-    NSE 500 stocks where FIIs, DIIs, or Combined Institutions increased stake by >= min_delta QoQ,
+    NSE 750+ stocks (Large, Mid, Small, Micro + Watchlist) where FIIs, DIIs, or Combined Institutions increased stake by >= min_delta QoQ,
     ranked by a 0-100 Opportunity Score (EARLY, BREAKOUT, EXTENDED).
     mode: 'fii' | 'dii' | 'combined' | 'both'
     opportunity_filter: 'ALL' | 'EARLY' | 'BREAKOUT' | 'EXTENDED'
@@ -2228,7 +2228,7 @@ def run_nl_rule_scanner(
     - Natural Language mode: pass `prompt` (e.g. 'Scan for mid-cap stocks with RSI below 35')
       and it parses into structured criteria and executes the sweep.
     - Parametric mode: pass `condition_type` (e.g. 'RSI', 'PE', 'COMBO_BULL_PULLBACK',
-      'COMBO_VALUE_REVERSAL', 'VOL_BREAKOUT'), `operator`, `value`, and `universe` ('all'|'large'|'mid'|'small').
+      'COMBO_VALUE_REVERSAL', 'VOL_BREAKOUT'), `operator`, `value`, and `universe` ('all'|'large'|'mid'|'small'|'micro'|'watchlist').
     """
     with contextlib.redirect_stdout(sys.stderr):
         import asyncio
