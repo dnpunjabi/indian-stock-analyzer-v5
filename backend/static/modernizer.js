@@ -2908,7 +2908,8 @@
                     {value: 'all', label: '⚡ All Caps'},
                     {value: 'large', label: 'Large'},
                     {value: 'mid', label: 'Mid'},
-                    {value: 'small', label: 'Small'}
+                    {value: 'small', label: 'Small'},
+                    {value: 'micro', label: 'Micro'}
                 ]));
                 filterBar.appendChild(makeSelect('mob-scr-action', 'Action', [
                     {value: 'all', label: '🎯 All Actions'},
@@ -3036,12 +3037,12 @@
 
             tbody.querySelectorAll('tr').forEach(tr => {
                 if (tr.classList.contains('screener-details-row')) return;
-                if (tr.cells.length < 9) return;
+                if (tr.cells.length < 11) return;
 
-                const scoreText = tr.cells[4] ? tr.cells[4].textContent.trim() : '0';
+                const scoreText = tr.cells[5] ? tr.cells[5].textContent.trim() : '0';
                 const score = parseInt(scoreText) || 0;
-                const cap = tr.cells[3] ? tr.cells[3].textContent.trim().toLowerCase() : '';
-                const action = tr.cells[8] ? tr.cells[8].textContent.trim().toUpperCase() : '';
+                const cap = tr.cells[4] ? tr.cells[4].textContent.trim().toLowerCase() : '';
+                const action = tr.cells[10] ? tr.cells[10].textContent.trim().toUpperCase() : '';
 
                 let show = true;
                 if (score < minScore) show = false;
@@ -3425,6 +3426,7 @@
                             <button class="mobile-movers-cap-tab" data-cap="large" style="flex-shrink:0; font-size: 13px; padding: 4px 9px;">Large</button>
                             <button class="mobile-movers-cap-tab" data-cap="mid" style="flex-shrink:0; font-size: 13px; padding: 4px 9px;">Mid</button>
                             <button class="mobile-movers-cap-tab" data-cap="small" style="flex-shrink:0; font-size: 13px; padding: 4px 9px;">Small</button>
+                            <button class="mobile-movers-cap-tab" data-cap="micro" style="flex-shrink:0; font-size: 13px; padding: 4px 9px;">Micro</button>
                         </div>
                     </div>
                     <div id="mobile-home-gainers-container" class="mobile-vertical-list-container"></div>

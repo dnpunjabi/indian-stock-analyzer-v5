@@ -3854,10 +3854,9 @@ function renderScreenerResults(results, isSorted = false) {
         const cleanTicker = item.symbol.replace('.NS', '').toUpperCase();
 
         tr.innerHTML = `
-            <td data-label="Ticker" class="sticky-screener-col" style="position: sticky; left: 0; z-index: 5; background: var(--bg-card, #0b0f19); box-shadow: 2px 0 6px rgba(0,0,0,0.3);">
-                <div class="screener-symbol-link" style="cursor: pointer; display: flex; align-items: center; gap: 6px;" title="Click to load research workspace" data-symbol="${cleanTicker}">
-                    <strong style="color: var(--color-primary); font-family: 'Outfit', sans-serif; font-size: 13px; text-decoration: underline; font-weight: 800;">${cleanTicker}</strong>
-                    ${renderScreenerCapBadge(item)}
+            <td data-label="Ticker" class="sticky-screener-col" style="position: sticky; left: 0; z-index: 5; background: var(--bg-card, #0b0f19); box-shadow: 2px 0 6px rgba(0,0,0,0.3); min-width: 108px; white-space: nowrap;">
+                <div class="screener-symbol-link" style="cursor: pointer; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;" title="Click to load research workspace" data-symbol="${cleanTicker}">
+                    <strong style="color: var(--color-primary); font-family: 'Outfit', sans-serif; font-size: 13px; text-decoration: underline; font-weight: 800; white-space: nowrap;">${cleanTicker}</strong>
                 </div>
             </td>
             <td data-label="Company Name">
@@ -58591,7 +58590,7 @@ window.applyQuantCapFilterBar = function(cfg) {
     // cfg: { key, targetEl, itemSelector, anchorEl, stocks, emptyColspan }
     if (!cfg || !cfg.key || !cfg.targetEl) return;
     const { key, targetEl, itemSelector } = cfg;
-    const anchorEl = cfg.anchorEl || targetEl.closest('.table-scroll, .table-responsive') || targetEl;
+    const anchorEl = cfg.anchorEl || targetEl.closest('.table-scroll, .table-responsive, .table-wrapper') || (targetEl.tagName === 'TBODY' ? (targetEl.closest('table') || targetEl) : targetEl);
     if (!anchorEl || !anchorEl.parentNode) return;
 
     const barId = `quant-cap-filter-bar-${key}`;

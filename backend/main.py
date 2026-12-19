@@ -21218,6 +21218,7 @@ def _overlay_live_quotes_on_candidates(candidates: list) -> list:
         tick_store = None
 
     profile_map = {}
+    cap_map = {}
     try:
         symbols = [c.get("symbol", "") for c in candidates if isinstance(c, dict) and c.get("symbol")]
         if symbols:
@@ -21232,8 +21233,18 @@ def _overlay_live_quotes_on_candidates(candidates: list) -> list:
                         profile_map[r["symbol"]] = p_data
                     except Exception:
                         pass
+                cursor.execute("SELECT symbol, base_symbol, cap_type FROM screener_universe WHERE symbol NOT LIKE '%DUMMY%'")
+                for ur in cursor.fetchall():
+                    ct = str(ur["cap_type"] or "").strip().lower()
+                    if ct in ("large", "mid", "small", "micro", "watchlist"):
+                        usym = str(ur["symbol"] or "").strip().upper()
+                        ubase = str(ur["base_symbol"] or usym.replace(".NS", "").replace(".BO", "")).strip().upper()
+                        if usym:
+                            cap_map[usym] = ct
+                        if ubase:
+                            cap_map.setdefault(ubase, ct)
     except Exception as e:
-        print(f"Error fetching profile_map in _overlay_live_quotes_on_candidates: {e}")
+        print(f"Error fetching profile_map/cap_map in _overlay_live_quotes_on_candidates: {e}")
 
     updated_candidates = []
     for item in candidates:
@@ -21301,6 +21312,13 @@ def _overlay_live_quotes_on_candidates(candidates: list) -> list:
         # 3. Apply live values if found, fallback to original candidate values
         final_price = round(live_price, 2) if live_price is not None else round(existing_price, 2)
         final_chg_pct = round(live_chg_pct, 2) if live_chg_pct is not None else (round(existing_chg, 2) if existing_chg is not None else 0.0)
+
+        # Attach cap_type from screener_universe (IPO excluded)
+        ct_val = cap_map.get(sym) or cap_map.get(base_sym) or cap_map.get(f"{base_sym}.NS") or cap_map.get(f"{base_sym}.BO")
+        if ct_val:
+            st["cap_type"] = ct_val
+        elif str(st.get("cap_type") or "").strip().lower() == "ipo":
+            st["cap_type"] = ""
 
         # Standardize keys on the object
         st["current_price"] = final_price
