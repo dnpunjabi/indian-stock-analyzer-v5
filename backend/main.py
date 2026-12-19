@@ -16913,6 +16913,33 @@ async def get_vcp_canslim_screener(
                 asyncio.create_task(_recalculate_vcp_universe())
 
         # Step 4: Apply Filters & Live WebSocket Tick Overlay
+        # Enrich cached candidates with live cap_type from screener_universe (so pre-warmed rows always have cap counts)
+        if all_candidates:
+            try:
+                with get_db() as _cap_conn:
+                    _cap_rows = _cap_conn.execute(
+                        "SELECT symbol, base_symbol, cap_type FROM screener_universe WHERE cap_type IS NOT NULL AND cap_type != ''"
+                    ).fetchall()
+                    _cap_map = {}
+                    for _r in _cap_rows:
+                        _ct = str(_r["cap_type"]).strip().lower()
+                        _s = str(_r["symbol"] or "").strip().upper()
+                        _b = str(_r["base_symbol"] or _s.replace(".NS", "").replace(".BO", "")).strip().upper()
+                        if _s:
+                            _cap_map[_s] = _ct
+                        if _b and _b not in _cap_map:
+                            _cap_map[_b] = _ct
+                for _item in all_candidates:
+                    if not isinstance(_item, dict):
+                        continue
+                    _sym = str(_item.get("symbol") or "").strip().upper()
+                    _base = _sym.replace(".NS", "").replace(".BO", "")
+                    _ct = _cap_map.get(_sym) or _cap_map.get(_base)
+                    if _ct:
+                        _item["cap_type"] = _ct
+            except Exception:
+                pass
+
         candidates = []
         try:
             from backend.websocket_server import tick_store
@@ -22578,6 +22605,21 @@ async def get_multi_confluence_leaderboard(force_refresh: bool = False):
     }
     
     stock_map = {}
+    _conf_cap_map = {}
+    try:
+        with get_db() as _cap_conn:
+            for _r in _cap_conn.execute(
+                "SELECT symbol, base_symbol, cap_type FROM screener_universe WHERE cap_type IS NOT NULL AND cap_type != ''"
+            ).fetchall():
+                _ct = str(_r["cap_type"]).strip().lower()
+                _s = str(_r["symbol"] or "").strip().upper()
+                _b = str(_r["base_symbol"] or _s.replace(".NS", "").replace(".BO", "")).strip().upper()
+                if _s:
+                    _conf_cap_map[_s] = _ct
+                if _b and _b not in _conf_cap_map:
+                    _conf_cap_map[_b] = _ct
+    except Exception:
+        pass
     
     # 1. Load the 10 screeners from screener_results_cache
     for s_key in [
@@ -22592,10 +22634,13 @@ async def get_multi_confluence_leaderboard(force_refresh: bool = False):
                 if not sym:
                     continue
                 if sym not in stock_map:
+                    _su = str(sym).strip().upper()
+                    _bu = _su.replace(".NS", "").replace(".BO", "")
                     stock_map[sym] = {
                         "symbol": sym,
                         "company_name": item.get("company_name", sym),
                         "sector": item.get("sector", "N/A"),
+                        "cap_type": item.get("cap_type") or _conf_cap_map.get(_su) or _conf_cap_map.get(_bu) or "",
                         "current_price": item.get("current_price", item.get("close", 0.0)),
                         "change_percent": item.get("change_percent", item.get("change_pct", 0.0)),
                         "rs_rating": item.get("rs_rating", 80),

@@ -3618,6 +3618,7 @@ function normalizeScreenerCap(item) {
     if (raw === 'mid' || raw === 'mid cap' || raw === 'midcap') return 'mid';
     if (raw === 'small' || raw === 'small cap' || raw === 'smallcap') return 'small';
     if (raw === 'micro' || raw === 'micro cap' || raw === 'microcap') return 'micro';
+    if (raw === 'watchlist' || raw === 'wl') return 'watchlist';
     return '';
 }
 
@@ -3670,7 +3671,7 @@ function renderScreenerStyleFilterBar(allResults) {
         }
     });
 
-    const capCounts = { all: capPool.length, large: 0, mid: 0, small: 0, micro: 0 };
+    const capCounts = { all: capPool.length, large: 0, mid: 0, small: 0, micro: 0, watchlist: 0 };
     capPool.forEach(item => {
         const cap = normalizeScreenerCap(item);
         if (cap && capCounts[cap] !== undefined) capCounts[cap] += 1;
@@ -3689,7 +3690,8 @@ function renderScreenerStyleFilterBar(allResults) {
         { key: 'large', label: `Large (${capCounts.large})`, count: capCounts.large, color: '#60a5fa', bg: 'rgba(59,130,246,0.18)', border: 'rgba(59,130,246,0.5)' },
         { key: 'mid', label: `Mid (${capCounts.mid})`, count: capCounts.mid, color: '#34d399', bg: 'rgba(16,185,129,0.18)', border: 'rgba(16,185,129,0.5)' },
         { key: 'small', label: `Small (${capCounts.small})`, count: capCounts.small, color: '#fbbf24', bg: 'rgba(245,158,11,0.18)', border: 'rgba(245,158,11,0.5)' },
-        { key: 'micro', label: `Micro (${capCounts.micro})`, count: capCounts.micro, color: '#c4b5fd', bg: 'rgba(167,139,250,0.2)', border: 'rgba(167,139,250,0.55)' }
+        { key: 'micro', label: `Micro (${capCounts.micro})`, count: capCounts.micro, color: '#c4b5fd', bg: 'rgba(167,139,250,0.2)', border: 'rgba(167,139,250,0.55)' },
+        { key: 'watchlist', label: `WL (${capCounts.watchlist})`, count: capCounts.watchlist, color: '#67e8f9', bg: 'rgba(6,182,212,0.18)', border: 'rgba(6,182,212,0.5)' }
     ];
 
     const renderChip = (ch, attrName, activeKey) => {
@@ -3854,7 +3856,7 @@ function renderScreenerResults(results, isSorted = false) {
         const cleanTicker = item.symbol.replace('.NS', '').toUpperCase();
 
         tr.innerHTML = `
-            <td data-label="Ticker" class="sticky-screener-col" style="position: sticky; left: 0; z-index: 5; background: var(--bg-card, #0b0f19); box-shadow: 2px 0 6px rgba(0,0,0,0.3); min-width: 108px; white-space: nowrap;">
+            <td data-label="Ticker" class="sticky-screener-col" style="position: sticky; left: 0; z-index: 5; background: var(--bg-card, #0b0f19); box-shadow: 2px 0 6px rgba(0,0,0,0.3); min-width: 140px; white-space: nowrap;">
                 <div class="screener-symbol-link" style="cursor: pointer; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;" title="Click to load research workspace" data-symbol="${cleanTicker}">
                     <strong style="color: var(--color-primary); font-family: 'Outfit', sans-serif; font-size: 13px; text-decoration: underline; font-weight: 800; white-space: nowrap;">${cleanTicker}</strong>
                 </div>
