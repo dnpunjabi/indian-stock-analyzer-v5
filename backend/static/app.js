@@ -1764,6 +1764,7 @@ let activeScreenerResults = [];
 let activeScreenerAllResults = [];
 let activeScreenerStyle = 'all';
 let activeScreenerStyleFilter = 'all';
+let activeScreenerCapFilter = 'all';
 let screenerSortCol = 'score';
 let screenerSortAsc = false;
 let activeScreenerScoreChart = null;
@@ -3554,6 +3555,7 @@ async function runAIScreener() {
         activeScreenerAllResults = results;
         activeScreenerResults = results;
         activeScreenerStyleFilter = 'all';
+        activeScreenerCapFilter = 'all';
         activeScreenerPage = 1;
         screenerSortCol = 'score';
         screenerSortAsc = false;
@@ -3610,6 +3612,38 @@ function renderScreenerStyleBadges(item) {
     }).join('') + '</div>';
 }
 
+function normalizeScreenerCap(item) {
+    const raw = String((item && item.cap_type) || '').trim().toLowerCase();
+    if (raw === 'large' || raw === 'large cap' || raw === 'largecap') return 'large';
+    if (raw === 'mid' || raw === 'mid cap' || raw === 'midcap') return 'mid';
+    if (raw === 'small' || raw === 'small cap' || raw === 'smallcap') return 'small';
+    if (raw === 'micro' || raw === 'micro cap' || raw === 'microcap') return 'micro';
+    return '';
+}
+
+function renderScreenerCapBadge(item) {
+    const cap = normalizeScreenerCap(item);
+    const meta = {
+        large: { label: 'L', title: 'Large Cap', color: '#60a5fa', bg: 'rgba(59,130,246,0.18)', border: 'rgba(59,130,246,0.4)' },
+        mid:   { label: 'M', title: 'Mid Cap',   color: '#34d399', bg: 'rgba(16,185,129,0.18)', border: 'rgba(16,185,129,0.4)' },
+        small: { label: 'S', title: 'Small Cap', color: '#fbbf24', bg: 'rgba(245,158,11,0.18)', border: 'rgba(245,158,11,0.4)' },
+        micro: { label: 'μ', title: 'Micro Cap', color: '#c4b5fd', bg: 'rgba(167,139,250,0.2)',  border: 'rgba(167,139,250,0.45)' }
+    }[cap];
+    if (!meta) return '';
+    return `<span class="screener-cap-badge" title="${meta.title}" style="display:inline-flex;align-items:center;justify-content:center;font-size:9.5px;font-weight:800;line-height:1;padding:2px 4px;border-radius:4px;flex-shrink:0;color:${meta.color};background:${meta.bg};border:1px solid ${meta.border};text-decoration:none;">${meta.label}</span>`;
+}
+
+function matchesScreenerStyle(item, styleKey) {
+    if (styleKey === 'all') return true;
+    const styles = getScreenerMatchedStyles(item);
+    return styleKey === 'Core' ? styles.length === 0 : styles.includes(styleKey);
+}
+
+function matchesScreenerCap(item, capKey) {
+    if (capKey === 'all') return true;
+    return normalizeScreenerCap(item) === capKey;
+}
+
 function renderScreenerStyleFilterBar(allResults) {
     const bar = document.getElementById('screener-style-filter-bar');
     if (!bar) return;
@@ -3619,52 +3653,97 @@ function renderScreenerStyleFilterBar(allResults) {
         return;
     }
 
-    const counts = { all: allResults.length, Growth: 0, Value: 0, Contra: 0, Core: 0 };
-    allResults.forEach(item => {
+    // Dynamic cross-filtering pools:
+    // Style counts reflect the active Cap filter; Cap counts reflect the active Style filter.
+    const stylePool = allResults.filter(item => matchesScreenerCap(item, activeScreenerCapFilter));
+    const capPool = allResults.filter(item => matchesScreenerStyle(item, activeScreenerStyleFilter));
+
+    const styleCounts = { all: stylePool.length, Growth: 0, Value: 0, Contra: 0, Core: 0 };
+    stylePool.forEach(item => {
         const styles = getScreenerMatchedStyles(item);
         if (styles.length === 0) {
-            counts.Core += 1;
+            styleCounts.Core += 1;
         } else {
             styles.forEach(s => {
-                if (counts[s] !== undefined) counts[s] += 1;
+                if (styleCounts[s] !== undefined) styleCounts[s] += 1;
             });
         }
     });
 
-    const chipDefs = [
-        { key: 'all', label: `All (${counts.all})`, color: '#e2e8f0', bg: 'rgba(59,130,246,0.2)', border: 'rgba(59,130,246,0.55)' },
-        { key: 'Growth', label: `🚀 Growth (${counts.Growth})`, color: '#60a5fa', bg: 'rgba(59,130,246,0.18)', border: 'rgba(59,130,246,0.5)' },
-        { key: 'Value', label: `💎 Value (${counts.Value})`, color: '#34d399', bg: 'rgba(16,185,129,0.18)', border: 'rgba(16,185,129,0.5)' },
-        { key: 'Contra', label: `🔄 Contra (${counts.Contra})`, color: '#fbbf24', bg: 'rgba(245,158,11,0.18)', border: 'rgba(245,158,11,0.5)' },
-        { key: 'Core', label: `Core Only (${counts.Core})`, color: '#94a3b8', bg: 'rgba(148,163,184,0.18)', border: 'rgba(148,163,184,0.45)' }
+    const capCounts = { all: capPool.length, large: 0, mid: 0, small: 0, micro: 0 };
+    capPool.forEach(item => {
+        const cap = normalizeScreenerCap(item);
+        if (cap && capCounts[cap] !== undefined) capCounts[cap] += 1;
+    });
+
+    const styleChipDefs = [
+        { key: 'all', label: `All (${styleCounts.all})`, count: styleCounts.all, color: '#e2e8f0', bg: 'rgba(59,130,246,0.2)', border: 'rgba(59,130,246,0.55)' },
+        { key: 'Growth', label: `🚀 Growth (${styleCounts.Growth})`, count: styleCounts.Growth, color: '#60a5fa', bg: 'rgba(59,130,246,0.18)', border: 'rgba(59,130,246,0.5)' },
+        { key: 'Value', label: `💎 Value (${styleCounts.Value})`, count: styleCounts.Value, color: '#34d399', bg: 'rgba(16,185,129,0.18)', border: 'rgba(16,185,129,0.5)' },
+        { key: 'Contra', label: `🔄 Contra (${styleCounts.Contra})`, count: styleCounts.Contra, color: '#fbbf24', bg: 'rgba(245,158,11,0.18)', border: 'rgba(245,158,11,0.5)' },
+        { key: 'Core', label: `Core (${styleCounts.Core})`, count: styleCounts.Core, color: '#94a3b8', bg: 'rgba(148,163,184,0.18)', border: 'rgba(148,163,184,0.45)' }
     ];
 
-    bar.style.display = 'flex';
-    bar.innerHTML = `<span style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--text-muted);margin-right:4px;">Filter by Style:</span>` +
-        chipDefs.map(ch => {
-            const isActive = activeScreenerStyleFilter === ch.key;
-            const styleStr = isActive
-                ? `background:${ch.bg};color:${ch.color};border:1px solid ${ch.border};box-shadow:0 0 0 1px ${ch.border};`
-                : `background:rgba(255,255,255,0.03);color:var(--text-secondary);border:1px solid var(--border-glass);`;
-            return `<button type="button" class="screener-style-chip" data-style-filter="${ch.key}" style="cursor:pointer;font-size:11.5px;font-weight:700;padding:5px 10px;border-radius:999px;transition:all 0.15s ease;${styleStr}">${ch.label}</button>`;
-        }).join('');
+    const capChipDefs = [
+        { key: 'all', label: `All (${capCounts.all})`, count: capCounts.all, color: '#e2e8f0', bg: 'rgba(59,130,246,0.2)', border: 'rgba(59,130,246,0.55)' },
+        { key: 'large', label: `Large (${capCounts.large})`, count: capCounts.large, color: '#60a5fa', bg: 'rgba(59,130,246,0.18)', border: 'rgba(59,130,246,0.5)' },
+        { key: 'mid', label: `Mid (${capCounts.mid})`, count: capCounts.mid, color: '#34d399', bg: 'rgba(16,185,129,0.18)', border: 'rgba(16,185,129,0.5)' },
+        { key: 'small', label: `Small (${capCounts.small})`, count: capCounts.small, color: '#fbbf24', bg: 'rgba(245,158,11,0.18)', border: 'rgba(245,158,11,0.5)' },
+        { key: 'micro', label: `Micro (${capCounts.micro})`, count: capCounts.micro, color: '#c4b5fd', bg: 'rgba(167,139,250,0.2)', border: 'rgba(167,139,250,0.55)' }
+    ];
 
-    bar.querySelectorAll('.screener-style-chip').forEach(btn => {
+    const renderChip = (ch, attrName, activeKey) => {
+        const isActive = activeKey === ch.key;
+        const isZero = ch.count === 0 && !isActive && ch.key !== 'all';
+        const styleStr = isActive
+            ? `background:${ch.bg};color:${ch.color};border:1px solid ${ch.border};box-shadow:0 0 0 1px ${ch.border};`
+            : `background:rgba(255,255,255,0.03);color:var(--text-secondary);border:1px solid var(--border-glass);${isZero ? 'opacity:0.45;' : ''}`;
+        return `<button type="button" class="screener-style-chip" ${attrName}="${ch.key}" style="cursor:pointer;white-space:nowrap;flex-shrink:0;font-size:11.5px;font-weight:700;padding:5px 10px;border-radius:999px;transition:all 0.15s ease;${styleStr}">${ch.label}</button>`;
+    };
+
+    const rowStyle = 'display:flex;align-items:center;gap:8px;width:100%;min-width:0;';
+    const labelStyle = 'font-size:10.5px;font-weight:800;text-transform:uppercase;letter-spacing:0.06em;color:var(--text-muted);width:42px;flex-shrink:0;';
+    const stripStyle = 'display:flex;align-items:center;gap:6px;flex:1;min-width:0;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;padding-bottom:1px;';
+
+    bar.style.display = 'flex';
+    bar.style.flexDirection = 'column';
+    bar.style.alignItems = 'stretch';
+    bar.style.gap = '8px';
+    bar.innerHTML =
+        `<div style="${rowStyle}">` +
+            `<span style="${labelStyle}">Style</span>` +
+            `<div style="${stripStyle}">${styleChipDefs.map(ch => renderChip(ch, 'data-style-filter', activeScreenerStyleFilter)).join('')}</div>` +
+        `</div>` +
+        `<div style="${rowStyle}">` +
+            `<span style="${labelStyle}">Cap</span>` +
+            `<div style="${stripStyle}">${capChipDefs.map(ch => renderChip(ch, 'data-cap-filter', activeScreenerCapFilter)).join('')}</div>` +
+        `</div>`;
+
+    const applyCombinedFilter = () => {
+        activeScreenerPage = 1;
+        const filtered = activeScreenerAllResults.filter(item =>
+            matchesScreenerStyle(item, activeScreenerStyleFilter) &&
+            matchesScreenerCap(item, activeScreenerCapFilter)
+        );
+        activeScreenerResults = filtered;
+        renderScreenerStyleFilterBar(activeScreenerAllResults);
+        sortScreenerResults();
+        if (filtered.length === 0) {
+            renderScreenerResults([], true);
+        }
+    };
+
+    bar.querySelectorAll('[data-style-filter]').forEach(btn => {
         btn.addEventListener('click', () => {
             activeScreenerStyleFilter = btn.getAttribute('data-style-filter') || 'all';
-            activeScreenerPage = 1;
-            const filtered = activeScreenerStyleFilter === 'all'
-                ? [...activeScreenerAllResults]
-                : activeScreenerAllResults.filter(item => {
-                    const styles = getScreenerMatchedStyles(item);
-                    return activeScreenerStyleFilter === 'Core' ? styles.length === 0 : styles.includes(activeScreenerStyleFilter);
-                });
-            activeScreenerResults = filtered;
-            renderScreenerStyleFilterBar(activeScreenerAllResults);
-            sortScreenerResults();
-            if (filtered.length === 0) {
-                renderScreenerResults([], true);
-            }
+            applyCombinedFilter();
+        });
+    });
+
+    bar.querySelectorAll('[data-cap-filter]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            activeScreenerCapFilter = btn.getAttribute('data-cap-filter') || 'all';
+            applyCombinedFilter();
         });
     });
 }
@@ -3778,6 +3857,7 @@ function renderScreenerResults(results, isSorted = false) {
             <td data-label="Ticker" class="sticky-screener-col" style="position: sticky; left: 0; z-index: 5; background: var(--bg-card, #0b0f19); box-shadow: 2px 0 6px rgba(0,0,0,0.3);">
                 <div class="screener-symbol-link" style="cursor: pointer; display: flex; align-items: center; gap: 6px;" title="Click to load research workspace" data-symbol="${cleanTicker}">
                     <strong style="color: var(--color-primary); font-family: 'Outfit', sans-serif; font-size: 13px; text-decoration: underline; font-weight: 800;">${cleanTicker}</strong>
+                    ${renderScreenerCapBadge(item)}
                 </div>
             </td>
             <td data-label="Company Name">
@@ -20948,9 +21028,22 @@ function setupBusinessSummaryCollapsible() {
 /* ==================== FRONTEND UX & MODULE ENHANCEMENTS (PHASE 2 & 3) ==================== */
 
 // Toast Notifications System
+const _recentToasts = new Map();
 function showToast(message, type = 'info') {
     const container = document.getElementById('toast-container');
     if (!container) return;
+
+    // Suppress identical toasts fired within 3 seconds
+    const dedupeKey = `${type}::${String(message || '').trim()}`;
+    const now = Date.now();
+    const lastTs = _recentToasts.get(dedupeKey) || 0;
+    if (now - lastTs < 3000) return;
+    _recentToasts.set(dedupeKey, now);
+    if (_recentToasts.size > 40) {
+        for (const [k, ts] of _recentToasts.entries()) {
+            if (now - ts >= 5000) _recentToasts.delete(k);
+        }
+    }
 
     const toast = document.createElement('div');
     toast.className = `toast toast-${type}`;
@@ -22555,31 +22648,40 @@ function setupUniverseExplorer() {
     setupUniverseExplorerPagination();
 }
 
+let _universeLoadInFlight = null;
 async function loadUniverseExplorerData() {
-    activeUniversePage = 1;
-    const tbody = document.getElementById('universe-explorer-body');
-    if (tbody) {
-        tbody.innerHTML = '<tr><td colspan="7" class="center-text text-muted" style="padding: 30px; text-align: center;">Loading registered index universe...</td></tr>';
-    }
+    if (_universeLoadInFlight) return _universeLoadInFlight;
 
-    try {
-        const response = await fetch('/api/universe');
-        if (!response.ok) throw new Error("Failed to load universe explorer data.");
-        const data = await response.json();
-
-        universeConstituents = data;
-        filterAndRenderUniverse();
-        if (typeof showToast === 'function') {
-            showToast("Synchronized persistent index universe from SQLite.", "success");
-        }
-    } catch (e) {
+    _universeLoadInFlight = (async () => {
+        activeUniversePage = 1;
+        const tbody = document.getElementById('universe-explorer-body');
         if (tbody) {
-            tbody.innerHTML = `<tr><td colspan="7" class="center-text red-text font-weight-bold" style="padding: 30px; text-align: center;">Failed to load constituents: ${e.message}</td></tr>`;
+            tbody.innerHTML = '<tr><td colspan="7" class="center-text text-muted" style="padding: 30px; text-align: center;">Loading registered index universe...</td></tr>';
         }
-        if (typeof showToast === 'function') {
-            showToast("Universe loading failed: " + e.message, "error");
+
+        try {
+            const response = await fetch('/api/universe');
+            if (!response.ok) throw new Error("Failed to load universe explorer data.");
+            const data = await response.json();
+
+            universeConstituents = data;
+            filterAndRenderUniverse();
+            if (typeof showToast === 'function') {
+                showToast("Synchronized persistent index universe from SQLite.", "success");
+            }
+        } catch (e) {
+            if (tbody) {
+                tbody.innerHTML = `<tr><td colspan="7" class="center-text red-text font-weight-bold" style="padding: 30px; text-align: center;">Failed to load constituents: ${e.message}</td></tr>`;
+            }
+            if (typeof showToast === 'function') {
+                showToast("Universe loading failed: " + e.message, "error");
+            }
+        } finally {
+            _universeLoadInFlight = null;
         }
-    }
+    })();
+
+    return _universeLoadInFlight;
 }
 window.loadUniverseExplorerData = loadUniverseExplorerData;
 
@@ -57168,13 +57270,14 @@ window.renderVcpCards = function(stocks) {
             `).join('') + `</div>`;
 
         return `
-            <div class="vcp-card card" style="background: var(--bg-glass-card, rgba(15, 23, 42, 0.75)); border: 1px solid var(--border-glass, rgba(255,255,255,0.1)); border-radius: 14px; padding: 16px; backdrop-filter: blur(12px); display: flex; flex-direction: column; justify-content: space-between; transition: all 0.25s ease;">
+            <div class="vcp-card card" data-quant-cap="${window.normalizeQuantCapType(stock)}" style="background: var(--bg-glass-card, rgba(15, 23, 42, 0.75)); border: 1px solid var(--border-glass, rgba(255,255,255,0.1)); border-radius: 14px; padding: 16px; backdrop-filter: blur(12px); display: flex; flex-direction: column; justify-content: space-between; transition: all 0.25s ease;">
                 <div>
                     <!-- Header -->
                     <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 10px;">
                         <div>
-                            <div style="display: flex; align-items: center; gap: 8px;">
+                            <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
                                 <span style="font-size: 16.5px; font-weight: 800; color: var(--text-primary, #ffffff); letter-spacing: -0.3px;">${sym}</span>
+                                ${window.getQuantCapBadgeHtml(stock)}
                                 ${statusBadgeHTML}
                             </div>
                             <div style="font-size: 11.5px; color: var(--text-secondary, #94a3b8); font-weight: 500; margin-top: 2px;">${name}</div>
@@ -57247,6 +57350,7 @@ window.renderVcpCards = function(stocks) {
             </div>
         `;
     }).join('');
+    window.applyQuantCapFilterBar({ key: 'vcp', targetEl: gridEl, itemSelector: '.vcp-card', anchorEl: gridEl });
 };
 
 window.openTradingViewChart = function(symbol) {
@@ -58453,6 +58557,132 @@ window.toggleIpoAccordion = function(event) {
     }
 };
 
+// ==================== 13 QUANT SCREENERS: CAP / WL BADGES & SHARED FILTER BAR ====================
+window._quantCapFilters = window._quantCapFilters || {};
+
+window.normalizeQuantCapType = function(item) {
+    const raw = (typeof item === 'string')
+        ? item
+        : ((item && (item.cap_type || item.segment)) || '');
+    const v = String(raw).trim().toLowerCase();
+    if (v === 'large' || v === 'large cap' || v === 'largecap') return 'large';
+    if (v === 'mid' || v === 'mid cap' || v === 'midcap') return 'mid';
+    if (v === 'small' || v === 'small cap' || v === 'smallcap') return 'small';
+    if (v === 'micro' || v === 'micro cap' || v === 'microcap') return 'micro';
+    if (v === 'watchlist' || v === 'wl') return 'watchlist';
+    // IPO explicitly out of scope
+    return '';
+};
+
+window.getQuantCapBadgeHtml = function(item) {
+    const cap = window.normalizeQuantCapType(item);
+    const meta = {
+        large:     { desk: 'LARGE', mob: 'L',  title: 'Large Cap' },
+        mid:       { desk: 'MID',   mob: 'M',  title: 'Mid Cap' },
+        small:     { desk: 'SMALL', mob: 'S',  title: 'Small Cap' },
+        micro:     { desk: 'MICRO', mob: 'μ',  title: 'Micro Cap' },
+        watchlist: { desk: 'WL',    mob: 'WL', title: 'Watchlist' }
+    }[cap];
+    if (!meta) return '';
+    return `<span class="quant-cap-badge quant-cap-${cap}" title="${meta.title}"><span class="quant-cap-desktop">${meta.desk}</span><span class="quant-cap-mobile">${meta.mob}</span></span>`;
+};
+
+window.applyQuantCapFilterBar = function(cfg) {
+    // cfg: { key, targetEl, itemSelector, anchorEl, stocks, emptyColspan }
+    if (!cfg || !cfg.key || !cfg.targetEl) return;
+    const { key, targetEl, itemSelector } = cfg;
+    const anchorEl = cfg.anchorEl || targetEl.closest('.table-scroll, .table-responsive') || targetEl;
+    if (!anchorEl || !anchorEl.parentNode) return;
+
+    const barId = `quant-cap-filter-bar-${key}`;
+    let bar = document.getElementById(barId);
+    const items = Array.from(targetEl.querySelectorAll(itemSelector));
+    if (items.length === 0) {
+        if (bar) bar.style.display = 'none';
+        return;
+    }
+
+    const counts = { all: items.length, large: 0, mid: 0, small: 0, micro: 0, watchlist: 0 };
+    items.forEach(el => {
+        const cap = el.getAttribute('data-quant-cap') || '';
+        if (cap && counts[cap] !== undefined) counts[cap] += 1;
+    });
+
+    if (!bar) {
+        bar = document.createElement('div');
+        bar.id = barId;
+        bar.className = 'quant-cap-filter-bar no-print';
+        anchorEl.parentNode.insertBefore(bar, anchorEl);
+    }
+
+    const active = window._quantCapFilters[key] || 'all';
+    const defs = [
+        { key: 'all',       label: 'All' },
+        { key: 'large',     label: 'Large' },
+        { key: 'mid',       label: 'Mid' },
+        { key: 'small',     label: 'Small' },
+        { key: 'micro',     label: 'Micro' },
+        { key: 'watchlist', label: 'WL' }
+    ];
+
+    bar.style.display = 'flex';
+    bar.innerHTML =
+        `<span class="quant-cap-filter-label">Cap</span>` +
+        `<div class="quant-cap-filter-strip">` +
+        defs.map(d => {
+            const cnt = counts[d.key] || 0;
+            const isAct = active === d.key;
+            const isZero = cnt === 0 && !isAct && d.key !== 'all';
+            return `<button type="button" class="quant-cap-filter-chip${isAct ? ' active' : ''}${isZero ? ' is-zero' : ''}" data-cap="${d.key}">${d.label} (${cnt})</button>`;
+        }).join('') +
+        `</div>`;
+
+    const applyVisibility = (selectedCap) => {
+        let visibleCount = 0;
+        items.forEach(el => {
+            const rowCap = el.getAttribute('data-quant-cap') || '';
+            const show = (selectedCap === 'all') || (rowCap === selectedCap);
+            el.style.display = show ? '' : 'none';
+            if (show) visibleCount += 1;
+        });
+
+        const emptyId = `quant-cap-empty-${key}`;
+        let emptyEl = document.getElementById(emptyId);
+        if (visibleCount === 0) {
+            if (!emptyEl) {
+                if (targetEl.tagName === 'TBODY') {
+                    emptyEl = document.createElement('tr');
+                    emptyEl.id = emptyId;
+                    emptyEl.innerHTML = `<td colspan="${cfg.emptyColspan || 12}" class="quant-cap-empty-state">No setups match the selected cap filter.</td>`;
+                } else {
+                    emptyEl = document.createElement('div');
+                    emptyEl.id = emptyId;
+                    emptyEl.className = 'quant-cap-empty-state';
+                    emptyEl.style.gridColumn = '1 / -1';
+                    emptyEl.textContent = 'No setups match the selected cap filter.';
+                }
+                targetEl.appendChild(emptyEl);
+            }
+            emptyEl.style.display = '';
+        } else if (emptyEl) {
+            emptyEl.style.display = 'none';
+        }
+    };
+
+    applyVisibility(active);
+
+    bar.querySelectorAll('.quant-cap-filter-chip').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const nextCap = btn.getAttribute('data-cap') || 'all';
+            window._quantCapFilters[key] = nextCap;
+            bar.querySelectorAll('.quant-cap-filter-chip').forEach(b => {
+                b.classList.toggle('active', b.getAttribute('data-cap') === nextCap);
+            });
+            applyVisibility(nextCap);
+        });
+    });
+};
+
 window.switchQuantScannerSubtab = function(tabName) {
     // Expand sidebar accordion if a sub-screener is selected
     if (tabName !== 'guide') {
@@ -58674,9 +58904,9 @@ window.renderWeinsteinTable = function(stocks) {
         const rsVal = s.mansfield_rs ? s.mansfield_rs.toFixed(1) : (s.rs_rating || '--');
 
         return `
-            <tr>
+            <tr data-quant-cap="${window.normalizeQuantCapType(s)}">
                 <td style="font-weight: 800;">
-                    <div style="font-size: 14px;">${s.symbol}</div>
+                    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size: 14px;">${s.symbol} ${window.getQuantCapBadgeHtml(s)}</div>
                     <div style="font-size: 11px; color: #94a3b8; font-weight: 500;">${s.company_name || s.name || ''}</div>
                 </td>
                 <td style="font-weight: 700;">₹${price.toLocaleString('en-IN', {minimumFractionDigits: 2})}</td>
@@ -58700,6 +58930,7 @@ window.renderWeinsteinTable = function(stocks) {
             </tr>
         `;
     }).join('');
+    window.applyQuantCapFilterBar({ key: 'weinstein', targetEl: tbody, itemSelector: 'tr[data-quant-cap]', emptyColspan: 9 });
 };
 
 window.filterWeinsteinTable = function() {
@@ -58797,9 +59028,9 @@ window.renderHtfTable = function(stocks) {
         const pivot = s.pivot_price || s.flag_pivot || 0;
 
         return `
-            <tr>
+            <tr data-quant-cap="${window.normalizeQuantCapType(s)}">
                 <td style="font-weight: 800;">
-                    <div style="font-size: 14px;">${s.symbol}</div>
+                    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size: 14px;">${s.symbol} ${window.getQuantCapBadgeHtml(s)}</div>
                     <div style="font-size: 11px; color: #94a3b8; font-weight: 500;">${s.company_name || s.name || ''}</div>
                 </td>
                 <td style="font-weight: 700;">₹${price.toLocaleString('en-IN', {minimumFractionDigits: 2})}</td>
@@ -58824,6 +59055,7 @@ window.renderHtfTable = function(stocks) {
             </tr>
         `;
     }).join('');
+    window.applyQuantCapFilterBar({ key: 'htf', targetEl: tbody, itemSelector: 'tr[data-quant-cap]', emptyColspan: 10 });
 };
 
 window.filterHtfTable = function() {
@@ -58981,9 +59213,9 @@ window.render3wtTable = function(stocks) {
         }
 
         return `
-            <tr>
+            <tr data-quant-cap="${window.normalizeQuantCapType(s)}">
                 <td style="font-weight: 800;">
-                    <div style="font-size: 14px;">${s.symbol}</div>
+                    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size: 14px;">${s.symbol} ${window.getQuantCapBadgeHtml(s)}</div>
                     <div style="font-size: 11px; color: #94a3b8; font-weight: 500;">${s.company_name || s.name || ''}</div>
                 </td>
                 <td style="font-weight: 700;">₹${price.toLocaleString('en-IN', {minimumFractionDigits: 2})}</td>
@@ -59011,6 +59243,7 @@ window.render3wtTable = function(stocks) {
             </tr>
         `;
     }).join('');
+    window.applyQuantCapFilterBar({ key: '3wt', targetEl: tbody, itemSelector: 'tr[data-quant-cap]', emptyColspan: 11 });
 };
 
 window.filter3wtTable = function() {
@@ -59118,9 +59351,9 @@ window.renderFlatBaseTable = function(stocks) {
         else if (s.base_status === 'READY_PIVOT') statusBadge = '<span class="badge-quant badge-quant-teal">READY AT PIVOT 🎯</span>';
 
         return `
-            <tr>
+            <tr data-quant-cap="${window.normalizeQuantCapType(s)}">
                 <td style="font-weight: 800;">
-                    <div style="font-size: 14px; color: #38bdf8;">${s.symbol}</div>
+                    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size: 14px; color: #38bdf8;">${s.symbol} ${window.getQuantCapBadgeHtml(s)}</div>
                     <div style="font-size: 11px; color: #94a3b8; font-weight: 500;">${s.company_name || ''}</div>
                 </td>
                 <td style="white-space: nowrap;">${statusBadge}</td>
@@ -59148,6 +59381,7 @@ window.renderFlatBaseTable = function(stocks) {
             </tr>
         `;
     }).join('');
+    window.applyQuantCapFilterBar({ key: 'flatbase', targetEl: tbody, itemSelector: 'tr[data-quant-cap]', emptyColspan: 10 });
 };
 
 window.filterFlatBaseTable = function() {
@@ -59252,9 +59486,9 @@ window.renderEpisodicTable = function(stocks) {
         const chgSign = dayChg >= 0 ? '+' : '';
 
         return `
-            <tr style="border-bottom: 1px solid rgba(255,255,255,0.05);">
+            <tr data-quant-cap="${window.normalizeQuantCapType(s)}" style="border-bottom: 1px solid rgba(255,255,255,0.05);">
                 <td style="padding: 12px;">
-                    <div style="font-weight: 700; font-size: 14px;">${s.symbol}</div>
+                    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-weight: 700; font-size: 14px;">${s.symbol} ${window.getQuantCapBadgeHtml(s)}</div>
                     <div style="font-size: 11px; color: #94a3b8;">${compName}</div>
                 </td>
                 <td style="padding: 12px; color: #38bdf8; font-weight: 700;">₹${currPrice.toLocaleString('en-IN', {minimumFractionDigits: 2})}</td>
@@ -59291,6 +59525,7 @@ window.renderEpisodicTable = function(stocks) {
             </tr>
         `;
     }).join('');
+    window.applyQuantCapFilterBar({ key: 'episodic', targetEl: tbody, itemSelector: 'tr[data-quant-cap]', emptyColspan: 10 });
 };
 
 window.filterEpisodicTable = function() {
@@ -59399,9 +59634,9 @@ window.renderPocketTable = function(stocks) {
         const chgSign = dayChg >= 0 ? '+' : '';
 
         return `
-            <tr style="border-bottom: 1px solid rgba(255,255,255,0.05);">
+            <tr data-quant-cap="${window.normalizeQuantCapType(s)}" style="border-bottom: 1px solid rgba(255,255,255,0.05);">
                 <td style="padding: 12px;">
-                    <div style="font-weight: 700; font-size: 14px;">${s.symbol}</div>
+                    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-weight: 700; font-size: 14px;">${s.symbol} ${window.getQuantCapBadgeHtml(s)}</div>
                     <div style="font-size: 11px; color: #94a3b8;">${compName}</div>
                 </td>
                 <td style="padding: 12px; color: #38bdf8; font-weight: 700;">₹${currPrice.toLocaleString('en-IN', {minimumFractionDigits: 2})}</td>
@@ -59435,6 +59670,7 @@ window.renderPocketTable = function(stocks) {
             </tr>
         `;
     }).join('');
+    window.applyQuantCapFilterBar({ key: 'pocket', targetEl: tbody, itemSelector: 'tr[data-quant-cap]', emptyColspan: 11 });
 };
 
 window.filterPocketTable = function() {
@@ -59556,9 +59792,9 @@ window.renderOliverKellTable = function(stocks) {
         const distColor = parseFloat(dist10) > 5.0 ? '#f87171' : (parseFloat(dist10) >= 0 ? '#34d399' : '#fbbf24');
 
         return `
-            <tr style="border-bottom: 1px solid rgba(255,255,255,0.05);">
+            <tr data-quant-cap="${window.normalizeQuantCapType(s)}" style="border-bottom: 1px solid rgba(255,255,255,0.05);">
                 <td style="padding: 12px;">
-                    <div style="font-weight: 700; font-size: 14px;">${s.symbol}</div>
+                    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-weight: 700; font-size: 14px;">${s.symbol} ${window.getQuantCapBadgeHtml(s)}</div>
                     <div style="font-size: 11px; color: #94a3b8;">${compName}</div>
                 </td>
                 <td style="padding: 12px; color: #38bdf8; font-weight: 700;">₹${currPrice.toLocaleString('en-IN', {minimumFractionDigits: 2})}</td>
@@ -59585,6 +59821,7 @@ window.renderOliverKellTable = function(stocks) {
             </tr>
         `;
     }).join('');
+    window.applyQuantCapFilterBar({ key: 'oliverkell', targetEl: tbody, itemSelector: 'tr[data-quant-cap]', emptyColspan: 10 });
 };
 
 window.filterOliverKellTable = function() {
@@ -59727,9 +59964,9 @@ window.renderCupHandleTable = function(stocks) {
         const vduBadge = vduRatio <= 0.85 ? `<span style="color:#10b981; font-weight:700;">${vduRatio.toFixed(2)}x (Dry)</span>` : `<span style="color:#fbbf24;">${vduRatio.toFixed(2)}x</span>`;
 
         return `
-            <tr style="border-bottom: 1px solid rgba(255,255,255,0.05);">
+            <tr data-quant-cap="${window.normalizeQuantCapType(s)}" style="border-bottom: 1px solid rgba(255,255,255,0.05);">
                 <td style="padding: 12px;">
-                    <div style="font-weight: 700; font-size: 14px;">${s.symbol}</div>
+                    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-weight: 700; font-size: 14px;">${s.symbol} ${window.getQuantCapBadgeHtml(s)}</div>
                     <div style="font-size: 11px; color: #94a3b8;">${compName}</div>
                 </td>
                 <td style="padding: 12px; color: #38bdf8; font-weight: 700;">₹${currPrice.toLocaleString('en-IN', {minimumFractionDigits: 2})}</td>
@@ -59755,6 +59992,7 @@ window.renderCupHandleTable = function(stocks) {
             </tr>
         `;
     }).join('');
+    window.applyQuantCapFilterBar({ key: 'cuphandle', targetEl: tbody, itemSelector: 'tr[data-quant-cap]', emptyColspan: 11 });
 };
 
 window.filterCupHandleTable = function() {
@@ -59923,9 +60161,9 @@ window.renderRsnhTable = function(stocks) {
             : (rsTrend === 'FALLING' ? `<span style="color:#f87171; font-weight:700;">🔴 Falling</span>` : `<span style="color:#fbbf24; font-weight:700;">🟡 Flat</span>`);
 
         return `
-            <tr style="border-bottom: 1px solid rgba(255,255,255,0.05);">
+            <tr data-quant-cap="${window.normalizeQuantCapType(s)}" style="border-bottom: 1px solid rgba(255,255,255,0.05);">
                 <td style="padding: 12px;">
-                    <div style="font-weight: 700; font-size: 14px;">${s.symbol}</div>
+                    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-weight: 700; font-size: 14px;">${s.symbol} ${window.getQuantCapBadgeHtml(s)}</div>
                     <div style="font-size: 11px; color: #94a3b8;">${compName}</div>
                 </td>
                 <td style="padding: 12px; color: #38bdf8; font-weight: 700;">₹${currPrice.toLocaleString('en-IN', {minimumFractionDigits: 2})}</td>
@@ -59949,6 +60187,7 @@ window.renderRsnhTable = function(stocks) {
             </tr>
         `;
     }).join('');
+    window.applyQuantCapFilterBar({ key: 'rsnh', targetEl: tbody, itemSelector: 'tr[data-quant-cap]', emptyColspan: 9 });
 };
 
 window.filterRsnhTable = function() {
@@ -60077,9 +60316,9 @@ window.renderUndercutTable = function(stocks) {
         const volBadge = volRatio >= 1.3 ? `<span style="color:#10b981; font-weight:700;">${volRatio.toFixed(2)}x Surge</span>` : `<span style="color:#94a3b8;">${volRatio.toFixed(2)}x</span>`;
 
         return `
-            <tr style="border-bottom: 1px solid rgba(255,255,255,0.05);">
+            <tr data-quant-cap="${window.normalizeQuantCapType(s)}" style="border-bottom: 1px solid rgba(255,255,255,0.05);">
                 <td style="padding: 12px;">
-                    <div style="font-weight: 700; font-size: 14px;">${s.symbol}</div>
+                    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-weight: 700; font-size: 14px;">${s.symbol} ${window.getQuantCapBadgeHtml(s)}</div>
                     <div style="font-size: 11px; color: #94a3b8;">${compName}</div>
                 </td>
                 <td style="padding: 12px; color: #38bdf8; font-weight: 700;">₹${currPrice.toLocaleString('en-IN', {minimumFractionDigits: 2})}</td>
@@ -60104,6 +60343,7 @@ window.renderUndercutTable = function(stocks) {
             </tr>
         `;
     }).join('');
+    window.applyQuantCapFilterBar({ key: 'undercut', targetEl: tbody, itemSelector: 'tr[data-quant-cap]', emptyColspan: 10 });
 };
 
 window.filterUndercutTable = function() {
@@ -60535,10 +60775,11 @@ window.renderDivergenceTable = function(stocks) {
             : `<span style="color: #94a3b8; font-weight: 600;">${udVol.toFixed(1)}x</span>`;
 
         return `
-            <tr style="border-bottom: 1px solid rgba(255,255,255,0.05);">
+            <tr data-quant-cap="${window.normalizeQuantCapType(s)}" style="border-bottom: 1px solid rgba(255,255,255,0.05);">
                 <td style="padding: 12px;">
-                    <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                    <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
                         <span class="div-symbol-title">${s.symbol}</span>
+                        ${window.getQuantCapBadgeHtml(s)}
                         ${tfBadge}
                         ${tierPill}
                     </div>
@@ -60571,6 +60812,7 @@ window.renderDivergenceTable = function(stocks) {
             </tr>
         `;
     }).join('');
+    window.applyQuantCapFilterBar({ key: 'divergence', targetEl: tbody, itemSelector: 'tr[data-quant-cap]', emptyColspan: 10 });
 };
 
 window.filterDivergenceTable = function() {
@@ -60917,15 +61159,16 @@ window.renderMultiConfluenceLeaderboard = function(data) {
             if (item.tier_code === 4) tierBorder = 'border-color: var(--border-glass, rgba(255,255,255,0.08));';
 
             html += `
-                <div class="confluence-card" style="border: 1px solid; ${tierBorder} border-radius: 14px; padding: 18px; position: relative; display: flex; flex-direction: column; justify-content: space-between;">
+                <div class="confluence-card" data-quant-cap="${window.normalizeQuantCapType(item)}" style="border: 1px solid; ${tierBorder} border-radius: 14px; padding: 18px; position: relative; display: flex; flex-direction: column; justify-content: space-between;">
                     
                     <!-- Header Row -->
                     <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 10px;">
                         <div>
-                            <div style="display: flex; align-items: center; gap: 8px;">
+                            <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
                                 <a href="javascript:void(0)" class="confluence-sym-link" onclick="window.switchTab && window.switchTab('analyzer'); window.loadStockProfile && window.loadStockProfile('${sym}')" style="font-size: 18px; font-weight: 800; text-decoration: none; font-family: 'Outfit', sans-serif;">
                                     ${cleanSym}
                                 </a>
+                                ${window.getQuantCapBadgeHtml(item)}
                                 <span style="font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 12px; ${bzStyle}">
                                     ${item.buy_zone_label || '🎯 IN BUY ZONE'}
                                 </span>
@@ -61008,6 +61251,8 @@ window.renderMultiConfluenceLeaderboard = function(data) {
 
     html += `</div>`;
     container.innerHTML = html;
+    const confGrid = container.querySelector('.confluence-cards-grid') || container;
+    window.applyQuantCapFilterBar({ key: 'confluence', targetEl: confGrid, itemSelector: '.confluence-card', anchorEl: confGrid });
 };
 
 // ==========================================================================
