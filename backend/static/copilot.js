@@ -1289,11 +1289,16 @@
           </div>`;
         })() : "";
 
+        const revDcfHtml = (m.rev_dcf_widget && Number(m.rev_dcf_widget.cmp) > 0 && Number(m.rev_dcf_widget.trailing_eps) > 0 && typeof window.aqBuildReverseDcfSandboxHtml === "function")
+          ? `<div style="margin-top:10px;">${window.aqBuildReverseDcfSandboxHtml(m.rev_dcf_widget, `cp-${prefix}-${idx}`, { compact: true })}</div>`
+          : "";
+
         return `<div class="aq-cp-msg-row assistant">
           <div class="aq-cp-bubble assistant">
             ${kpiHtml}
             <div class="aq-cp-md" id="${prefix}-md-${idx}">${renderMarkdown(m.text)}</div>
             ${dcfWidgetHtml}
+            ${revDcfHtml}
             ${chartsHtml}
             ${toolsHtml}
             ${followupsHtml}
@@ -2951,6 +2956,7 @@
         followups: Array.isArray(finalData.followups) ? finalData.followups : [],
         watchdog_chips: Array.isArray(finalData.watchdog_chips) ? finalData.watchdog_chips : [],
         dcf_widget: finalData.dcf_widget || null,
+        rev_dcf_widget: finalData.rev_dcf_widget || null,
         groundedness: finalData.groundedness || null,
         thinking_label: finalData.thinking_label || "",
       });

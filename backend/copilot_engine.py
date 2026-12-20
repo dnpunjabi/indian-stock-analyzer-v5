@@ -346,6 +346,46 @@ def _extract_dcf_widget(tools_used: List[Dict[str, Any]]) -> Optional[Dict[str, 
     return None
 
 
+def _extract_rev_dcf_widget(tools_used: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """Extracts Reverse DCF Sandbox slider inputs from get_reverse_dcf / get_full_dossier_context outputs."""
+    for item in (tools_used or []):
+        if not item.get("ok"):
+            continue
+        data = item.get("data")
+        if not isinstance(data, dict):
+            continue
+        src = data.get("reverse_dcf") if isinstance(data.get("reverse_dcf"), dict) else data
+        scens = src.get("scenarios") if isinstance(src, dict) else None
+        if not isinstance(scens, dict) or not scens.get("base"):
+            continue
+        cmp_val = float(src.get("cmp") or data.get("cmp") or data.get("current_price") or 0)
+        eps_val = float(src.get("trailing_eps") or data.get("trailing_eps") or 0)
+        if eps_val <= 0 and cmp_val > 0 and float(src.get("current_pe") or data.get("current_pe") or 0) > 0:
+            eps_val = cmp_val / float(src.get("current_pe") or data.get("current_pe"))
+        if cmp_val <= 0 or eps_val <= 0:
+            continue
+        clean_scens = {}
+        for k in ("bear", "base", "bull"):
+            sc = scens.get(k) or {}
+            clean_scens[k] = {
+                "growth_pct": round(float(sc.get("growth_pct") or 12.0), 1),
+                "exit_pe": round(float(sc.get("exit_pe") or 25.0), 1),
+                "cagr_pct": round(float(sc.get("cagr_pct") or 0.0), 2),
+                "future_price": round(float(sc.get("future_price") or 0.0), 2),
+            }
+        sym = str(src.get("symbol") or data.get("symbol") or (item.get("args") or {}).get("symbol") or "").strip().upper().replace(".NS", "").replace(".BO", "")
+        return {
+            "symbol": sym,
+            "cmp": round(cmp_val, 2),
+            "trailing_eps": round(eps_val, 2),
+            "current_pe": round(float(src.get("current_pe") or data.get("current_pe") or (cmp_val / eps_val)), 1),
+            "historical_5y_growth_pct": round(float(src.get("historical_5y_growth_pct") or 0.0), 1),
+            "implied_5y_growth_pct": round(float(src.get("implied_5y_growth_pct") or 0.0), 1),
+            "scenarios": clean_scens,
+        }
+    return None
+
+
 def _build_watchdog_chips(tools_used: List[Dict[str, Any]], active_symbol: Optional[str]) -> List[Dict[str, Any]]:
     """Deterministically builds up to 3 high-signal 1-click alert/watchdog chips from tool outputs."""
     chips: List[Dict[str, Any]] = []
@@ -1179,6 +1219,7 @@ def run_copilot_chat(
             clean_reply, followups = _extract_and_clean_followups(raw_text, tools_used, user_msg, active_symbol)
             watchdog_chips = _build_watchdog_chips(tools_used, active_symbol)
             dcf_widget = _extract_dcf_widget(tools_used)
+            rev_dcf_widget = _extract_rev_dcf_widget(tools_used)
             groundedness = verify_reply_groundedness(clean_reply, tools_used)
             return {
                 "status": "success",
@@ -1187,6 +1228,7 @@ def run_copilot_chat(
                 "followups": followups,
                 "watchdog_chips": watchdog_chips,
                 "dcf_widget": dcf_widget,
+                "rev_dcf_widget": rev_dcf_widget,
                 "groundedness": groundedness,
                 "steps": step,
                 "thinking_mode": norm_mode,
@@ -1225,6 +1267,7 @@ def run_copilot_chat(
                         "followups": followups,
                         "watchdog_chips": _build_watchdog_chips(tools_used, active_symbol),
                         "dcf_widget": _extract_dcf_widget(tools_used),
+                        "rev_dcf_widget": _extract_rev_dcf_widget(tools_used),
                         "groundedness": verify_reply_groundedness(clean_reply, tools_used),
                         "steps": max_steps,
                         "thinking_mode": norm_mode,

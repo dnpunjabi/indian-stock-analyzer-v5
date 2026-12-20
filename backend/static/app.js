@@ -61556,6 +61556,236 @@ window.activeValuationData = null;
 window.activeValuationSymbol = null;
 let isValuationSpeaking = false;
 
+window._aqRevDcfState = window._aqRevDcfState || {};
+
+function _aqRevDcfCalc(cmp, eps, growthPct, exitPe) {
+    const g = Number(growthPct) / 100;
+    const pe = Number(exitPe);
+    const y5Eps = eps * Math.pow(1 + g, 5);
+    const y5Price = y5Eps * pe;
+    const totalPct = cmp > 0 ? ((y5Price - cmp) / cmp) * 100 : 0;
+    const cagrPct = (cmp > 0 && y5Price > 0) ? (Math.pow(y5Price / cmp, 1 / 5) - 1) * 100 : 0;
+    // Growth needed to earn 12% annual return at chosen Exit P/E and Entry Price
+    const impliedGrowth = (cmp > 0 && eps > 0 && pe > 0)
+        ? (Math.pow((cmp * Math.pow(1.12, 5)) / (eps * pe), 1 / 5) - 1) * 100
+        : 0;
+    return { y5Eps, y5Price, totalPct, cagrPct, impliedGrowth };
+}
+
+window.aqBuildReverseDcfSandboxHtml = function(data, uid, opts) {
+    opts = opts || {};
+    const sym = String((data && data.symbol) || '').trim().toUpperCase().replace('.NS', '').replace('.BO', '');
+    const cmp0 = Number((data && (data.cmp || data.current_price)) || 0);
+    let eps0 = Number((data && data.trailing_eps) || 0);
+    if (eps0 <= 0 && cmp0 > 0 && Number((data && data.current_pe) || 0) > 0) {
+        eps0 = cmp0 / Number(data.current_pe);
+    }
+    if (cmp0 <= 0 || eps0 <= 0) return '';
+
+    const sc = (data && data.scenarios) || {};
+    const presets = {
+        bear: {
+            growth: Number(((sc.bear || {}).growth_pct) || 10),
+            pe: Number(((sc.bear || {}).exit_pe) || 22)
+        },
+        base: {
+            growth: Number(((sc.base || {}).growth_pct) || 15),
+            pe: Number(((sc.base || {}).exit_pe) || 30)
+        },
+        bull: {
+            growth: Number(((sc.bull || {}).growth_pct) || 22),
+            pe: Number(((sc.bull || {}).exit_pe) || 40)
+        }
+    };
+
+    const existing = window._aqRevDcfState[uid];
+    const sameStock = existing && existing.symbol === sym && Math.abs(existing.baseCmp - cmp0) < 0.01;
+    const st = sameStock ? existing : {
+        symbol: sym,
+        baseCmp: cmp0,
+        eps: eps0,
+        presets,
+        preset: 'base',
+        cmp: cmp0,
+        growth: Math.max(0, Math.min(40, presets.base.growth)),
+        pe: Math.max(5, Math.min(80, presets.base.pe))
+    };
+    window._aqRevDcfState[uid] = st;
+
+    const r = _aqRevDcfCalc(st.cmp, st.eps, st.growth, st.pe);
+    const cagrCls = r.cagrPct >= 12 ? 'aq-rdcf-pos' : (r.cagrPct >= 0 ? 'aq-rdcf-warn' : 'aq-rdcf-neg');
+    const upCls = r.totalPct >= 0 ? 'aq-rdcf-pos' : 'aq-rdcf-neg';
+    const upSign = r.totalPct >= 0 ? '+' : '';
+    const cagrSign = r.cagrPct >= 0 ? '+' : '';
+    const impSign = r.impliedGrowth >= 0 ? '+' : '';
+    const compactCls = opts.compact ? ' aq-rdcf-compact' : '';
+    const pFmt = (v) => Number(v || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+    return `<div class="aq-rdcf-card${compactCls}" id="aq-rdcf-${uid}">
+        <div class="aq-rdcf-hdr">
+            <div class="aq-rdcf-title-grp">
+                <span class="aq-rdcf-title">🎛️ Reverse DCF Sandbox${sym ? ' · ' + sym : ''}</span>
+                <span class="aq-rdcf-eps-pill" title="Reported Trailing 12-Month EPS">TTM EPS ₹${pFmt(st.eps)}</span>
+            </div>
+            <div class="aq-rdcf-actions">
+                <button type="button" class="aq-rdcf-btn aq-rdcf-copy" onclick="window.aqRevDcfCopy('${uid}')">Copy</button>
+                <button type="button" class="aq-rdcf-btn" onclick="window.aqRevDcfReset('${uid}')">Reset</button>
+            </div>
+        </div>
+        <div class="aq-rdcf-top-row">
+            <div class="aq-rdcf-field">
+                <span class="aq-rdcf-lbl">Scenario Preset</span>
+                <div class="aq-rdcf-presets">
+                    <button type="button" class="aq-rdcf-preset${st.preset === 'bear' ? ' active' : ''}" data-preset="bear" onclick="window.aqRevDcfSetPreset('${uid}','bear')">Bear</button>
+                    <button type="button" class="aq-rdcf-preset${st.preset === 'base' ? ' active' : ''}" data-preset="base" onclick="window.aqRevDcfSetPreset('${uid}','base')">Base</button>
+                    <button type="button" class="aq-rdcf-preset${st.preset === 'bull' ? ' active' : ''}" data-preset="bull" onclick="window.aqRevDcfSetPreset('${uid}','bull')">Bull</button>
+                </div>
+            </div>
+            <div class="aq-rdcf-field">
+                <span class="aq-rdcf-lbl"><span>Entry / What-If Price</span><span style="opacity:0.75;">CMP ₹${pFmt(st.baseCmp)}</span></span>
+                <div class="aq-rdcf-stepper">
+                    <button type="button" class="aq-rdcf-step-btn" onclick="window.aqRevDcfStepPrice('${uid}', -1)" aria-label="Decrease price">−</button>
+                    <div class="aq-rdcf-price-wrap">
+                        <span class="aq-rdcf-rupee">₹</span>
+                        <input type="number" step="any" min="1" class="aq-rdcf-price-inp" id="aq-rdcf-price-${uid}" value="${st.cmp.toFixed(2)}" oninput="window.aqRevDcfUpdate('${uid}', true)" />
+                    </div>
+                    <button type="button" class="aq-rdcf-step-btn" onclick="window.aqRevDcfStepPrice('${uid}', 1)" aria-label="Increase price">+</button>
+                </div>
+            </div>
+        </div>
+        <div class="aq-rdcf-sliders">
+            <div class="aq-rdcf-slider-row">
+                <div class="aq-rdcf-slider-hdr">
+                    <span>Annual EPS Growth (5Y)</span>
+                    <span class="aq-rdcf-slider-val" id="aq-rdcf-gval-${uid}">${st.growth.toFixed(1)}%</span>
+                </div>
+                <input type="range" class="aq-rdcf-range" id="aq-rdcf-gr-${uid}" min="0" max="40" step="0.5" value="${st.growth}" oninput="window.aqRevDcfUpdate('${uid}')" />
+            </div>
+            <div class="aq-rdcf-slider-row">
+                <div class="aq-rdcf-slider-hdr">
+                    <span>Year-5 Exit P/E Multiple</span>
+                    <span class="aq-rdcf-slider-val" id="aq-rdcf-pval-${uid}">${st.pe.toFixed(1)}x</span>
+                </div>
+                <input type="range" class="aq-rdcf-range" id="aq-rdcf-pr-${uid}" min="5" max="80" step="0.5" value="${st.pe}" oninput="window.aqRevDcfUpdate('${uid}')" />
+            </div>
+        </div>
+        <div class="aq-rdcf-outputs">
+            <div class="aq-rdcf-out-tile primary">
+                <span class="aq-rdcf-out-k">Projected Y5 Price</span>
+                <span class="aq-rdcf-out-v" id="aq-rdcf-y5p-${uid}">₹${pFmt(r.y5Price)}</span>
+                <span class="aq-rdcf-out-sub ${upCls}" id="aq-rdcf-up-${uid}">${upSign}${r.totalPct.toFixed(1)}% total</span>
+            </div>
+            <div class="aq-rdcf-out-tile">
+                <span class="aq-rdcf-out-k">Y5 Projected EPS</span>
+                <span class="aq-rdcf-out-v" id="aq-rdcf-y5e-${uid}">₹${pFmt(r.y5Eps)}</span>
+                <span class="aq-rdcf-out-sub">from ₹${pFmt(st.eps)}</span>
+            </div>
+            <div class="aq-rdcf-out-tile">
+                <span class="aq-rdcf-out-k">5Y Expected CAGR</span>
+                <span class="aq-rdcf-out-v ${cagrCls}" id="aq-rdcf-cagr-${uid}">${cagrSign}${r.cagrPct.toFixed(1)}%</span>
+                <span class="aq-rdcf-out-sub">per year</span>
+            </div>
+            <div class="aq-rdcf-out-tile">
+                <span class="aq-rdcf-out-k">Req. Growth (12%)</span>
+                <span class="aq-rdcf-out-v" id="aq-rdcf-imp-${uid}">${impSign}${r.impliedGrowth.toFixed(1)}%</span>
+                <span class="aq-rdcf-out-sub">for 12% CAGR</span>
+            </div>
+        </div>
+    </div>`;
+};
+
+window.aqMountReverseDcfSandbox = function(containerEl, data, uid, opts) {
+    if (!containerEl) return;
+    const html = window.aqBuildReverseDcfSandboxHtml(data, uid, opts);
+    containerEl.innerHTML = html;
+    containerEl.style.display = html ? 'block' : 'none';
+};
+
+window.aqRevDcfUpdate = function(uid, keepPreset) {
+    const st = window._aqRevDcfState[uid];
+    if (!st) return;
+    const pInp = document.getElementById(`aq-rdcf-price-${uid}`);
+    const gEl = document.getElementById(`aq-rdcf-gr-${uid}`);
+    const peEl = document.getElementById(`aq-rdcf-pr-${uid}`);
+    if (!gEl || !peEl) return;
+
+    const pVal = pInp ? parseFloat(pInp.value) : st.cmp;
+    if (isFinite(pVal) && pVal > 0) st.cmp = pVal;
+    st.growth = parseFloat(gEl.value);
+    st.pe = parseFloat(peEl.value);
+    if (!keepPreset) {
+        st.preset = 'custom';
+        const card = document.getElementById(`aq-rdcf-${uid}`);
+        if (card) card.querySelectorAll('.aq-rdcf-preset').forEach(b => b.classList.remove('active'));
+    }
+
+    const r = _aqRevDcfCalc(st.cmp, st.eps, st.growth, st.pe);
+    const pFmt = (v) => Number(v || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const setText = (id, txt, cls) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.textContent = txt;
+        if (cls !== undefined) el.className = cls;
+    };
+    setText(`aq-rdcf-gval-${uid}`, `${st.growth.toFixed(1)}%`);
+    setText(`aq-rdcf-pval-${uid}`, `${st.pe.toFixed(1)}x`);
+    setText(`aq-rdcf-y5p-${uid}`, `₹${pFmt(r.y5Price)}`);
+    setText(`aq-rdcf-up-${uid}`, `${r.totalPct >= 0 ? '+' : ''}${r.totalPct.toFixed(1)}% total`, `aq-rdcf-out-sub ${r.totalPct >= 0 ? 'aq-rdcf-pos' : 'aq-rdcf-neg'}`);
+    setText(`aq-rdcf-y5e-${uid}`, `₹${pFmt(r.y5Eps)}`);
+    const cagrCls = r.cagrPct >= 12 ? 'aq-rdcf-pos' : (r.cagrPct >= 0 ? 'aq-rdcf-warn' : 'aq-rdcf-neg');
+    setText(`aq-rdcf-cagr-${uid}`, `${r.cagrPct >= 0 ? '+' : ''}${r.cagrPct.toFixed(1)}%`, `aq-rdcf-out-v ${cagrCls}`);
+    setText(`aq-rdcf-imp-${uid}`, `${r.impliedGrowth >= 0 ? '+' : ''}${r.impliedGrowth.toFixed(1)}%`);
+};
+
+window.aqRevDcfSetPreset = function(uid, presetKey) {
+    const st = window._aqRevDcfState[uid];
+    if (!st || !st.presets[presetKey]) return;
+    st.preset = presetKey;
+    st.growth = Math.max(0, Math.min(40, st.presets[presetKey].growth));
+    st.pe = Math.max(5, Math.min(80, st.presets[presetKey].pe));
+    const gEl = document.getElementById(`aq-rdcf-gr-${uid}`);
+    const peEl = document.getElementById(`aq-rdcf-pr-${uid}`);
+    if (gEl) gEl.value = st.growth;
+    if (peEl) peEl.value = st.pe;
+    const card = document.getElementById(`aq-rdcf-${uid}`);
+    if (card) card.querySelectorAll('.aq-rdcf-preset').forEach(b => b.classList.toggle('active', b.getAttribute('data-preset') === presetKey));
+    window.aqRevDcfUpdate(uid, true);
+};
+
+window.aqRevDcfStepPrice = function(uid, dir) {
+    const st = window._aqRevDcfState[uid];
+    if (!st) return;
+    // Smart step: ~2% of base CMP rounded nicely (min ₹1)
+    const step = Math.max(1, Math.round(st.baseCmp * 0.02));
+    st.cmp = Math.max(1, Math.round((st.cmp + dir * step) * 100) / 100);
+    const pInp = document.getElementById(`aq-rdcf-price-${uid}`);
+    if (pInp) pInp.value = st.cmp.toFixed(2);
+    window.aqRevDcfUpdate(uid, true);
+};
+
+window.aqRevDcfReset = function(uid) {
+    const st = window._aqRevDcfState[uid];
+    if (!st) return;
+    st.cmp = st.baseCmp;
+    const pInp = document.getElementById(`aq-rdcf-price-${uid}`);
+    if (pInp) pInp.value = st.baseCmp.toFixed(2);
+    window.aqRevDcfSetPreset(uid, 'base');
+};
+
+window.aqRevDcfCopy = function(uid) {
+    const st = window._aqRevDcfState[uid];
+    if (!st) return;
+    const r = _aqRevDcfCalc(st.cmp, st.eps, st.growth, st.pe);
+    const pFmt = (v) => Number(v || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const label = st.preset ? st.preset.toUpperCase() : 'CUSTOM';
+    const text = `${st.symbol || 'Stock'} Reverse DCF (${label}): Entry ₹${pFmt(st.cmp)} | TTM EPS ₹${pFmt(st.eps)} | ${st.growth.toFixed(1)}% EPS growth @ ${st.pe.toFixed(1)}x Exit P/E → Y5 EPS ₹${pFmt(r.y5Eps)}, Y5 Price ₹${pFmt(r.y5Price)} (${r.totalPct >= 0 ? '+' : ''}${r.totalPct.toFixed(1)}% | ${r.cagrPct >= 0 ? '+' : ''}${r.cagrPct.toFixed(1)}% CAGR)`;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(() => {
+            if (typeof showToast === 'function') showToast('📋 Reverse DCF scenario copied!', 'success');
+        }).catch(() => {});
+    }
+};
+
 window.loadCardValuationExpectations = async function(symbol) {
     if (!symbol) return;
     const cleanSym = String(symbol).trim().toUpperCase().replace('.NS', '').replace('.BO', '');
@@ -61609,6 +61839,10 @@ window.loadCardValuationExpectations = async function(symbol) {
                     <div style="margin-top:3px; padding-top:5px; border-top:1px dashed rgba(255,255,255,0.1); color: var(--text-primary); font-weight: 600;">⚖️ ${wt.dcf_cross_check || ''}</div>
                 `;
                 wtEl.style.display = 'flex';
+            }
+            const cardSandboxEl = document.getElementById('card-rev-dcf-sandbox');
+            if (cardSandboxEl && typeof window.aqMountReverseDcfSandbox === 'function') {
+                window.aqMountReverseDcfSandbox(cardSandboxEl, data, 'card', { compact: true });
             }
         }
 
@@ -61736,6 +61970,10 @@ window.openValuationExpectationsModal = async function(symbol, forceRefresh = fa
 
         // 3. Scenario Matrix
         const scTbody = document.getElementById('val-modal-scenario-tbody');
+        const modalSandboxEl = document.getElementById('val-modal-rev-dcf-sandbox');
+        if (modalSandboxEl && typeof window.aqMountReverseDcfSandbox === 'function') {
+            window.aqMountReverseDcfSandbox(modalSandboxEl, data, 'modal', { compact: false });
+        }
         if (scTbody && data.scenarios) {
             const sc = data.scenarios;
             const bearCagr = sc.bear?.cagr_pct ?? 0;
