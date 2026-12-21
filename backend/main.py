@@ -6882,10 +6882,17 @@ async def get_valuation_dcf_sliders_endpoint(symbol: str):
         from backend.pdf_generator import extract_tripartite_dcf_summary
         tri = await asyncio.to_thread(extract_tripartite_dcf_summary, clean_sym)
         si = tri.get("slider_inputs") if isinstance(tri, dict) else None
-        return {"symbol": clean_sym, "slider_inputs": si if isinstance(si, dict) else None}
+        mat = tri.get("sensitivity_matrix_4x4") if isinstance(tri, dict) else None
+        coc = tri.get("cost_of_capital") if isinstance(tri, dict) else None
+        return {
+            "symbol": clean_sym,
+            "slider_inputs": si if isinstance(si, dict) else None,
+            "sensitivity_matrix_4x4": mat if isinstance(mat, dict) else None,
+            "cost_of_capital": coc if isinstance(coc, dict) else None,
+        }
     except Exception as e:
         logger.warning(f"DCF slider inputs failed for {clean_sym}: {e}")
-        return {"symbol": clean_sym, "slider_inputs": None}
+        return {"symbol": clean_sym, "slider_inputs": None, "sensitivity_matrix_4x4": None, "cost_of_capital": None}
 
 
 @app.get("/api/psychology/intent-check")

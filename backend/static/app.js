@@ -11273,7 +11273,7 @@ function calculateClientSideDCF() {
         const mockOutstandingShares = mockMcap / currentPrice;
 
         let intrinsic = ev / mockOutstandingShares;
-        intrinsic = Math.max(Math.min(intrinsic, currentPrice * 3.0), currentPrice * 0.3);
+        intrinsic = Math.max(Math.min(intrinsic, currentPrice * 3.0), 0);
 
         if (isNaN(intrinsic)) {
             intrinsic = currentPrice * 1.1; // ultimate fallback
@@ -21693,7 +21693,7 @@ function renderDCFSensitivityMatrix(p) {
 
             const ev = sumPv + pvTermVal;
             let intrinsic = ev / mockOutstandingShares;
-            intrinsic = Math.max(Math.min(intrinsic, currentPrice * 3), currentPrice * 0.3);
+            intrinsic = Math.max(Math.min(intrinsic, currentPrice * 3), 0);
 
             const margin = ((intrinsic - currentPrice) / intrinsic) * 100.0;
 
@@ -61776,6 +61776,13 @@ function _aqEnsureFtblStyles() {
       [data-theme="light"] .aq-ftbl thead th.aq-base-col,[data-mode="light"] .aq-ftbl thead th.aq-base-col{background:rgba(14,165,233,0.14);}
       [data-theme="light"] .aq-ftbl tr.aq-hurdle-row td,[data-mode="light"] .aq-ftbl tr.aq-hurdle-row td{background:rgba(245,158,11,0.1);}
       [data-theme="light"] .aq-ftbl tr.aq-hurdle-row td.aq-mcol,[data-mode="light"] .aq-ftbl tr.aq-hurdle-row td.aq-mcol{background:#fef3c7;color:#b45309;}
+      .aq-em-cell-pos{background:rgba(16,185,129,0.14)!important;color:#34d399!important;}
+      .aq-em-cell-neu{background:rgba(245,158,11,0.12)!important;color:#fbbf24!important;}
+      .aq-em-cell-neg{background:rgba(239,68,68,0.12)!important;color:#f87171!important;}
+      .aq-em-base{outline:2px solid #38bdf8;outline-offset:-2px;font-weight:800!important;}
+      [data-theme="light"] .aq-em-cell-pos,[data-mode="light"] .aq-em-cell-pos{background:rgba(16,185,129,0.14)!important;color:#047857!important;}
+      [data-theme="light"] .aq-em-cell-neu,[data-mode="light"] .aq-em-cell-neu{background:rgba(245,158,11,0.14)!important;color:#b45309!important;}
+      [data-theme="light"] .aq-em-cell-neg,[data-mode="light"] .aq-em-cell-neg{background:rgba(239,68,68,0.11)!important;color:#b91c1c!important;}
     `;
     document.head.appendChild(st);
 }
@@ -61866,14 +61873,40 @@ window.aqSetFtblHorizon = function(uid, h) {
     if (sub) sub.textContent = `${st.h}Y Gordon Growth TV · Base FCF ₹${Math.round(st.w.base_fcf_cr || 0).toLocaleString('en-IN')} Cr`;
     if (sc) sc.innerHTML = _aqRenderFtblInner(st.w, st.h);
 };
-window.aqMountFcfScenarioTable = function(containerEl, w, uid) {
+window.aqBuildExitMultMatrixHtml = function(mat, cmp) {
+    if (!mat || !Array.isArray(mat.grid) || !mat.grid.length || !Array.isArray(mat.exit_mult_steps)) return '';
+    const metric = mat.exit_metric || 'EV/EBITDA';
+    const hdrs = mat.exit_mult_steps.map(m => `<th style="text-align:center;">${Number(m).toFixed(1)}x</th>`).join('');
+    const rows = mat.grid.map(row => {
+        const wLbl = `${Number(row.wacc_pct || 0).toFixed(1)}%${row.is_base_wacc ? ' <span style="font-size:9px;color:#38bdf8;font-weight:800;">BASE</span>' : ''}`;
+        const cells = (row.cells || []).map(c => {
+            const up = Number(c.upside_pct || 0);
+            const cls = up >= 10 ? 'aq-em-cell-pos' : (up <= -10 ? 'aq-em-cell-neg' : 'aq-em-cell-neu');
+            const baseCls = c.is_base_cell ? ' aq-em-base' : '';
+            const fv = Math.round(Number(c.fair_value || 0)).toLocaleString('en-IN');
+            return `<td class="${cls}${baseCls}" style="text-align:center;line-height:1.25;"><div>₹${fv}</div><div style="font-size:10px;opacity:0.9;font-weight:700;">${up >= 0 ? '+' : ''}${up.toFixed(1)}%</div></td>`;
+        }).join('');
+        return `<tr><td class="aq-mcol" style="min-width:92px;">${wLbl}</td>${cells}</tr>`;
+    }).join('');
+    return `<div class="aq-ftbl-card" style="margin-top:12px;">
+        <div class="aq-ftbl-hdr">
+            <div>
+                <span class="aq-ftbl-title">🎯 4×4 Exit Multiple Matrix (WACC × ${metric})</span>
+                <span class="aq-ftbl-sub">Market-anchored Fair Value &amp; % Upside / (Downside) vs CMP ₹${Math.round(Number(cmp || 0)).toLocaleString('en-IN')} · Highlighted cell = Base Case</span>
+            </div>
+        </div>
+        <div class="aq-ftbl-scroll"><table class="aq-ftbl"><thead><tr><th class="aq-mcol" style="min-width:92px;">WACC \\ Exit</th>${hdrs}</tr></thead><tbody>${rows}</tbody></table></div>
+    </div>`;
+};
+window.aqMountFcfScenarioTable = function(containerEl, w, uid, mat4x4) {
     if (!containerEl) return;
     const inner = w ? _aqRenderFtblInner(w, 5) : '';
-    if (!inner) { containerEl.innerHTML = ''; containerEl.style.display = 'none'; return; }
+    const matHtml = window.aqBuildExitMultMatrixHtml(mat4x4, w ? w.cmp : 0);
+    if (!inner && !matHtml) { containerEl.innerHTML = ''; containerEl.style.display = 'none'; return; }
     _aqEnsureFtblStyles();
-    window._aqFtblState[uid] = { w, h: 5 };
-    const tvPct = Number(w.tv_share_of_ev_pct || 0);
-    containerEl.innerHTML = `<div class="aq-ftbl-card">
+    if (w) window._aqFtblState[uid] = { w, h: 5 };
+    const tvPct = w ? Number(w.tv_share_of_ev_pct || 0) : 0;
+    const fcfCard = inner ? `<div class="aq-ftbl-card">
         <div class="aq-ftbl-hdr">
             <div>
                 <span class="aq-ftbl-title">📊 Bear / Base / Bull Forward FCF DCF</span>
@@ -61886,7 +61919,8 @@ window.aqMountFcfScenarioTable = function(containerEl, w, uid) {
         </div>
         ${w.is_lending_fin ? `<div style="margin-bottom:8px;padding:6px 10px;border-radius:7px;font-size:11px;font-weight:600;background:rgba(245,158,11,0.12);border:1px solid rgba(245,158,11,0.32);color:#fbbf24;">🏦 Lending stock — prefer P/B &amp; ROE alongside FCF DCF.</div>` : ''}
         <div class="aq-ftbl-scroll" id="aq-ftbl-scroll-${uid}">${inner}</div>
-    </div>`;
+    </div>` : '';
+    containerEl.innerHTML = fcfCard + matHtml;
     containerEl.style.display = 'block';
 };
 
@@ -62265,9 +62299,10 @@ window.openValuationExpectationsModal = async function(symbol, forceRefresh = fa
                 .then(payload => {
                     if (window.activeValuationSymbol !== cleanSym) return;
                     const si = payload && payload.slider_inputs;
-                    if (si && Number(si.shares_cr) > 0) {
-                        if (!Number(si.cmp) && Number(data.cmp)) si.cmp = Number(data.cmp);
-                        window.aqMountFcfScenarioTable(modalFcfEl, si, 'modal-fcf');
+                    const mat4x4 = payload && payload.sensitivity_matrix_4x4;
+                    if ((si && Number(si.shares_cr) > 0) || mat4x4) {
+                        if (si && !Number(si.cmp) && Number(data.cmp)) si.cmp = Number(data.cmp);
+                        window.aqMountFcfScenarioTable(modalFcfEl, si, 'modal-fcf', mat4x4);
                     }
                 })
                 .catch(() => {});
