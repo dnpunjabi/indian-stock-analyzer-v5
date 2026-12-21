@@ -61959,6 +61959,49 @@ window.openValuationExpectationsModal = async function(symbol, forceRefresh = fa
             cfoDetailsEl.textContent = `5Y Cumulative PAT: ₹${(data.cash_realization?.cumulative_pat_cr || 0).toLocaleString('en-IN')} Cr vs CFO: ₹${(data.cash_realization?.cumulative_cfo_cr || 0).toLocaleString('en-IN')} Cr`;
         }
         if (cfoSummaryEl) cfoSummaryEl.textContent = data.cash_realization?.summary || '';
+        const cfoCaveatEl = document.getElementById('val-modal-cfo-caveat');
+        if (cfoCaveatEl) {
+            const cRatio = Number(data.cash_realization?.conversion_ratio_pct ?? 100);
+            if (cRatio > 125) {
+                cfoCaveatEl.textContent = `⚠️ Elevated Cash Conversion (${cRatio.toFixed(0)}% of PAT): likely boosted by working-capital inflows. Normalizing FCF downward would raise the required growth hurdle.`;
+                cfoCaveatEl.style.cssText = 'display:block; margin-top:8px; padding:8px 11px; border-radius:8px; font-size:11.5px; line-height:1.4; font-weight:600; background:rgba(245,158,11,0.12); border:1px solid rgba(245,158,11,0.38); color:#fbbf24;';
+            } else if (cRatio < 70 && cRatio > 0) {
+                cfoCaveatEl.textContent = `⚠️ Weak Cash Conversion (${cRatio.toFixed(0)}% of PAT): reported profit is not fully turning into cash. Treat DCF fair value conservatively.`;
+                cfoCaveatEl.style.cssText = 'display:block; margin-top:8px; padding:8px 11px; border-radius:8px; font-size:11.5px; line-height:1.4; font-weight:600; background:rgba(239,68,68,0.12); border:1px solid rgba(239,68,68,0.38); color:#f87171;';
+            } else {
+                cfoCaveatEl.style.display = 'none';
+            }
+        }
+
+        // 4-Bar Valuation Scenarios Chart (Bear | CMP | Base | Bull)
+        const scChartEl = document.getElementById('val-modal-scenario-chart');
+        if (scChartEl && data.scenarios) {
+            const bars = [
+                { label: 'Bear Case', val: Number(data.scenarios.bear?.future_price || 0), color: '#f87171', grad: 'linear-gradient(180deg,#f87171,#dc2626)' },
+                { label: 'Current Price', val: Number(data.cmp || 0), color: '#e2e8f0', grad: 'linear-gradient(180deg,#94a3b8,#475569)' },
+                { label: 'Base Case', val: Number(data.scenarios.base?.future_price || 0), color: '#38bdf8', grad: 'linear-gradient(180deg,#38bdf8,#0284c7)' },
+                { label: 'Bull Case', val: Number(data.scenarios.bull?.future_price || 0), color: '#34d399', grad: 'linear-gradient(180deg,#34d399,#059669)' }
+            ];
+            const maxBar = Math.max(...bars.map(b => b.val), 1);
+            const fmtBar = (v) => `₹${Math.round(v).toLocaleString('en-IN')}`;
+            scChartEl.innerHTML = `
+                <div style="background: var(--bg-card-sub, rgba(15,23,42,0.55)); border: 1px solid var(--border-glass, rgba(255,255,255,0.1)); border-radius: 12px; padding: 14px 16px;">
+                    <div style="font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-secondary, #94a3b8); margin-bottom: 12px;">
+                        📊 Valuation Scenarios vs Current Market Price (5Y Target)
+                    </div>
+                    <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; align-items: end; height: 150px; padding-top: 22px;">
+                        ${bars.map(b => {
+                            const hPct = Math.max(8, Math.round((b.val / maxBar) * 100));
+                            return `<div style="display:flex; flex-direction:column; align-items:center; justify-content:flex-end; height:100%; gap:5px; min-width:0;">
+                                <span style="font-family:'Outfit',sans-serif; font-size:12px; font-weight:800; color:${b.color}; white-space:nowrap;">${fmtBar(b.val)}</span>
+                                <div style="width:72%; max-width:68px; height:${hPct}%; background:${b.grad}; border-radius:8px 8px 3px 3px; box-shadow:0 4px 14px rgba(0,0,0,0.25); transition:height 0.3s ease;"></div>
+                                <span style="font-size:10.5px; font-weight:700; color:var(--text-muted,#94a3b8); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:100%;">${b.label}</span>
+                            </div>`;
+                        }).join('')}
+                    </div>
+                </div>`;
+            scChartEl.style.display = 'block';
+        }
 
         // 2. Reverse DCF Implied vs Historical Growth
         const impliedRateEl = document.getElementById('val-modal-implied-rate');

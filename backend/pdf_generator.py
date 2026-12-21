@@ -4538,6 +4538,7 @@ def extract_tripartite_dcf_summary(
         "ev_to_equity_bridge": {
             "pv_5y_cr": round(pv_5y_val, 1),
             "pv_tv_cr": round(pv_tv_base, 1),
+            "tv_share_of_ev_pct": round((pv_tv_base / ev_val) * 100.0, 1) if ev_val > 0 else 0.0,
             "enterprise_value_cr": round(ev_val, 1),
             "capital_basis": cap_basis,
             "net_debt_cr": round(borrowings - investments, 1),
@@ -4554,6 +4555,7 @@ def extract_tripartite_dcf_summary(
             "cmp": round(cmp_val, 2),
             "pv_fcf_0": [round(float(v), 2) for v in pv_fcf_vals[:5]],
             "pv_tv_0": round(float(pv_tv_base), 2),
+            "tv_share_of_ev_pct": round((pv_tv_base / ev_val) * 100.0, 1) if ev_val > 0 else 0.0,
             "growth_pct": round(growth_rate * 100.0, 2),
             "wacc_pct": round(wacc, 2),
             "exit_mult": round(base_exit_mult, 2),

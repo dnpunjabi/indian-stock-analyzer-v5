@@ -1275,6 +1275,14 @@
               <span class="aq-cp-dcf-fv" id="${prefix}-dcf-fv-${idx}">₹${Math.round(calc.fairValue).toLocaleString("en-IN")}</span>
               <span class="aq-cp-dcf-mos ${mosCls}" id="${prefix}-dcf-mos-${idx}">${mosSign}${calc.mosPct.toFixed(1)}% MoS</span>
               ${dcfW.cmp ? `<span class="aq-cp-dcf-cmp">CMP ₹${Number(dcfW.cmp).toLocaleString("en-IN")} · Exit ${Number(dcfW.exit_mult).toFixed(1)}x ${escHtml(dcfW.exit_metric || "EV/EBITDA")}</span>` : ""}
+              ${(() => {
+                const tvPct = Number(dcfW.tv_share_of_ev_pct || 0) || (() => {
+                  const pvf = Array.isArray(dcfW.pv_fcf_0) ? dcfW.pv_fcf_0.reduce((a, b) => a + Number(b || 0), 0) : 0;
+                  const pvt = Number(dcfW.pv_tv_0 || 0);
+                  return (pvf + pvt) > 0 ? (pvt / (pvf + pvt)) * 100 : 0;
+                })();
+                return tvPct > 0 ? `<span class="aq-cp-dcf-cmp" style="${tvPct >= 75 ? 'color:#fbbf24;font-weight:700;' : ''}" title="Share of Enterprise Value driven by Terminal Value">Terminal Value: ${tvPct.toFixed(0)}% of EV</span>` : "";
+              })()}
             </div>
             <div class="aq-cp-dcf-sliders">
               <div class="aq-cp-dcf-row">
