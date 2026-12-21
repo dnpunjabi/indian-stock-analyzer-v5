@@ -278,6 +278,8 @@ def get_dcf_valuation(
             pass
 
         mos_pct = round(((iv - cmp_val) / iv) * 100.0, 2) if (iv > 0 and cmp_val > 0) else 0.0
+        upside_vs_cmp_pct = round(((iv - cmp_val) / cmp_val) * 100.0, 2) if (iv > 0 and cmp_val > 0) else 0.0
+        tv_share_pct = round(float(bridge.get("tv_share_of_ev_pct") or 0.0), 1)
         cross_check = _build_dcf_reverse_dcf_relationship(
             cmp_val=cmp_val,
             pe_val=pe_val,
@@ -295,6 +297,8 @@ def get_dcf_valuation(
             "current_pe": pe_val,
             "intrinsic_value": iv,
             "margin_of_safety_pct": mos_pct,
+            "upside_downside_vs_cmp_pct": upside_vs_cmp_pct,
+            "tv_share_of_ev_pct": tv_share_pct,
             "wacc_pct": wacc_pct,
             "valuation_rating": dcf_rating,
             "overrides_applied": {
