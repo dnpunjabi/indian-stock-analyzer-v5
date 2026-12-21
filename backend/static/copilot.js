@@ -549,6 +549,43 @@
       [data-theme="light"] .aq-cp-dcf-card,[data-mode="light"] .aq-cp-dcf-card{background:#f8fafc;border-color:#cbd5e1;}
       [data-theme="light"] .aq-cp-dcf-fv,[data-mode="light"] .aq-cp-dcf-fv{color:#0f172a;}
       [data-theme="light"] .aq-cp-dcf-lbl,[data-mode="light"] .aq-cp-dcf-lbl{color:#334155;}
+      .aq-cp-ftbl-wrap{margin-top:12px;padding-top:10px;border-top:1px solid rgba(148,163,184,0.18);}
+      .aq-cp-ftbl-hdr{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;flex-wrap:wrap;}
+      .aq-cp-ftbl-title{font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:0.04em;color:#e2e8f0;}
+      .aq-cp-ftbl-sub{display:block;font-size:10px;font-weight:500;color:#94a3b8;text-transform:none;letter-spacing:0;margin-top:1px;}
+      .aq-cp-ftbl-seg{display:inline-flex;background:rgba(15,23,42,0.65);border:1px solid rgba(148,163,184,0.28);border-radius:8px;padding:2px;gap:2px;}
+      .aq-cp-ftbl-hbtn{border:none;border-radius:6px;padding:4px 10px;font-size:10.5px;font-weight:800;cursor:pointer;background:transparent;color:#94a3b8;transition:background .15s,color .15s;min-width:44px;line-height:1.2;}
+      .aq-cp-ftbl-hbtn.active{background:#38bdf8;color:#0f172a;}
+      .aq-cp-ftbl-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch;border:1px solid rgba(148,163,184,0.18);border-radius:10px;background:rgba(15,23,42,0.42);}
+      .aq-cp-ftbl{width:100%;border-collapse:collapse;font-size:11px;min-width:360px;}
+      .aq-cp-ftbl th,.aq-cp-ftbl td{padding:7px 8px;border-bottom:1px solid rgba(148,163,184,0.12);white-space:nowrap;font-variant-numeric:tabular-nums;}
+      .aq-cp-ftbl thead th{background:rgba(15,23,42,0.88);font-size:10.5px;font-weight:800;text-align:right;letter-spacing:0.02em;}
+      .aq-cp-ftbl .aq-mcol{position:sticky;left:0;z-index:2;text-align:left;font-weight:600;color:#cbd5e1;background:#0f172a;min-width:128px;max-width:152px;white-space:normal;line-height:1.25;border-right:1px solid rgba(148,163,184,0.14);}
+      .aq-cp-ftbl thead th.aq-mcol{z-index:3;color:#94a3b8;font-size:10px;text-transform:uppercase;letter-spacing:0.04em;}
+      .aq-cp-ftbl td{text-align:right;color:#e2e8f0;}
+      .aq-cp-ftbl td.aq-base-col,.aq-cp-ftbl th.aq-base-col{background:rgba(56,189,248,0.08);}
+      .aq-cp-ftbl thead th.aq-base-col{background:rgba(14,116,144,0.22);}
+      .aq-cp-ftbl tr.aq-grp-sep td,.aq-cp-ftbl tr.aq-grp-sep th{border-top:1px solid rgba(148,163,184,0.28);}
+      .aq-cp-ftbl tr.aq-iv-row td{font-size:11.5px;font-weight:800;}
+      .aq-cp-ftbl tr.aq-hurdle-row td{background:rgba(245,158,11,0.08);border-bottom:none;}
+      .aq-cp-ftbl tr.aq-hurdle-row td.aq-mcol{background:#1c1917;color:#fbbf24;font-weight:700;}
+      .aq-cp-ftbl-pill{display:inline-block;padding:2px 6px;border-radius:999px;font-size:10.5px;font-weight:800;}
+      .aq-cp-ftbl-pill.pos{background:rgba(16,185,129,0.16);color:#34d399;}
+      .aq-cp-ftbl-pill.neg{background:rgba(239,68,68,0.16);color:#f87171;}
+      [data-theme="light"] .aq-cp-ftbl-title,[data-mode="light"] .aq-cp-ftbl-title{color:#0f172a;}
+      [data-theme="light"] .aq-cp-ftbl-sub,[data-mode="light"] .aq-cp-ftbl-sub{color:#64748b;}
+      [data-theme="light"] .aq-cp-ftbl-seg,[data-mode="light"] .aq-cp-ftbl-seg{background:#e2e8f0;border-color:#cbd5e1;}
+      [data-theme="light"] .aq-cp-ftbl-hbtn,[data-mode="light"] .aq-cp-ftbl-hbtn{color:#475569;}
+      [data-theme="light"] .aq-cp-ftbl-hbtn.active,[data-mode="light"] .aq-cp-ftbl-hbtn.active{background:#0284c7;color:#fff;}
+      [data-theme="light"] .aq-cp-ftbl-scroll,[data-mode="light"] .aq-cp-ftbl-scroll{background:#ffffff;border-color:#cbd5e1;}
+      [data-theme="light"] .aq-cp-ftbl thead th,[data-mode="light"] .aq-cp-ftbl thead th{background:#f1f5f9;}
+      [data-theme="light"] .aq-cp-ftbl .aq-mcol,[data-mode="light"] .aq-cp-ftbl .aq-mcol{background:#ffffff;color:#334155;border-right-color:#e2e8f0;}
+      [data-theme="light"] .aq-cp-ftbl thead th.aq-mcol,[data-mode="light"] .aq-cp-ftbl thead th.aq-mcol{background:#f1f5f9;color:#64748b;}
+      [data-theme="light"] .aq-cp-ftbl td,[data-mode="light"] .aq-cp-ftbl td{color:#0f172a;border-bottom-color:#e2e8f0;}
+      [data-theme="light"] .aq-cp-ftbl td.aq-base-col,[data-mode="light"] .aq-cp-ftbl td.aq-base-col{background:rgba(14,165,233,0.08);}
+      [data-theme="light"] .aq-cp-ftbl thead th.aq-base-col,[data-mode="light"] .aq-cp-ftbl thead th.aq-base-col{background:rgba(14,165,233,0.14);}
+      [data-theme="light"] .aq-cp-ftbl tr.aq-hurdle-row td,[data-mode="light"] .aq-cp-ftbl tr.aq-hurdle-row td{background:rgba(245,158,11,0.1);}
+      [data-theme="light"] .aq-cp-ftbl tr.aq-hurdle-row td.aq-mcol,[data-mode="light"] .aq-cp-ftbl tr.aq-hurdle-row td.aq-mcol{background:#fef3c7;color:#b45309;}
       .aq-cp-tpl-card{position:relative;}
       .aq-cp-tpl-acts{position:absolute;top:6px;right:6px;display:inline-flex;gap:3px;}
       .aq-cp-tpl-act{background:rgba(15,23,42,0.55);border:1px solid rgba(148,163,184,0.28);color:#94a3b8;border-radius:6px;padding:1px 6px;font-size:11px;cursor:pointer;line-height:1.4;}
@@ -1263,9 +1300,11 @@
         const dcfWidgetHtml = dcfW ? (() => {
           const gCur = dcfW._cur_growth !== undefined ? Number(dcfW._cur_growth) : Number(dcfW.growth_pct || 12);
           const wCur = dcfW._cur_wacc !== undefined ? Number(dcfW._cur_wacc) : Number(dcfW.wacc_pct || 11.5);
+          const horizon = Number(dcfW._horizon) === 10 ? 10 : 5;
           const calc = computeLiveDcf(dcfW, gCur, wCur);
           const mosCls = calc.mosPct >= 0 ? "pos" : "neg";
           const mosSign = calc.mosPct >= 0 ? "+" : "";
+          const tblHtml = renderFcfScenarioTableHtml(dcfW, gCur, wCur, horizon);
           return `<div class="aq-cp-dcf-card">
             <div class="aq-cp-dcf-hdr">
               <span class="aq-cp-dcf-title">🎛️ Live What-If DCF · ${escHtml(dcfW.symbol || "")}</span>
@@ -1294,6 +1333,19 @@
                 <input type="range" class="aq-cp-dcf-range" id="${prefix}-dcf-wr-${idx}" min="7" max="18" step="0.25" value="${wCur}" oninput="window.aqCopilotSlideDcf(${idx}, '${prefix}')" />
               </div>
             </div>
+            ${tblHtml ? `<div class="aq-cp-ftbl-wrap">
+              <div class="aq-cp-ftbl-hdr">
+                <div>
+                  <span class="aq-cp-ftbl-title">Bear / Base / Bull FCF Comparison</span>
+                  <span class="aq-cp-ftbl-sub" id="${prefix}-dcf-hsub-${idx}">${horizon}-Year Gordon Growth · Syncs with sliders above</span>
+                </div>
+                <div class="aq-cp-ftbl-seg" role="group" aria-label="FCF Horizon">
+                  <button type="button" class="aq-cp-ftbl-hbtn${horizon === 5 ? " active" : ""}" id="${prefix}-dcf-h5-${idx}" onclick="window.aqCopilotSetDcfHorizon(${idx}, '${prefix}', 5)">5Y</button>
+                  <button type="button" class="aq-cp-ftbl-hbtn${horizon === 10 ? " active" : ""}" id="${prefix}-dcf-h10-${idx}" onclick="window.aqCopilotSetDcfHorizon(${idx}, '${prefix}', 10)">10Y</button>
+                </div>
+              </div>
+              <div class="aq-cp-ftbl-scroll" id="${prefix}-dcf-tbl-${idx}">${tblHtml}</div>
+            </div>` : ""}
           </div>`;
         })() : "";
 
@@ -3056,6 +3108,108 @@
     return { fairValue, mosPct };
   }
 
+  function computeGordonEv(fcf0, gPct, waccPct, tgPct, horizon) {
+    const g = gPct / 100.0;
+    const r = Math.max(waccPct / 100.0, (tgPct + 1.0) / 100.0);
+    const tg = tgPct / 100.0;
+    let pvFcf = 0;
+    let fcf = fcf0;
+    for (let t = 1; t <= horizon; t++) {
+      fcf = fcf * (1.0 + g);
+      pvFcf += fcf / Math.pow(1.0 + r, t);
+    }
+    const tv = (fcf * (1.0 + tg)) / (r - tg);
+    const pvTv = tv / Math.pow(1.0 + r, horizon);
+    return pvFcf + pvTv;
+  }
+
+  function solveImpliedFcfCagr(fcf0, targetEv, waccPct, tgPct, horizon) {
+    if (fcf0 <= 0 || targetEv <= 0) return null;
+    let lo = -25.0;
+    let hi = 60.0;
+    for (let i = 0; i < 40; i++) {
+      const mid = (lo + hi) / 2.0;
+      const ev = computeGordonEv(fcf0, mid, waccPct, tgPct, horizon);
+      if (ev < targetEv) lo = mid;
+      else hi = mid;
+    }
+    return (lo + hi) / 2.0;
+  }
+
+  function getBaseFcf0(w) {
+    const direct = Number(w.base_fcf_cr || 0);
+    if (direct > 0) return direct;
+    const pvFcf0 = Array.isArray(w.pv_fcf_0) ? w.pv_fcf_0 : [];
+    const p1 = Number(pvFcf0[0] || 0);
+    if (p1 <= 0) return 0;
+    const g0 = Number(w.growth_pct || 12) / 100.0;
+    const r0 = Number(w.wacc_pct || 11.5) / 100.0;
+    return (p1 * (1.0 + r0)) / Math.max(1.0 + g0, 0.01);
+  }
+
+  function renderFcfScenarioTableHtml(w, gPct, waccPct, horizon) {
+    const fcf0 = getBaseFcf0(w);
+    const shares = Math.max(Number(w.shares_cr || 0), 0);
+    const cmp = Number(w.cmp || 0);
+    if (fcf0 <= 0 || shares <= 0) return "";
+    const netCash = !!w.is_lending_fin ? 0 : Number(w.net_cash_cr || 0);
+    const baseTg = Math.min(Math.max(Number(w.terminal_growth_pct || 4.5), 2.5), 5.5);
+    const h = Number(horizon) === 10 ? 10 : 5;
+    const cases = [
+      { key: "bear", label: "Bear Case", color: "#f87171", g: Math.max(0, gPct - 5.0), w: Math.min(20, waccPct + 1.0), tg: Math.max(2.0, baseTg - 0.5) },
+      { key: "base", label: "Base Case", color: "#38bdf8", g: gPct, w: waccPct, tg: baseTg },
+      { key: "bull", label: "Bull Case", color: "#34d399", g: Math.min(40, gPct + 5.0), w: Math.max(7.0, waccPct - 1.0), tg: Math.min(6.0, baseTg + 0.5) },
+    ];
+    const targetEv = cmp > 0 ? Math.max(cmp * shares - netCash, 1) : 0;
+    const cols = cases.map((c) => {
+      const safeTg = Math.min(c.tg, c.w - 1.0);
+      const ev = computeGordonEv(fcf0, c.g, c.w, safeTg, h);
+      const eq = Math.max(ev + netCash, 0);
+      const iv = eq / shares;
+      const up = cmp > 0 ? ((iv - cmp) / cmp) * 100.0 : 0;
+      const imp = targetEv > 0 ? solveImpliedFcfCagr(fcf0, targetEv, c.w, safeTg, h) : null;
+      return { ...c, tg: safeTg, ev, eq, iv, up, imp };
+    });
+    const fmtCr = (v) => `₹${Math.round(v).toLocaleString("en-IN")} Cr`;
+    const fmtP = (v) => `₹${v.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    const bCls = (c) => (c.key === "base" ? ' class="aq-base-col"' : "");
+    return `<table class="aq-cp-ftbl">
+      <thead>
+        <tr>
+          <th class="aq-mcol">Metric / Assumption</th>
+          ${cols.map((c) => `<th${bCls(c)} style="color:${c.color};">${c.key === "bear" ? "🐻 " : c.key === "base" ? "⚖️ " : "🐂 "}${c.label}</th>`).join("")}
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td class="aq-mcol">Assumed ${h}Y FCF CAGR</td>${cols.map((c) => `<td${bCls(c)}>${c.g.toFixed(2)}%</td>`).join("")}</tr>
+        <tr><td class="aq-mcol">WACC (Discount Rate)</td>${cols.map((c) => `<td${bCls(c)}>${c.w.toFixed(1)}%</td>`).join("")}</tr>
+        <tr><td class="aq-mcol">Terminal Growth Rate</td>${cols.map((c) => `<td${bCls(c)}>${c.tg.toFixed(1)}%</td>`).join("")}</tr>
+        <tr class="aq-grp-sep"><td class="aq-mcol">Implied Enterprise Value</td>${cols.map((c) => `<td${bCls(c)}>${fmtCr(c.ev)}</td>`).join("")}</tr>
+        <tr><td class="aq-mcol">Implied Equity Value</td>${cols.map((c) => `<td${bCls(c)}>${fmtCr(c.eq)}</td>`).join("")}</tr>
+        <tr class="aq-iv-row"><td class="aq-mcol">Intrinsic Value / Share</td>${cols.map((c) => `<td${bCls(c)} style="color:${c.color};">${fmtP(c.iv)}</td>`).join("")}</tr>
+        <tr><td class="aq-mcol">Implied Upside / (Downside)</td>${cols.map((c) => `<td${bCls(c)}><span class="aq-cp-ftbl-pill ${c.up >= 0 ? "pos" : "neg"}">${c.up >= 0 ? "+" : ""}${c.up.toFixed(1)}%</span></td>`).join("")}</tr>
+        <tr class="aq-hurdle-row"><td class="aq-mcol">Reverse DCF Implied CAGR</td>${cols.map((c) => `<td${bCls(c)} style="font-weight:800;color:#d97706;">${c.imp !== null ? `${c.imp.toFixed(2)}%` : "—"}</td>`).join("")}</tr>
+      </tbody>
+    </table>`;
+  }
+
+  window.aqCopilotSetDcfHorizon = function (msgIdx, prefix, horizon) {
+    const m = state.messages[msgIdx];
+    const w = m && m.dcf_widget;
+    if (!w) return;
+    w._horizon = Number(horizon) === 10 ? 10 : 5;
+    const h5 = document.getElementById(`${prefix}-dcf-h5-${msgIdx}`);
+    const h10 = document.getElementById(`${prefix}-dcf-h10-${msgIdx}`);
+    const hSub = document.getElementById(`${prefix}-dcf-hsub-${msgIdx}`);
+    if (h5) h5.classList.toggle("active", w._horizon === 5);
+    if (h10) h10.classList.toggle("active", w._horizon === 10);
+    if (hSub) hSub.textContent = `${w._horizon}-Year Gordon Growth · Syncs with sliders above`;
+    const gCur = w._cur_growth !== undefined ? Number(w._cur_growth) : Number(w.growth_pct || 12);
+    const wCur = w._cur_wacc !== undefined ? Number(w._cur_wacc) : Number(w.wacc_pct || 11.5);
+    const tblEl = document.getElementById(`${prefix}-dcf-tbl-${msgIdx}`);
+    if (tblEl) tblEl.innerHTML = renderFcfScenarioTableHtml(w, gCur, wCur, w._horizon);
+  };
+
   window.aqCopilotSlideDcf = function (msgIdx, prefix) {
     const m = state.messages[msgIdx];
     const w = m && m.dcf_widget;
@@ -3072,6 +3226,7 @@
     const mosEl = document.getElementById(`${prefix}-dcf-mos-${msgIdx}`);
     const gValEl = document.getElementById(`${prefix}-dcf-gval-${msgIdx}`);
     const wValEl = document.getElementById(`${prefix}-dcf-wval-${msgIdx}`);
+    const tblEl = document.getElementById(`${prefix}-dcf-tbl-${msgIdx}`);
     if (fvEl) fvEl.textContent = `₹${Math.round(calc.fairValue).toLocaleString("en-IN")}`;
     if (mosEl) {
       const sign = calc.mosPct >= 0 ? "+" : "";
@@ -3080,6 +3235,7 @@
     }
     if (gValEl) gValEl.textContent = `${gPct.toFixed(1)}%`;
     if (wValEl) wValEl.textContent = `${waccPct.toFixed(2)}%`;
+    if (tblEl) tblEl.innerHTML = renderFcfScenarioTableHtml(w, gPct, waccPct, Number(w._horizon) === 10 ? 10 : 5);
   };
 
   window.aqCopilotResetDcf = function (msgIdx, prefix) {

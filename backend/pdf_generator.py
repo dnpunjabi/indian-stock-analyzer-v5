@@ -4558,6 +4558,8 @@ def extract_tripartite_dcf_summary(
             "tv_share_of_ev_pct": round((pv_tv_base / ev_val) * 100.0, 1) if ev_val > 0 else 0.0,
             "growth_pct": round(growth_rate * 100.0, 2),
             "wacc_pct": round(wacc, 2),
+            "terminal_growth_pct": 4.5,
+            "base_fcf_cr": round(float(fcf_vals[0]) / max(1.0 + growth_rate, 0.01), 2) if fcf_vals else 0.0,
             "exit_mult": round(base_exit_mult, 2),
             "exit_metric": exit_metric,
             "net_cash_cr": round(0.0 if is_lending_fin else (investments - borrowings), 2),
