@@ -61825,6 +61825,23 @@ function _aqRenderFtblInner(w, h) {
     const bCls = c => c.key === 'base' ? ' class="aq-base-col"' : '';
     const fCr = v => '₹' + Math.round(v).toLocaleString('en-IN') + ' Cr';
     const fP = v => '₹' + v.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const gordonBaseIv = cases[1].iv;
+    const exitBaseFv = Number(w.base_fair_value || 0);
+    const readBothHtml = (cmp > 0 && exitBaseFv > 0 && gordonBaseIv > 0) ? (() => {
+        const lo = Math.min(gordonBaseIv, exitBaseFv);
+        const hi = Math.max(gordonBaseIv, exitBaseFv);
+        const verdict = cmp < lo
+            ? `<span style="color:#10b981;font-weight:700;">🟢 CMP (₹${Math.round(cmp).toLocaleString('en-IN')}) is below both</span> — undervalued on both cash flow and market multiple.`
+            : (cmp > hi
+                ? `<span style="color:#ef4444;font-weight:700;">🔴 CMP (₹${Math.round(cmp).toLocaleString('en-IN')}) is above both</span> — stretched under both methods (Aligned Bearish).`
+                : `<span style="color:#d97706;font-weight:700;">🟡 CMP (₹${Math.round(cmp).toLocaleString('en-IN')}) sits between both</span> — fair only if the quality exit multiple holds.`);
+        return `<div style="padding:9px 11px;border-top:1px solid rgba(148,163,184,0.22);font-size:11.5px;line-height:1.45;background:rgba(148,163,184,0.06);">
+            <div style="font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:0.04em;opacity:0.75;margin-bottom:3px;">How to Read Both Together</div>
+            <div>• <strong>Gordon Growth (${h}Y): ₹${Math.round(gordonBaseIv).toLocaleString('en-IN')}</strong> — conservative pure cash-flow floor (no premium multiple).</div>
+            <div>• <strong>Exit Multiple (Base): ₹${Math.round(exitBaseFv).toLocaleString('en-IN')}</strong> — market-anchored fair value (assumes quality multiple holds).</div>
+            <div>• ${verdict}</div>
+        </div>`;
+    })() : '';
     return `<table class="aq-ftbl"><thead><tr><th class="aq-mcol">Metric / Assumption</th>${cases.map(c => `<th${bCls(c)} style="color:${c.color};">${c.label}</th>`).join('')}</tr></thead><tbody>
         <tr><td class="aq-mcol">Assumed ${h}Y FCF CAGR</td>${cases.map(c => `<td${bCls(c)}>${c.g.toFixed(2)}%</td>`).join('')}</tr>
         <tr><td class="aq-mcol">WACC (Discount Rate)</td>${cases.map(c => `<td${bCls(c)}>${c.w.toFixed(1)}%</td>`).join('')}</tr>
@@ -61834,7 +61851,7 @@ function _aqRenderFtblInner(w, h) {
         <tr class="aq-iv-row"><td class="aq-mcol">Intrinsic Value / Share</td>${cases.map(c => `<td${bCls(c)} style="color:${c.color};">${fP(c.iv)}</td>`).join('')}</tr>
         <tr><td class="aq-mcol">Implied Upside / (Downside)</td>${cases.map(c => `<td${bCls(c)}><span class="aq-ftbl-pill ${c.up >= 0 ? 'pos' : 'neg'}">${c.up >= 0 ? '+' : ''}${c.up.toFixed(1)}%</span></td>`).join('')}</tr>
         <tr class="aq-hurdle-row"><td class="aq-mcol">Reverse DCF Implied CAGR</td>${cases.map(c => `<td${bCls(c)} style="font-weight:800;color:#d97706;">${c.imp !== null ? c.imp : '—'}</td>`).join('')}</tr>
-    </tbody></table>`;
+    </tbody></table>${readBothHtml}`;
 }
 window.aqSetFtblHorizon = function(uid, h) {
     const st = window._aqFtblState[uid];

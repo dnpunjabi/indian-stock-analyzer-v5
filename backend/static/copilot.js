@@ -3180,6 +3180,23 @@
     const fmtCr = (v) => `₹${Math.round(v).toLocaleString("en-IN")} Cr`;
     const fmtP = (v) => `₹${v.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
     const bCls = (c) => (c.key === "base" ? ' class="aq-base-col"' : "");
+    const gordonBaseIv = cols[1].iv;
+    const exitBaseFv = Number(w.base_fair_value || computeLiveDcf(w, gPct, waccPct).fairValue || 0);
+    const readBothHtml = (cmp > 0 && exitBaseFv > 0 && gordonBaseIv > 0) ? (() => {
+      const lo = Math.min(gordonBaseIv, exitBaseFv);
+      const hi = Math.max(gordonBaseIv, exitBaseFv);
+      const verdict = cmp < lo
+        ? `<span style="color:#10b981;font-weight:700;">🟢 CMP (₹${Math.round(cmp).toLocaleString("en-IN")}) is below both</span> — undervalued on both cash flow and market multiple.`
+        : (cmp > hi
+          ? `<span style="color:#ef4444;font-weight:700;">🔴 CMP (₹${Math.round(cmp).toLocaleString("en-IN")}) is above both</span> — stretched under both methods (Aligned Bearish).`
+          : `<span style="color:#d97706;font-weight:700;">🟡 CMP (₹${Math.round(cmp).toLocaleString("en-IN")}) sits between both</span> — fair only if the quality exit multiple holds.`);
+      return `<div style="padding:8px 10px;border-top:1px solid rgba(148,163,184,0.22);font-size:11px;line-height:1.45;background:rgba(148,163,184,0.06);">
+        <div style="font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:0.04em;opacity:0.75;margin-bottom:3px;">How to Read Both Together</div>
+        <div>• <strong>Gordon Growth (${h}Y): ₹${Math.round(gordonBaseIv).toLocaleString("en-IN")}</strong> — conservative pure cash-flow floor (no premium multiple).</div>
+        <div>• <strong>Exit Multiple (Base): ₹${Math.round(exitBaseFv).toLocaleString("en-IN")}</strong> — market-anchored fair value (assumes quality multiple holds).</div>
+        <div>• ${verdict}</div>
+      </div>`;
+    })() : "";
     return `<table class="aq-cp-ftbl">
       <thead>
         <tr>
@@ -3197,7 +3214,7 @@
         <tr><td class="aq-mcol">Implied Upside / (Downside)</td>${cols.map((c) => `<td${bCls(c)}><span class="aq-cp-ftbl-pill ${c.up >= 0 ? "pos" : "neg"}">${c.up >= 0 ? "+" : ""}${c.up.toFixed(1)}%</span></td>`).join("")}</tr>
         <tr class="aq-hurdle-row"><td class="aq-mcol">Reverse DCF Implied CAGR</td>${cols.map((c) => `<td${bCls(c)} style="font-weight:800;color:#d97706;">${c.imp !== null ? c.imp : "—"}</td>`).join("")}</tr>
       </tbody>
-    </table>`;
+    </table>${readBothHtml}`;
   }
 
   window.aqCopilotSetDcfHorizon = function (msgIdx, prefix, horizon) {
