@@ -61844,7 +61844,7 @@ window.aqSetFtblHorizon = function(uid, h) {
     const sc = document.getElementById(`aq-ftbl-scroll-${uid}`);
     if (b5) b5.classList.toggle('active', st.h === 5);
     if (b10) b10.classList.toggle('active', st.h === 10);
-    if (sub) sub.textContent = `${st.h}-Year Gordon Growth · Base FCF ₹${Math.round(st.w.base_fcf_cr || 0).toLocaleString('en-IN')} Cr`;
+    if (sub) sub.textContent = `${st.h}Y Gordon Growth TV · Base FCF ₹${Math.round(st.w.base_fcf_cr || 0).toLocaleString('en-IN')} Cr`;
     if (sc) sc.innerHTML = _aqRenderFtblInner(st.w, st.h);
 };
 window.aqMountFcfScenarioTable = function(containerEl, w, uid) {
@@ -61858,13 +61858,14 @@ window.aqMountFcfScenarioTable = function(containerEl, w, uid) {
         <div class="aq-ftbl-hdr">
             <div>
                 <span class="aq-ftbl-title">📊 Bear / Base / Bull Forward FCF DCF</span>
-                <span class="aq-ftbl-sub" id="aq-ftbl-sub-${uid}">5-Year Gordon Growth · Base FCF ₹${Math.round(w.base_fcf_cr || 0).toLocaleString('en-IN')} Cr${tvPct > 0 ? ` · TV ${tvPct.toFixed(0)}% of EV` : ''}</span>
+                <span class="aq-ftbl-sub" id="aq-ftbl-sub-${uid}">5Y Gordon Growth TV · Base FCF ₹${Math.round(w.base_fcf_cr || 0).toLocaleString('en-IN')} Cr${tvPct > 0 ? ` · TV ${tvPct.toFixed(0)}% of EV` : ''}</span>
             </div>
             <div class="aq-ftbl-seg" role="group" aria-label="FCF Horizon">
                 <button type="button" class="aq-ftbl-hbtn active" id="aq-ftbl-h5-${uid}" onclick="window.aqSetFtblHorizon('${uid}', 5)">5Y</button>
                 <button type="button" class="aq-ftbl-hbtn" id="aq-ftbl-h10-${uid}" onclick="window.aqSetFtblHorizon('${uid}', 10)">10Y</button>
             </div>
         </div>
+        ${w.is_lending_fin ? `<div style="margin-bottom:8px;padding:6px 10px;border-radius:7px;font-size:11px;font-weight:600;background:rgba(245,158,11,0.12);border:1px solid rgba(245,158,11,0.32);color:#fbbf24;">🏦 Lending stock — prefer P/B &amp; ROE alongside FCF DCF.</div>` : ''}
         <div class="aq-ftbl-scroll" id="aq-ftbl-scroll-${uid}">${inner}</div>
     </div>`;
     containerEl.style.display = 'block';

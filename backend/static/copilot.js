@@ -1325,7 +1325,7 @@
             </div>
             <div class="aq-cp-dcf-sliders">
               <div class="aq-cp-dcf-row">
-                <div class="aq-cp-dcf-lbl"><span>5Y Growth Rate</span><span id="${prefix}-dcf-gval-${idx}">${gCur.toFixed(1)}%</span></div>
+                <div class="aq-cp-dcf-lbl"><span id="${prefix}-dcf-glbl-${idx}">${horizon}Y Growth Rate</span><span id="${prefix}-dcf-gval-${idx}">${gCur.toFixed(1)}%</span></div>
                 <input type="range" class="aq-cp-dcf-range" id="${prefix}-dcf-gr-${idx}" min="0" max="35" step="0.5" value="${gCur}" oninput="window.aqCopilotSlideDcf(${idx}, '${prefix}')" />
               </div>
               <div class="aq-cp-dcf-row">
@@ -1337,13 +1337,14 @@
               <div class="aq-cp-ftbl-hdr">
                 <div>
                   <span class="aq-cp-ftbl-title">Bear / Base / Bull FCF Comparison</span>
-                  <span class="aq-cp-ftbl-sub" id="${prefix}-dcf-hsub-${idx}">${horizon}-Year Gordon Growth · Syncs with sliders above</span>
+                  <span class="aq-cp-ftbl-sub" id="${prefix}-dcf-hsub-${idx}">${horizon}Y Gordon Growth TV (headline above uses Exit Multiple)</span>
                 </div>
                 <div class="aq-cp-ftbl-seg" role="group" aria-label="FCF Horizon">
                   <button type="button" class="aq-cp-ftbl-hbtn${horizon === 5 ? " active" : ""}" id="${prefix}-dcf-h5-${idx}" onclick="window.aqCopilotSetDcfHorizon(${idx}, '${prefix}', 5)">5Y</button>
                   <button type="button" class="aq-cp-ftbl-hbtn${horizon === 10 ? " active" : ""}" id="${prefix}-dcf-h10-${idx}" onclick="window.aqCopilotSetDcfHorizon(${idx}, '${prefix}', 10)">10Y</button>
                 </div>
               </div>
+              ${dcfW.is_lending_fin ? `<div style="margin-bottom:7px;padding:6px 9px;border-radius:7px;font-size:10.5px;font-weight:600;background:rgba(245,158,11,0.12);border:1px solid rgba(245,158,11,0.32);color:#fbbf24;">🏦 Lending stock — prefer P/B &amp; ROE alongside FCF DCF.</div>` : ""}
               <div class="aq-cp-ftbl-scroll" id="${prefix}-dcf-tbl-${idx}">${tblHtml}</div>
             </div>` : ""}
           </div>`;
@@ -3201,9 +3202,11 @@
     const h5 = document.getElementById(`${prefix}-dcf-h5-${msgIdx}`);
     const h10 = document.getElementById(`${prefix}-dcf-h10-${msgIdx}`);
     const hSub = document.getElementById(`${prefix}-dcf-hsub-${msgIdx}`);
+    const gLbl = document.getElementById(`${prefix}-dcf-glbl-${msgIdx}`);
     if (h5) h5.classList.toggle("active", w._horizon === 5);
     if (h10) h10.classList.toggle("active", w._horizon === 10);
-    if (hSub) hSub.textContent = `${w._horizon}-Year Gordon Growth · Syncs with sliders above`;
+    if (hSub) hSub.textContent = `${w._horizon}Y Gordon Growth TV (headline above uses Exit Multiple)`;
+    if (gLbl) gLbl.textContent = `${w._horizon}Y Growth Rate`;
     const gCur = w._cur_growth !== undefined ? Number(w._cur_growth) : Number(w.growth_pct || 12);
     const wCur = w._cur_wacc !== undefined ? Number(w._cur_wacc) : Number(w.wacc_pct || 11.5);
     const tblEl = document.getElementById(`${prefix}-dcf-tbl-${msgIdx}`);
