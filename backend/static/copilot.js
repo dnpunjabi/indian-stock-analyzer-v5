@@ -1302,8 +1302,11 @@
           const wCur = dcfW._cur_wacc !== undefined ? Number(dcfW._cur_wacc) : Number(dcfW.wacc_pct || 11.5);
           const horizon = Number(dcfW._horizon) === 10 ? 10 : 5;
           const calc = computeLiveDcf(dcfW, gCur, wCur);
-          const mosCls = calc.mosPct >= 0 ? "pos" : "neg";
-          const mosSign = calc.mosPct >= 0 ? "+" : "";
+          const mosCls = calc.vsCmpPct >= 0 ? "pos" : "neg";
+          const mosSign = calc.vsCmpPct >= 0 ? "+" : "";
+          const mosTip = calc.mosPct >= 0
+            ? `Margin of Safety: +${calc.mosPct.toFixed(1)}% (relative to Fair Value)`
+            : `CMP is ${Math.abs(calc.mosPct).toFixed(1)}% above Fair Value`;
           const tblHtml = renderFcfScenarioTableHtml(dcfW, gCur, wCur, horizon);
           return `<div class="aq-cp-dcf-card">
             <div class="aq-cp-dcf-hdr">
@@ -1312,7 +1315,7 @@
             </div>
             <div class="aq-cp-dcf-stats">
               <span class="aq-cp-dcf-fv" id="${prefix}-dcf-fv-${idx}">₹${Math.round(calc.fairValue).toLocaleString("en-IN")}</span>
-              <span class="aq-cp-dcf-mos ${mosCls}" id="${prefix}-dcf-mos-${idx}">${mosSign}${calc.mosPct.toFixed(1)}% MoS</span>
+              <span class="aq-cp-dcf-mos ${mosCls}" id="${prefix}-dcf-mos-${idx}" title="${mosTip}">${mosSign}${calc.vsCmpPct.toFixed(1)}% vs CMP</span>
               ${dcfW.cmp ? `<span class="aq-cp-dcf-cmp">CMP ₹${Number(dcfW.cmp).toLocaleString("en-IN")} · Exit ${Number(dcfW.exit_mult).toFixed(1)}x ${escHtml(dcfW.exit_metric || "EV/EBITDA")}</span>` : ""}
               ${(() => {
                 const tvPct = Number(dcfW.tv_share_of_ev_pct || 0) || (() => {
@@ -3106,7 +3109,8 @@
     const eq = isLending ? Math.max(ev, shares * 10.0) : Math.max(ev + netCash, shares * 10.0);
     const fairValue = eq / shares;
     const mosPct = fairValue > 0 && cmp > 0 ? ((fairValue - cmp) / fairValue) * 100.0 : 0;
-    return { fairValue, mosPct };
+    const vsCmpPct = fairValue > 0 && cmp > 0 ? ((fairValue - cmp) / cmp) * 100.0 : 0;
+    return { fairValue, mosPct, vsCmpPct };
   }
 
   function computeGordonEv(fcf0, gPct, waccPct, tgPct, horizon) {
@@ -3232,9 +3236,12 @@
     const tblEl = document.getElementById(`${prefix}-dcf-tbl-${msgIdx}`);
     if (fvEl) fvEl.textContent = `₹${Math.round(calc.fairValue).toLocaleString("en-IN")}`;
     if (mosEl) {
-      const sign = calc.mosPct >= 0 ? "+" : "";
-      mosEl.textContent = `${sign}${calc.mosPct.toFixed(1)}% MoS`;
-      mosEl.className = `aq-cp-dcf-mos ${calc.mosPct >= 0 ? "pos" : "neg"}`;
+      const sign = calc.vsCmpPct >= 0 ? "+" : "";
+      mosEl.textContent = `${sign}${calc.vsCmpPct.toFixed(1)}% vs CMP`;
+      mosEl.title = calc.mosPct >= 0
+        ? `Margin of Safety: +${calc.mosPct.toFixed(1)}% (relative to Fair Value)`
+        : `CMP is ${Math.abs(calc.mosPct).toFixed(1)}% above Fair Value`;
+      mosEl.className = `aq-cp-dcf-mos ${calc.vsCmpPct >= 0 ? "pos" : "neg"}`;
     }
     if (gValEl) gValEl.textContent = `${gPct.toFixed(1)}%`;
     if (wValEl) wValEl.textContent = `${waccPct.toFixed(2)}%`;
