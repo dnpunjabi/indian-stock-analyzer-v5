@@ -61620,6 +61620,35 @@ window.aqBuildReverseDcfSandboxHtml = function(data, uid, opts) {
     const impSign = r.impliedGrowth >= 0 ? '+' : '';
     const compactCls = opts.compact ? ' aq-rdcf-compact' : '';
     const pFmt = (v) => Number(v || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const cfoRatio = Number((data && (data.cfo_pat_ratio_pct ?? (data.cash_realization && data.cash_realization.conversion_ratio_pct))) || 0);
+    const showCfoCaveat = opts.showCaveat === true && (cfoRatio > 125 || (cfoRatio > 0 && cfoRatio < 70));
+    const caveatHtml = showCfoCaveat
+        ? (cfoRatio > 125
+            ? `<div style="padding:7px 10px;border-radius:8px;font-size:11px;line-height:1.35;font-weight:600;background:rgba(245,158,11,0.12);border:1px solid rgba(245,158,11,0.38);color:#fbbf24;">⚠️ Elevated Cash Conversion (${cfoRatio.toFixed(0)}% of PAT): likely boosted by working-capital inflows. Normalized FCF would raise the required growth hurdle.</div>`
+            : `<div style="padding:7px 10px;border-radius:8px;font-size:11px;line-height:1.35;font-weight:600;background:rgba(239,68,68,0.12);border:1px solid rgba(239,68,68,0.38);color:#f87171;">⚠️ Weak Cash Conversion (${cfoRatio.toFixed(0)}% of PAT): earnings are not fully converting into cash. Treat DCF fair value conservatively.</div>`)
+        : '';
+    const miniChartHtml = opts.showChart === true ? (() => {
+        const bars = [
+            { label: 'Bear', val: Number((sc.bear || {}).future_price || 0), color: '#f87171', grad: 'linear-gradient(180deg,#f87171,#dc2626)' },
+            { label: 'CMP', val: cmp0, color: '#e2e8f0', grad: 'linear-gradient(180deg,#94a3b8,#475569)' },
+            { label: 'Base', val: Number((sc.base || {}).future_price || 0), color: '#38bdf8', grad: 'linear-gradient(180deg,#38bdf8,#0284c7)' },
+            { label: 'Bull', val: Number((sc.bull || {}).future_price || 0), color: '#34d399', grad: 'linear-gradient(180deg,#34d399,#059669)' }
+        ];
+        const maxB = Math.max(...bars.map(b => b.val), 1);
+        return `<div style="padding-top:10px;border-top:1px solid rgba(255,255,255,0.08);">
+            <div style="font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:0.05em;color:var(--text-muted,#94a3b8);margin-bottom:8px;">📊 5Y Scenarios vs Current Price</div>
+            <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;align-items:end;height:96px;padding-top:16px;">
+                ${bars.map(b => {
+                    const h = Math.max(10, Math.round((b.val / maxB) * 100));
+                    return `<div style="display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;gap:3px;min-width:0;">
+                        <span style="font-family:'Outfit',sans-serif;font-size:10.5px;font-weight:800;color:${b.color};white-space:nowrap;">₹${Math.round(b.val).toLocaleString('en-IN')}</span>
+                        <div style="width:66%;max-width:48px;height:${h}%;background:${b.grad};border-radius:6px 6px 2px 2px;"></div>
+                        <span style="font-size:10px;font-weight:700;color:var(--text-muted,#94a3b8);">${b.label}</span>
+                    </div>`;
+                }).join('')}
+            </div>
+        </div>`;
+    })() : '';
 
     return `<div class="aq-rdcf-card${compactCls}" id="aq-rdcf-${uid}">
         <div class="aq-rdcf-hdr">
@@ -61691,6 +61720,8 @@ window.aqBuildReverseDcfSandboxHtml = function(data, uid, opts) {
                 <span class="aq-rdcf-out-sub">for 12% CAGR</span>
             </div>
         </div>
+        ${caveatHtml}
+        ${miniChartHtml}
     </div>`;
 };
 

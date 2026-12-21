@@ -1298,7 +1298,7 @@
         })() : "";
 
         const revDcfHtml = (m.rev_dcf_widget && Number(m.rev_dcf_widget.cmp) > 0 && Number(m.rev_dcf_widget.trailing_eps) > 0 && typeof window.aqBuildReverseDcfSandboxHtml === "function")
-          ? `<div style="margin-top:10px;">${window.aqBuildReverseDcfSandboxHtml(m.rev_dcf_widget, `cp-${prefix}-${idx}`, { compact: true })}</div>`
+          ? `<div style="margin-top:10px;">${window.aqBuildReverseDcfSandboxHtml(m.rev_dcf_widget, `cp-${prefix}-${idx}`, { compact: true, showChart: true, showCaveat: true })}</div>`
           : "";
 
         return `<div class="aq-cp-msg-row assistant">

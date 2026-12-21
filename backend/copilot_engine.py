@@ -381,6 +381,7 @@ def _extract_rev_dcf_widget(tools_used: List[Dict[str, Any]]) -> Optional[Dict[s
             "current_pe": round(float(src.get("current_pe") or data.get("current_pe") or (cmp_val / eps_val)), 1),
             "historical_5y_growth_pct": round(float(src.get("historical_5y_growth_pct") or 0.0), 1),
             "implied_5y_growth_pct": round(float(src.get("implied_5y_growth_pct") or 0.0), 1),
+            "cfo_pat_ratio_pct": round(float((src.get("cash_realization") or data.get("cash_realization") or {}).get("conversion_ratio_pct") or 0.0), 1),
             "scenarios": clean_scens,
         }
     return None
