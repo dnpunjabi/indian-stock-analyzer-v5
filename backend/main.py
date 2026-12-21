@@ -6872,6 +6872,22 @@ async def get_valuation_expectations_endpoint(
         raise HTTPException(status_code=500, detail=f"Valuation expectations failed: {str(e)}")
 
 
+@app.get("/api/valuation/dcf-sliders")
+async def get_valuation_dcf_sliders_endpoint(symbol: str):
+    """Returns lightweight Tripartite FCF DCF slider inputs for the 5Y/10Y Bear/Base/Bull table."""
+    if not symbol:
+        raise HTTPException(status_code=400, detail="Symbol parameter is required.")
+    clean_sym = str(symbol).strip().upper().replace(".NS", "").replace(".BO", "")
+    try:
+        from backend.pdf_generator import extract_tripartite_dcf_summary
+        tri = await asyncio.to_thread(extract_tripartite_dcf_summary, clean_sym)
+        si = tri.get("slider_inputs") if isinstance(tri, dict) else None
+        return {"symbol": clean_sym, "slider_inputs": si if isinstance(si, dict) else None}
+    except Exception as e:
+        logger.warning(f"DCF slider inputs failed for {clean_sym}: {e}")
+        return {"symbol": clean_sym, "slider_inputs": None}
+
+
 @app.get("/api/psychology/intent-check")
 async def get_psychology_intent_check_endpoint(
     symbol: str,

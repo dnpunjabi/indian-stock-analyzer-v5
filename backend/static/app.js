@@ -61732,6 +61732,144 @@ window.aqMountReverseDcfSandbox = function(containerEl, data, uid, opts) {
     containerEl.style.display = html ? 'block' : 'none';
 };
 
+window._aqFtblState = window._aqFtblState || {};
+function _aqEnsureFtblStyles() {
+    if (document.getElementById('aq-ftbl-shared-css')) return;
+    const st = document.createElement('style');
+    st.id = 'aq-ftbl-shared-css';
+    st.textContent = `
+      .aq-ftbl-card{padding:14px 16px;border-radius:12px;border:1px solid rgba(56,189,248,0.28);background:rgba(15,23,42,0.55);}
+      .aq-ftbl-hdr{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px;flex-wrap:wrap;}
+      .aq-ftbl-title{font-size:11.5px;font-weight:800;text-transform:uppercase;letter-spacing:0.04em;color:#e2e8f0;}
+      .aq-ftbl-sub{display:block;font-size:10.5px;font-weight:500;color:#94a3b8;margin-top:2px;}
+      .aq-ftbl-seg{display:inline-flex;background:rgba(15,23,42,0.65);border:1px solid rgba(148,163,184,0.28);border-radius:8px;padding:2px;gap:2px;}
+      .aq-ftbl-hbtn{border:none;border-radius:6px;padding:5px 12px;font-size:11px;font-weight:800;cursor:pointer;background:transparent;color:#94a3b8;min-width:48px;line-height:1.2;transition:background .15s,color .15s;}
+      .aq-ftbl-hbtn.active{background:#38bdf8;color:#0f172a;}
+      .aq-ftbl-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch;border:1px solid rgba(148,163,184,0.18);border-radius:10px;background:rgba(15,23,42,0.42);}
+      .aq-ftbl{width:100%;border-collapse:collapse;font-size:11.5px;min-width:390px;}
+      .aq-ftbl th,.aq-ftbl td{padding:8px 10px;border-bottom:1px solid rgba(148,163,184,0.12);white-space:nowrap;font-variant-numeric:tabular-nums;}
+      .aq-ftbl thead th{background:rgba(15,23,42,0.88);font-size:11px;font-weight:800;text-align:right;letter-spacing:0.02em;}
+      .aq-ftbl .aq-mcol{position:sticky;left:0;z-index:2;text-align:left;font-weight:600;color:#cbd5e1;background:#0f172a;min-width:138px;max-width:180px;white-space:normal;line-height:1.25;border-right:1px solid rgba(148,163,184,0.14);}
+      .aq-ftbl thead th.aq-mcol{z-index:3;color:#94a3b8;font-size:10px;text-transform:uppercase;letter-spacing:0.04em;}
+      .aq-ftbl td{text-align:right;color:#e2e8f0;}
+      .aq-ftbl td.aq-base-col,.aq-ftbl th.aq-base-col{background:rgba(56,189,248,0.08);}
+      .aq-ftbl thead th.aq-base-col{background:rgba(14,116,144,0.22);}
+      .aq-ftbl tr.aq-grp-sep td{border-top:1px solid rgba(148,163,184,0.28);}
+      .aq-ftbl tr.aq-iv-row td{font-size:12px;font-weight:800;}
+      .aq-ftbl tr.aq-hurdle-row td{background:rgba(245,158,11,0.08);border-bottom:none;}
+      .aq-ftbl tr.aq-hurdle-row td.aq-mcol{background:#1c1917;color:#fbbf24;font-weight:700;}
+      .aq-ftbl-pill{display:inline-block;padding:2px 7px;border-radius:999px;font-size:10.5px;font-weight:800;}
+      .aq-ftbl-pill.pos{background:rgba(16,185,129,0.16);color:#34d399;}
+      .aq-ftbl-pill.neg{background:rgba(239,68,68,0.16);color:#f87171;}
+      [data-theme="light"] .aq-ftbl-card,[data-mode="light"] .aq-ftbl-card{background:#f8fafc;border-color:#cbd5e1;}
+      [data-theme="light"] .aq-ftbl-title,[data-mode="light"] .aq-ftbl-title{color:#0f172a;}
+      [data-theme="light"] .aq-ftbl-sub,[data-mode="light"] .aq-ftbl-sub{color:#64748b;}
+      [data-theme="light"] .aq-ftbl-seg,[data-mode="light"] .aq-ftbl-seg{background:#e2e8f0;border-color:#cbd5e1;}
+      [data-theme="light"] .aq-ftbl-hbtn,[data-mode="light"] .aq-ftbl-hbtn{color:#475569;}
+      [data-theme="light"] .aq-ftbl-hbtn.active,[data-mode="light"] .aq-ftbl-hbtn.active{background:#0284c7;color:#fff;}
+      [data-theme="light"] .aq-ftbl-scroll,[data-mode="light"] .aq-ftbl-scroll{background:#ffffff;border-color:#cbd5e1;}
+      [data-theme="light"] .aq-ftbl thead th,[data-mode="light"] .aq-ftbl thead th{background:#f1f5f9;}
+      [data-theme="light"] .aq-ftbl .aq-mcol,[data-mode="light"] .aq-ftbl .aq-mcol{background:#ffffff;color:#334155;border-right-color:#e2e8f0;}
+      [data-theme="light"] .aq-ftbl thead th.aq-mcol,[data-mode="light"] .aq-ftbl thead th.aq-mcol{background:#f1f5f9;color:#64748b;}
+      [data-theme="light"] .aq-ftbl td,[data-mode="light"] .aq-ftbl td{color:#0f172a;border-bottom-color:#e2e8f0;}
+      [data-theme="light"] .aq-ftbl td.aq-base-col,[data-mode="light"] .aq-ftbl td.aq-base-col{background:rgba(14,165,233,0.08);}
+      [data-theme="light"] .aq-ftbl thead th.aq-base-col,[data-mode="light"] .aq-ftbl thead th.aq-base-col{background:rgba(14,165,233,0.14);}
+      [data-theme="light"] .aq-ftbl tr.aq-hurdle-row td,[data-mode="light"] .aq-ftbl tr.aq-hurdle-row td{background:rgba(245,158,11,0.1);}
+      [data-theme="light"] .aq-ftbl tr.aq-hurdle-row td.aq-mcol,[data-mode="light"] .aq-ftbl tr.aq-hurdle-row td.aq-mcol{background:#fef3c7;color:#b45309;}
+    `;
+    document.head.appendChild(st);
+}
+function _aqGordonEv(fcf0, gPct, waccPct, tgPct, h) {
+    const g = gPct / 100, r = Math.max(waccPct / 100, (tgPct + 1) / 100), tg = tgPct / 100;
+    let pv = 0, fcf = fcf0;
+    for (let t = 1; t <= h; t++) { fcf *= (1 + g); pv += fcf / Math.pow(1 + r, t); }
+    return pv + ((fcf * (1 + tg)) / (r - tg)) / Math.pow(1 + r, h);
+}
+function _aqSolveImpliedFcf(fcf0, targetEv, waccPct, tgPct, h) {
+    if (fcf0 <= 0 || targetEv <= 0) return null;
+    let lo = -25, hi = 60;
+    for (let i = 0; i < 40; i++) {
+        const mid = (lo + hi) / 2;
+        if (_aqGordonEv(fcf0, mid, waccPct, tgPct, h) < targetEv) lo = mid; else hi = mid;
+    }
+    return (lo + hi) / 2;
+}
+function _aqRenderFtblInner(w, h) {
+    const fcf0 = Number(w.base_fcf_cr || 0) > 0 ? Number(w.base_fcf_cr) : (() => {
+        const p1 = Array.isArray(w.pv_fcf_0) ? Number(w.pv_fcf_0[0] || 0) : 0;
+        return p1 > 0 ? (p1 * (1 + Number(w.wacc_pct || 11.5) / 100)) / Math.max(1 + Number(w.growth_pct || 12) / 100, 0.01) : 0;
+    })();
+    const shares = Math.max(Number(w.shares_cr || 0), 0);
+    const cmp = Number(w.cmp || 0);
+    if (fcf0 <= 0 || shares <= 0) return '';
+    const netCash = w.is_lending_fin ? 0 : Number(w.net_cash_cr || 0);
+    const gBase = Number(w.growth_pct || 12);
+    const wBase = Number(w.wacc_pct || 11.5);
+    const tgBase = Math.min(Math.max(Number(w.terminal_growth_pct || 4.5), 2.5), 5.5);
+    const targetEv = cmp > 0 ? Math.max(cmp * shares - netCash, 1) : 0;
+    const cases = [
+        { key: 'bear', label: '🐻 Bear Case', color: '#f87171', g: Math.max(0, gBase - 5), w: Math.min(20, wBase + 1), tg: Math.max(2, tgBase - 0.5) },
+        { key: 'base', label: '⚖️ Base Case', color: '#38bdf8', g: gBase, w: wBase, tg: tgBase },
+        { key: 'bull', label: '🐂 Bull Case', color: '#34d399', g: Math.min(40, gBase + 5), w: Math.max(7, wBase - 1), tg: Math.min(6, tgBase + 0.5) }
+    ].map(c => {
+        const tg = Math.min(c.tg, c.w - 1);
+        const ev = _aqGordonEv(fcf0, c.g, c.w, tg, h);
+        const eq = Math.max(ev + netCash, 0);
+        const iv = eq / shares;
+        const up = cmp > 0 ? ((iv - cmp) / cmp) * 100 : 0;
+        const imp = targetEv > 0 ? _aqSolveImpliedFcf(fcf0, targetEv, c.w, tg, h) : null;
+        return Object.assign({}, c, { tg, ev, eq, iv, up, imp });
+    });
+    const bCls = c => c.key === 'base' ? ' class="aq-base-col"' : '';
+    const fCr = v => '₹' + Math.round(v).toLocaleString('en-IN') + ' Cr';
+    const fP = v => '₹' + v.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    return `<table class="aq-ftbl"><thead><tr><th class="aq-mcol">Metric / Assumption</th>${cases.map(c => `<th${bCls(c)} style="color:${c.color};">${c.label}</th>`).join('')}</tr></thead><tbody>
+        <tr><td class="aq-mcol">Assumed ${h}Y FCF CAGR</td>${cases.map(c => `<td${bCls(c)}>${c.g.toFixed(2)}%</td>`).join('')}</tr>
+        <tr><td class="aq-mcol">WACC (Discount Rate)</td>${cases.map(c => `<td${bCls(c)}>${c.w.toFixed(1)}%</td>`).join('')}</tr>
+        <tr><td class="aq-mcol">Terminal Growth Rate</td>${cases.map(c => `<td${bCls(c)}>${c.tg.toFixed(1)}%</td>`).join('')}</tr>
+        <tr class="aq-grp-sep"><td class="aq-mcol">Implied Enterprise Value</td>${cases.map(c => `<td${bCls(c)}>${fCr(c.ev)}</td>`).join('')}</tr>
+        <tr><td class="aq-mcol">Implied Equity Value</td>${cases.map(c => `<td${bCls(c)}>${fCr(c.eq)}</td>`).join('')}</tr>
+        <tr class="aq-iv-row"><td class="aq-mcol">Intrinsic Value / Share</td>${cases.map(c => `<td${bCls(c)} style="color:${c.color};">${fP(c.iv)}</td>`).join('')}</tr>
+        <tr><td class="aq-mcol">Implied Upside / (Downside)</td>${cases.map(c => `<td${bCls(c)}><span class="aq-ftbl-pill ${c.up >= 0 ? 'pos' : 'neg'}">${c.up >= 0 ? '+' : ''}${c.up.toFixed(1)}%</span></td>`).join('')}</tr>
+        <tr class="aq-hurdle-row"><td class="aq-mcol">Reverse DCF Implied CAGR</td>${cases.map(c => `<td${bCls(c)} style="font-weight:800;color:#d97706;">${c.imp !== null ? c.imp.toFixed(2) + '%' : '—'}</td>`).join('')}</tr>
+    </tbody></table>`;
+}
+window.aqSetFtblHorizon = function(uid, h) {
+    const st = window._aqFtblState[uid];
+    if (!st) return;
+    st.h = Number(h) === 10 ? 10 : 5;
+    const b5 = document.getElementById(`aq-ftbl-h5-${uid}`);
+    const b10 = document.getElementById(`aq-ftbl-h10-${uid}`);
+    const sub = document.getElementById(`aq-ftbl-sub-${uid}`);
+    const sc = document.getElementById(`aq-ftbl-scroll-${uid}`);
+    if (b5) b5.classList.toggle('active', st.h === 5);
+    if (b10) b10.classList.toggle('active', st.h === 10);
+    if (sub) sub.textContent = `${st.h}-Year Gordon Growth · Base FCF ₹${Math.round(st.w.base_fcf_cr || 0).toLocaleString('en-IN')} Cr`;
+    if (sc) sc.innerHTML = _aqRenderFtblInner(st.w, st.h);
+};
+window.aqMountFcfScenarioTable = function(containerEl, w, uid) {
+    if (!containerEl) return;
+    const inner = w ? _aqRenderFtblInner(w, 5) : '';
+    if (!inner) { containerEl.innerHTML = ''; containerEl.style.display = 'none'; return; }
+    _aqEnsureFtblStyles();
+    window._aqFtblState[uid] = { w, h: 5 };
+    const tvPct = Number(w.tv_share_of_ev_pct || 0);
+    containerEl.innerHTML = `<div class="aq-ftbl-card">
+        <div class="aq-ftbl-hdr">
+            <div>
+                <span class="aq-ftbl-title">📊 Bear / Base / Bull Forward FCF DCF</span>
+                <span class="aq-ftbl-sub" id="aq-ftbl-sub-${uid}">5-Year Gordon Growth · Base FCF ₹${Math.round(w.base_fcf_cr || 0).toLocaleString('en-IN')} Cr${tvPct > 0 ? ` · TV ${tvPct.toFixed(0)}% of EV` : ''}</span>
+            </div>
+            <div class="aq-ftbl-seg" role="group" aria-label="FCF Horizon">
+                <button type="button" class="aq-ftbl-hbtn active" id="aq-ftbl-h5-${uid}" onclick="window.aqSetFtblHorizon('${uid}', 5)">5Y</button>
+                <button type="button" class="aq-ftbl-hbtn" id="aq-ftbl-h10-${uid}" onclick="window.aqSetFtblHorizon('${uid}', 10)">10Y</button>
+            </div>
+        </div>
+        <div class="aq-ftbl-scroll" id="aq-ftbl-scroll-${uid}">${inner}</div>
+    </div>`;
+    containerEl.style.display = 'block';
+};
+
 window.aqRevDcfUpdate = function(uid, keepPreset) {
     const st = window._aqRevDcfState[uid];
     if (!st) return;
@@ -62095,6 +62233,24 @@ window.openValuationExpectationsModal = async function(symbol, forceRefresh = fa
             } else {
                 modalWtBlock.style.display = 'none';
             }
+        }
+
+        // 3c. Non-blocking 5Y / 10Y Bear / Base / Bull FCF DCF Comparison Table in Modal
+        const modalFcfEl = document.getElementById('val-modal-fcf-table');
+        if (modalFcfEl && typeof window.aqMountFcfScenarioTable === 'function') {
+            modalFcfEl.style.display = 'none';
+            modalFcfEl.innerHTML = '';
+            fetch(`/api/valuation/dcf-sliders?symbol=${encodeURIComponent(cleanSym)}`)
+                .then(r => (r.ok ? r.json() : null))
+                .then(payload => {
+                    if (window.activeValuationSymbol !== cleanSym) return;
+                    const si = payload && payload.slider_inputs;
+                    if (si && Number(si.shares_cr) > 0) {
+                        if (!Number(si.cmp) && Number(data.cmp)) si.cmp = Number(data.cmp);
+                        window.aqMountFcfScenarioTable(modalFcfEl, si, 'modal-fcf');
+                    }
+                })
+                .catch(() => {});
         }
 
         // 4. Narrative
