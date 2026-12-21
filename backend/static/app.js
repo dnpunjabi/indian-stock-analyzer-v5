@@ -61788,11 +61788,13 @@ function _aqGordonEv(fcf0, gPct, waccPct, tgPct, h) {
 function _aqSolveImpliedFcf(fcf0, targetEv, waccPct, tgPct, h) {
     if (fcf0 <= 0 || targetEv <= 0) return null;
     let lo = -25, hi = 60;
+    if (_aqGordonEv(fcf0, hi, waccPct, tgPct, h) < targetEv) return '>60%';
+    if (_aqGordonEv(fcf0, lo, waccPct, tgPct, h) > targetEv) return '<-25%';
     for (let i = 0; i < 40; i++) {
         const mid = (lo + hi) / 2;
         if (_aqGordonEv(fcf0, mid, waccPct, tgPct, h) < targetEv) lo = mid; else hi = mid;
     }
-    return (lo + hi) / 2;
+    return `${((lo + hi) / 2).toFixed(2)}%`;
 }
 function _aqRenderFtblInner(w, h) {
     const fcf0 = Number(w.base_fcf_cr || 0) > 0 ? Number(w.base_fcf_cr) : (() => {
@@ -61831,7 +61833,7 @@ function _aqRenderFtblInner(w, h) {
         <tr><td class="aq-mcol">Implied Equity Value</td>${cases.map(c => `<td${bCls(c)}>${fCr(c.eq)}</td>`).join('')}</tr>
         <tr class="aq-iv-row"><td class="aq-mcol">Intrinsic Value / Share</td>${cases.map(c => `<td${bCls(c)} style="color:${c.color};">${fP(c.iv)}</td>`).join('')}</tr>
         <tr><td class="aq-mcol">Implied Upside / (Downside)</td>${cases.map(c => `<td${bCls(c)}><span class="aq-ftbl-pill ${c.up >= 0 ? 'pos' : 'neg'}">${c.up >= 0 ? '+' : ''}${c.up.toFixed(1)}%</span></td>`).join('')}</tr>
-        <tr class="aq-hurdle-row"><td class="aq-mcol">Reverse DCF Implied CAGR</td>${cases.map(c => `<td${bCls(c)} style="font-weight:800;color:#d97706;">${c.imp !== null ? c.imp.toFixed(2) + '%' : '—'}</td>`).join('')}</tr>
+        <tr class="aq-hurdle-row"><td class="aq-mcol">Reverse DCF Implied CAGR</td>${cases.map(c => `<td${bCls(c)} style="font-weight:800;color:#d97706;">${c.imp !== null ? c.imp : '—'}</td>`).join('')}</tr>
     </tbody></table>`;
 }
 window.aqSetFtblHorizon = function(uid, h) {

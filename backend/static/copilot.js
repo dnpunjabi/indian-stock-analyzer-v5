@@ -40,7 +40,7 @@
       { slash: "/watch", title: "/watch", desc: "Create an Autonomous Multi-Condition AI Watchdog (Copilot → WhatsApp)", prompt: "Create an autonomous watchdog using create_smart_watchdog for my WATCHLIST where Stage == 2 and DCF Margin of Safety >= 15% and RSI <= 55, with WhatsApp notification enabled." },
       { slash: "/concall", title: "/concall", desc: "Auto-fetch latest Concall Transcript for {SYM} (₹ Cr) & check Reverse DCF", prompt: "Run analyze_company_filing(symbol='{SYM}', doc_type='concall') to summarize management guidance, capex, margins & risks in ₹ Cr, and cross-check with get_reverse_dcf('{SYM}')." },
       { slash: "/smc", title: "/smc", desc: "1Y Daily Price Chart + SMC Order Blocks, BOS/CHoCH, FVG & Breakouts for {SYM}", prompt: "Run get_smc_and_price_chart(symbol='{SYM}', period='1y', interval='1d') and summarize market structure (BOS/CHoCH), Order Blocks, FVGs, Trendline Breakouts, Support/Resistance & tactical entry/SL." },
-      { slash: "/dcf", title: "/dcf", desc: "Full Tripartite 5Y DCF Intrinsic Value, 4×4 Sensitivity Matrix & 1Y/3Y/5Y Targets for {SYM}", prompt: "Run get_dcf_valuation(symbol='{SYM}') and present the Cost of Capital breakdown, FY27E-FY31E Cash Flow Schedule, EV-to-Equity Bridge (flag explicitly if tv_share_of_ev_pct > 75% and quote both upside_downside_vs_cmp_pct and margin_of_safety_pct), 4x4 Sensitivity Matrix (showing both ₹ fair value and % upside/downside vs CMP in each cell), Standard vs Reverse DCF Relationship, and Dual-Horizon Swing vs Long-Term Verdicts." },
+      { slash: "/dcf", title: "/dcf", desc: "Full Tripartite 5Y DCF Intrinsic Value, 4×4 Sensitivity Matrix & 1Y/3Y/5Y Targets for {SYM}", prompt: "Run get_dcf_valuation(symbol='{SYM}') and present the Cost of Capital breakdown, FY27E-FY31E Cash Flow Schedule, EV-to-Equity Bridge (flag explicitly if tv_share_of_ev_pct > 75% and quote both upside_downside_vs_cmp_pct and margin_of_safety_pct), 4x4 Sensitivity Matrix (copy exact fair_value and upside_pct from sensitivity_matrix_4x4.grid in each cell — do NOT recompute), Standard vs Reverse DCF Relationship, and Dual-Horizon Swing vs Long-Term Verdicts." },
       { slash: "/reverse_dcf", title: "/reverse_dcf", desc: "5Y Reverse DCF Implied Growth, CFO/PAT Cash Realization & Bear/Base/Bull CAGRs for {SYM}", prompt: "Run get_reverse_dcf(symbol='{SYM}') and summarize Plain-English Verdict, Cash Quality, Dual Growth Hurdles, Bear/Base/Bull 5Y CAGRs, and Standard DCF vs Reverse DCF alignment." },
     ],
     morning: [
@@ -3132,13 +3132,15 @@
     if (fcf0 <= 0 || targetEv <= 0) return null;
     let lo = -25.0;
     let hi = 60.0;
+    if (computeGordonEv(fcf0, hi, waccPct, tgPct, horizon) < targetEv) return ">60%";
+    if (computeGordonEv(fcf0, lo, waccPct, tgPct, horizon) > targetEv) return "<-25%";
     for (let i = 0; i < 40; i++) {
       const mid = (lo + hi) / 2.0;
       const ev = computeGordonEv(fcf0, mid, waccPct, tgPct, horizon);
       if (ev < targetEv) lo = mid;
       else hi = mid;
     }
-    return (lo + hi) / 2.0;
+    return `${((lo + hi) / 2.0).toFixed(2)}%`;
   }
 
   function getBaseFcf0(w) {
@@ -3193,7 +3195,7 @@
         <tr><td class="aq-mcol">Implied Equity Value</td>${cols.map((c) => `<td${bCls(c)}>${fmtCr(c.eq)}</td>`).join("")}</tr>
         <tr class="aq-iv-row"><td class="aq-mcol">Intrinsic Value / Share</td>${cols.map((c) => `<td${bCls(c)} style="color:${c.color};">${fmtP(c.iv)}</td>`).join("")}</tr>
         <tr><td class="aq-mcol">Implied Upside / (Downside)</td>${cols.map((c) => `<td${bCls(c)}><span class="aq-cp-ftbl-pill ${c.up >= 0 ? "pos" : "neg"}">${c.up >= 0 ? "+" : ""}${c.up.toFixed(1)}%</span></td>`).join("")}</tr>
-        <tr class="aq-hurdle-row"><td class="aq-mcol">Reverse DCF Implied CAGR</td>${cols.map((c) => `<td${bCls(c)} style="font-weight:800;color:#d97706;">${c.imp !== null ? `${c.imp.toFixed(2)}%` : "—"}</td>`).join("")}</tr>
+        <tr class="aq-hurdle-row"><td class="aq-mcol">Reverse DCF Implied CAGR</td>${cols.map((c) => `<td${bCls(c)} style="font-weight:800;color:#d97706;">${c.imp !== null ? c.imp : "—"}</td>`).join("")}</tr>
       </tbody>
     </table>`;
   }
