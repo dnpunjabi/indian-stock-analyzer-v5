@@ -25955,21 +25955,41 @@ body, .card, .desktop-header, .institutional-footer, .desktop-top-ticker-banner 
         border-radius: 14px !important;
         margin-top: 12px !important;
         margin-bottom: 16px !important;
+        max-width: 100% !important;
+        overflow: hidden !important;
+        box-sizing: border-box !important;
     }
 
     .market-pulse-hero-header {
         flex-wrap: wrap !important;
         gap: 8px !important;
+        min-width: 0 !important;
     }
 
     .market-pulse-hero-grid {
-        grid-template-columns: 1fr !important;
+        grid-template-columns: minmax(0, 1fr) !important;
         gap: 14px !important;
+        min-width: 0 !important;
+    }
+
+    .market-pulse-hero-grid > * {
+        min-width: 0 !important;
+        max-width: 100% !important;
+        box-sizing: border-box !important;
     }
 
     #quant-banner-alpha-cards {
-        grid-template-columns: 1fr !important;
+        grid-template-columns: minmax(0, 1fr) !important;
         gap: 10px !important;
+        min-width: 0 !important;
+        max-width: 100% !important;
+    }
+
+    #quant-banner-alpha-cards > * {
+        min-width: 0 !important;
+        max-width: 100% !important;
+        overflow: hidden !important;
+        box-sizing: border-box !important;
     }
 }
 

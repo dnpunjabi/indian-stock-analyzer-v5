@@ -9629,15 +9629,15 @@
                                     const hoverColor = idx === 0 ? '#10b981' : idx === 1 ? '#3b82f6' : '#f59e0b';
                                     
                                     return `
-                                        <div onclick="if(window.loadStockAnalyzer){ window.loadStockAnalyzer('${cleanSym}'); }" style="background: rgba(0, 0, 0, 0.3); border: 1px solid ${borderColor}; border-radius: 10px; padding: 10px 12px; cursor: pointer; transition: all 0.2s;" onmouseover="this.style.borderColor='${hoverColor}'; this.style.transform='translateY(-2px)';" onmouseout="this.style.borderColor='${borderColor}'; this.style.transform='none';">
-                                            <div style="display: flex; justify-content: space-between; align-items: center;">
-                                                <span style="font-weight: 800; font-size: 12px; color: #ffffff;">${cleanSym}</span>
-                                                <span style="font-size: 12.5px; background: ${badgeBg}; color: ${badgeColor}; padding: 1px 5px; border-radius: 3px; font-weight: 700;">${chgPct}</span>
+                                        <div onclick="if(window.loadStockAnalyzer){ window.loadStockAnalyzer('${cleanSym}'); }" style="min-width: 0; max-width: 100%; overflow: hidden; box-sizing: border-box; background: rgba(0, 0, 0, 0.3); border: 1px solid ${borderColor}; border-radius: 10px; padding: 10px 12px; cursor: pointer; transition: all 0.2s;" onmouseover="this.style.borderColor='${hoverColor}'; this.style.transform='translateY(-2px)';" onmouseout="this.style.borderColor='${borderColor}'; this.style.transform='none';">
+                                            <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; min-width: 0;">
+                                                <span style="font-weight: 800; font-size: 12px; color: #ffffff; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${cleanSym}</span>
+                                                <span style="flex-shrink: 0; font-size: 12.5px; background: ${badgeBg}; color: ${badgeColor}; padding: 1px 6px; border-radius: 3px; font-weight: 700;">${chgPct}</span>
                                             </div>
-                                            <div style="font-size: 13px; color: #94a3b8; margin-top: 4px; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${name}">${name} (${price})</div>
-                                            <div style="font-size: 12.5px; color: ${badgeColor}; font-weight: 700; margin-top: 6px; display: flex; align-items: center; justify-content: space-between;">
-                                                <span>${tag}</span>
-                                                <span>Analyze ➔</span>
+                                            <div style="font-size: 13px; color: #94a3b8; margin-top: 4px; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%;" title="${name}">${name} (${price})</div>
+                                            <div style="font-size: 12.5px; color: ${badgeColor}; font-weight: 700; margin-top: 6px; display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0;">
+                                                <span style="min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${tag}</span>
+                                                <span style="flex-shrink: 0; white-space: nowrap;">Analyze ➔</span>
                                             </div>
                                         </div>
                                     `;
