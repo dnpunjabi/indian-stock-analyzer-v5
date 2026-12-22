@@ -9683,7 +9683,6 @@
                 const restore = document.getElementById('aq-restore-cockpit-bar');
                 if (banner) banner.style.display = 'none';
                 if (restore) restore.style.display = 'flex';
-                try { localStorage.setItem('market_banner_dismissed', String(Date.now())); } catch (_e) {}
                 try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (_e) {}
             };
 
@@ -9695,15 +9694,9 @@
                 try { localStorage.removeItem('market_banner_dismissed'); } catch (_e) {}
             };
 
-            // Sync restore strip on initial load if banner was previously dismissed
-            try {
-                const b = document.getElementById('market-pulse-banner');
-                const r = document.getElementById('aq-restore-cockpit-bar');
-                if (b && r && (b.style.display === 'none' || localStorage.getItem('market_banner_dismissed'))) {
-                    b.style.display = 'none';
-                    r.style.display = 'flex';
-                }
-            } catch (_e) {}
+            // Always show Cockpit banner fresh on app launch
+            try { localStorage.removeItem('market_banner_dismissed'); } catch (_e) {}
+            window.aqRestoreCockpitBanner();
 
             // Enterprise Home 4-Tab Controller (Desktop + Mobile, Shortcuts: 1-4, R)
             window.aqSetHomeTab = function(tabName) {
