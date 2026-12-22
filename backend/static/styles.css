@@ -26008,7 +26008,8 @@ body, .card, .desktop-header, .institutional-footer, .desktop-top-ticker-banner 
 .aq-home-tabs-bar,
 .aq-dt-refresh-pill,
 .aq-dt-regime-cue,
-.aq-dt-ai-btn {
+.aq-dt-ai-btn,
+.aq-tab-lbl-mob {
     display: none;
 }
 
@@ -26489,7 +26490,9 @@ body, .card, .desktop-header, .institutional-footer, .desktop-top-ticker-banner 
         background: rgba(255, 255, 255, 0.28);
     }
 
-    /* 4. Mobile Tab Filtering (Zero Duplicate DOM) */
+    /* 4. Mobile Tab Filtering (Desktop + Separate Mobile Command Center) */
+    .aq-tab-lbl-dt { display: none !important; }
+    .aq-tab-lbl-mob { display: inline !important; }
     #home-dashboard-container .desktop-cmd-card[data-home-tab] {
         margin-top: 0 !important;
         margin-bottom: 12px !important;
@@ -26498,7 +26501,14 @@ body, .card, .desktop-header, .institutional-footer, .desktop-top-ticker-banner 
     #home-dashboard-container[data-home-active="overview"] .desktop-cmd-card[data-home-tab]:not([data-home-tab="overview"]),
     #home-dashboard-container[data-home-active="alpha"] .desktop-cmd-card[data-home-tab]:not([data-home-tab="alpha"]),
     #home-dashboard-container[data-home-active="sectors"] .desktop-cmd-card[data-home-tab]:not([data-home-tab="sectors"]),
-    #home-dashboard-container[data-home-active="alerts"] .desktop-cmd-card[data-home-tab]:not([data-home-tab="alerts"]) {
+    #home-dashboard-container[data-home-active="alerts"] .desktop-cmd-card[data-home-tab]:not([data-home-tab="alerts"]),
+    #mobile-homepage-command-center[data-home-active="overview"] [data-home-tab]:not([data-home-tab="overview"]),
+    #mobile-homepage-command-center[data-home-active="alpha"] [data-home-tab]:not([data-home-tab="alpha"]),
+    #mobile-homepage-command-center[data-home-active="sectors"] [data-home-tab]:not([data-home-tab="sectors"]),
+    #mobile-homepage-command-center[data-home-active="alerts"] [data-home-tab]:not([data-home-tab="alerts"]) {
+        display: none !important;
+    }
+    #mobile-homepage-command-center .section-gradient-divider {
         display: none !important;
     }
 
