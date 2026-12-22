@@ -9056,7 +9056,7 @@
                     <div class="market-pulse-hero-grid">
                         
                         <!-- Column 1: Market Regime Gauge Meter Card -->
-                        <div class="aq-regime-card" onclick="if(window.innerWidth>=993 && window.aqExplainMarketRegime) window.aqExplainMarketRegime();" style="background: rgba(0, 0, 0, 0.3); border: 1px solid rgba(56, 189, 248, 0.3); border-radius: 12px; padding: 14px; display: flex; flex-direction: column; justify-content: space-between; position: relative;" title="Click to ask AI Copilot why today's regime is at this level">
+                        <div class="aq-regime-card" onclick="if(window.aqExplainMarketRegime) window.aqExplainMarketRegime();" style="background: rgba(0, 0, 0, 0.3); border: 1px solid rgba(56, 189, 248, 0.3); border-radius: 12px; padding: 14px; display: flex; flex-direction: column; justify-content: space-between; position: relative;" title="Click to ask AI Copilot why today's regime is at this level">
                             <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
                                 <span style="font-size: 13px; font-weight: 700; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.05em;">MARKET REGIME DIAL</span>
                                 <span id="quant-banner-risk-badge" style="font-size: 13px; background: rgba(56, 189, 248, 0.2); color: #38bdf8; padding: 2px 6px; border-radius: 4px; font-weight: 700;">BALANCED</span>
@@ -9088,20 +9088,20 @@
                         </div>
 
                         <!-- Column 3: Quick Action Launchpad Hub -->
-                        <div style="background: rgba(0, 0, 0, 0.3); border: 1px solid rgba(56, 189, 248, 0.25); border-radius: 12px; padding: 14px; display: flex; flex-direction: column; justify-content: space-between;">
+                        <div class="aq-launchpad-card" style="background: rgba(0, 0, 0, 0.3); border: 1px solid rgba(56, 189, 248, 0.25); border-radius: 12px; padding: 14px; display: flex; flex-direction: column; justify-content: space-between;">
                             <div style="font-size: 13px; font-weight: 700; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.05em;">QUANT LAUNCHPAD</div>
-                            <div style="display: flex; flex-direction: column; gap: 8px; margin: 8px 0;">
-                                <button onclick="if(window.switchTab){ window.switchTab('sector-radar'); }" style="background: rgba(59, 130, 246, 0.15); color: #38bdf8; border: 1px solid rgba(59, 130, 246, 0.35); border-radius: 8px; padding: 7px 12px; font-size: 13.5px; font-weight: 700; cursor: pointer; transition: all 0.2s; text-align: left; display: flex; align-items: center; justify-content: space-between;" onmouseover="this.style.background='rgba(59, 130, 246, 0.25)'" onmouseout="this.style.background='rgba(59, 130, 246, 0.15)'">
+                            <div class="aq-launchpad-grid" style="display: flex; flex-direction: column; gap: 8px; margin: 8px 0;">
+                                <button class="aq-lp-btn" onclick="if(window.switchTab){ window.switchTab('sector-radar'); }" style="background: rgba(59, 130, 246, 0.15); color: #38bdf8; border: 1px solid rgba(59, 130, 246, 0.35); border-radius: 8px; padding: 7px 12px; font-size: 13.5px; font-weight: 700; cursor: pointer; transition: all 0.2s; text-align: left; display: flex; align-items: center; justify-content: space-between;" onmouseover="this.style.background='rgba(59, 130, 246, 0.25)'" onmouseout="this.style.background='rgba(59, 130, 246, 0.15)'">
                                     <span>📊 Sector Heatmap</span>
-                                    <span style="font-size: 13px; opacity: 0.7;">➔</span>
+                                    <span class="aq-lp-arrow" style="font-size: 13px; opacity: 0.7;">➔</span>
                                 </button>
-                                <button onclick="if(window.switchTab){ window.switchTab('swing-scan'); }" style="background: rgba(16, 185, 129, 0.15); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.35); border-radius: 8px; padding: 7px 12px; font-size: 13.5px; font-weight: 700; cursor: pointer; transition: all 0.2s; text-align: left; display: flex; align-items: center; justify-content: space-between;" onmouseover="this.style.background='rgba(16, 185, 129, 0.25)'" onmouseout="this.style.background='rgba(16, 185, 129, 0.15)'">
+                                <button class="aq-lp-btn" onclick="if(window.switchTab){ window.switchTab('swing-scan'); }" style="background: rgba(16, 185, 129, 0.15); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.35); border-radius: 8px; padding: 7px 12px; font-size: 13.5px; font-weight: 700; cursor: pointer; transition: all 0.2s; text-align: left; display: flex; align-items: center; justify-content: space-between;" onmouseover="this.style.background='rgba(16, 185, 129, 0.25)'" onmouseout="this.style.background='rgba(16, 185, 129, 0.15)'">
                                     <span>⚡ High-Alpha Scans</span>
-                                    <span style="font-size: 13px; opacity: 0.7;">➔</span>
+                                    <span class="aq-lp-arrow" style="font-size: 13px; opacity: 0.7;">➔</span>
                                 </button>
-                                <button onclick="if(window.openApexCopilotDrawer){ window.openApexCopilotDrawer(); }" style="background: linear-gradient(135deg, #3b82f6, #2563eb); color: #ffffff; border: none; border-radius: 8px; padding: 8px 12px; font-size: 13.5px; font-weight: 700; cursor: pointer; transition: all 0.2s; text-align: left; display: flex; align-items: center; justify-content: space-between; box-shadow: 0 4px 12px rgba(37, 99, 235, 0.35);" onmouseover="this.style.transform='translateY(-1px)'" onmouseout="this.style.transform='none'">
+                                <button class="aq-lp-btn" onclick="if(window.openApexCopilotDrawer){ window.openApexCopilotDrawer(); }" style="background: linear-gradient(135deg, #3b82f6, #2563eb); color: #ffffff; border: none; border-radius: 8px; padding: 8px 12px; font-size: 13.5px; font-weight: 700; cursor: pointer; transition: all 0.2s; text-align: left; display: flex; align-items: center; justify-content: space-between; box-shadow: 0 4px 12px rgba(37, 99, 235, 0.35);" onmouseover="this.style.transform='translateY(-1px)'" onmouseout="this.style.transform='none'">
                                     <span>🤖 Open AI Copilot</span>
-                                    <span style="font-size: 13px;">⚡</span>
+                                    <span class="aq-lp-arrow" style="font-size: 13px;">⚡</span>
                                 </button>
                             </div>
                         </div>
