@@ -9036,10 +9036,16 @@
 
                     <!-- Header Row: Title & Close -->
                     <div class="market-pulse-hero-header" style="display: flex; flex-direction: column; gap: 6px;">
-                        <div style="display: flex; align-items: center; justify-content: space-between; width: 100%;">
-                            <div style="background: rgba(56, 189, 248, 0.15); border: 1px solid rgba(56, 189, 248, 0.4); padding: 4px 10px; border-radius: 6px; display: inline-flex; align-items: center; gap: 6px;">
-                                <span class="status-indicator" style="width: 8px; height: 8px; border-radius: 50%; background-color: #10b981; box-shadow: 0 0 10px #10b981; display: inline-block;"></span>
-                                <span style="font-size: 13px; font-weight: 800; color: #38bdf8; letter-spacing: 0.06em; text-transform: uppercase;">INSTITUTIONAL QUANT COCKPIT</span>
+                        <div style="display: flex; align-items: center; justify-content: space-between; width: 100%; gap: 10px; flex-wrap: wrap;">
+                            <div style="display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                                <div style="background: rgba(56, 189, 248, 0.15); border: 1px solid rgba(56, 189, 248, 0.4); padding: 4px 10px; border-radius: 6px; display: inline-flex; align-items: center; gap: 6px;">
+                                    <span class="status-indicator" style="width: 8px; height: 8px; border-radius: 50%; background-color: #10b981; box-shadow: 0 0 10px #10b981; display: inline-block;"></span>
+                                    <span style="font-size: 13px; font-weight: 800; color: #38bdf8; letter-spacing: 0.06em; text-transform: uppercase;">INSTITUTIONAL QUANT COCKPIT</span>
+                                </div>
+                                <button type="button" class="aq-dt-refresh-pill" id="aq-home-refresh-pill" onclick="window.aqRefreshHomeCockpit && window.aqRefreshHomeCockpit()" title="Refresh Home data (Shortcut: R)">
+                                    <span id="aq-home-refresh-icon">⟳</span>
+                                    <span id="aq-home-refresh-text">Updated --:-- IST</span>
+                                </button>
                             </div>
                             <button onclick="document.getElementById('market-pulse-banner').style.display='none'; localStorage.setItem('market_banner_dismissed', Date.now());" title="Dismiss Banner" style="background: rgba(255,255,255,0.05); color: var(--text-muted); border: 1px solid rgba(255,255,255,0.1); border-radius: 6px; padding: 4px 10px; font-size: 12px; cursor: pointer; transition: all 0.2s; white-space: nowrap;" onmouseover="this.style.color='#ef4444'; this.style.borderColor='rgba(239, 68, 68, 0.4)'" onmouseout="this.style.color='var(--text-muted)'; this.style.borderColor='rgba(255,255,255,0.1)'">✖ Dismiss</button>
                         </div>
@@ -9050,8 +9056,8 @@
                     <div class="market-pulse-hero-grid">
                         
                         <!-- Column 1: Market Regime Gauge Meter Card -->
-                        <div style="background: rgba(0, 0, 0, 0.3); border: 1px solid rgba(56, 189, 248, 0.3); border-radius: 12px; padding: 14px; display: flex; flex-direction: column; justify-content: space-between; position: relative;">
-                            <div style="display: flex; justify-content: space-between; align-items: center;">
+                        <div class="aq-regime-card" onclick="if(window.innerWidth>=993 && window.aqExplainMarketRegime) window.aqExplainMarketRegime();" style="background: rgba(0, 0, 0, 0.3); border: 1px solid rgba(56, 189, 248, 0.3); border-radius: 12px; padding: 14px; display: flex; flex-direction: column; justify-content: space-between; position: relative;" title="Click to ask AI Copilot why today's regime is at this level">
+                            <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
                                 <span style="font-size: 13px; font-weight: 700; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.05em;">MARKET REGIME DIAL</span>
                                 <span id="quant-banner-risk-badge" style="font-size: 13px; background: rgba(56, 189, 248, 0.2); color: #38bdf8; padding: 2px 6px; border-radius: 4px; font-weight: 700;">BALANCED</span>
                             </div>
@@ -9065,6 +9071,7 @@
                                     <div style="font-size: 13px; color: var(--text-secondary);">Advance Ratio: <strong id="quant-banner-adv-ratio" style="color:#38bdf8;">--</strong></div>
                                 </div>
                             </div>
+                            <div class="aq-dt-regime-cue" id="quant-banner-regime-cue">✨ Click dial to ask AI Copilot for today's regime brief</div>
                             <div style="font-size: 12.5px; color: var(--text-muted); border-top: 1px solid rgba(255,255,255,0.06); padding-top: 6px;">Real-time NSE Nifty 750+ Confluence</div>
                         </div>
 
@@ -9103,7 +9110,25 @@
                 </div>
 
                 <!-- Market Overview Command Center -->
-                <div class="empty-state-card" id="home-dashboard-container">
+                <div class="empty-state-card" id="home-dashboard-container" data-home-active="overview">
+                    <!-- Desktop-Only Sticky 4-Tab Bar (Shortcuts: 1-4, R) -->
+                    <nav class="aq-home-tabs-bar no-print" id="aq-home-tabs-bar" aria-label="Home Dashboard Sections">
+                        <button type="button" class="aq-home-tab-btn active" data-tab="overview" onclick="window.aqSetHomeTab && window.aqSetHomeTab('overview')">
+                            <span>📊 Overview</span><kbd class="aq-home-kbd">1</kbd>
+                        </button>
+                        <button type="button" class="aq-home-tab-btn" data-tab="alpha" onclick="window.aqSetHomeTab && window.aqSetHomeTab('alpha')">
+                            <span>⚡ Alpha &amp; Scans</span><kbd class="aq-home-kbd">2</kbd>
+                        </button>
+                        <button type="button" class="aq-home-tab-btn" data-tab="sectors" onclick="window.aqSetHomeTab && window.aqSetHomeTab('sectors')">
+                            <span>🌐 Sectors &amp; News</span><kbd class="aq-home-kbd">3</kbd>
+                        </button>
+                        <button type="button" class="aq-home-tab-btn" data-tab="alerts" onclick="window.aqSetHomeTab && window.aqSetHomeTab('alerts')">
+                            <span>🚨 Alerts &amp; Events</span>
+                            <span class="aq-home-alert-badge" id="aq-home-alerts-badge" style="display:none;">0</span>
+                            <kbd class="aq-home-kbd">4</kbd>
+                        </button>
+                        <span class="aq-home-kbd-hint">Keys: 1–4 switch · R refresh</span>
+                    </nav>
                     <!-- Desktop & Shared Institutional Hero Command Center -->
                     <div class="desktop-empty-state inst-hero-card">
                         <!-- Two-Column Dashboard Cockpit Grid -->
@@ -9111,7 +9136,7 @@
                             <!-- Left Column: Heatmap, Today's Top Gainers & Losers -->
                             <div class="desktop-cmd-left">
                                 <!-- Nifty 500 Market Breadth Card -->
-                                <div class="desktop-cmd-card" style="margin-bottom: 24px;">
+                                <div class="desktop-cmd-card" data-home-tab="overview" style="margin-bottom: 24px;">
                                     <div class="desktop-cmd-card-header" style="margin-bottom: 12px; padding-bottom: 8px;">
                                         <div class="header-left">
                                             <span class="header-icon">📊</span>
@@ -9134,7 +9159,7 @@
                                 </div>
 
                                 <!-- Sector Heatmap Card -->
-                                <div class="desktop-cmd-card">
+                                <div class="desktop-cmd-card" data-home-tab="sectors">
                                     <div class="desktop-cmd-card-header">
                                         <div class="header-left">
                                             <span class="header-icon">📊</span>
@@ -9151,7 +9176,7 @@
                                 </div>
 
                                 <!-- Today's Top 5 Gainers & Losers -->
-                                <div class="desktop-cmd-card" style="margin-bottom: 0;">
+                                <div class="desktop-cmd-card" data-home-tab="overview" style="margin-bottom: 0;">
                                     <div class="desktop-cmd-card-header">
                                         <div class="header-left">
                                             <span class="header-icon">📈</span>
@@ -9191,7 +9216,7 @@
                                 </div>
 
                                 <!-- Quant Top Picks Card -->
-                                <div class="desktop-cmd-card" style="margin-top: 24px; margin-bottom: 0;">
+                                <div class="desktop-cmd-card" data-home-tab="alpha" style="margin-top: 24px; margin-bottom: 0;">
                                     <div class="desktop-cmd-card-header" style="margin-bottom: 12px; padding-bottom: 8px;">
                                         <div class="header-left">
                                             <span class="header-icon">🔬</span>
@@ -9229,7 +9254,7 @@
                             <!-- Right Column: Bloomberg News stream -->
                             <div class="desktop-cmd-right">
                                 <!-- Bloomberg-Style Live News Stream -->
-                                <div class="desktop-cmd-card" style="margin-bottom: 0;">
+                                <div class="desktop-cmd-card" data-home-tab="sectors" style="margin-bottom: 0;">
                                     <div class="desktop-cmd-card-header">
                                         <div class="header-left">
                                             <span class="header-icon">📰</span>
@@ -9247,7 +9272,7 @@
                                 </div>
 
                                 <!-- Watchlist Quick-Quote Card -->
-                                <div class="desktop-cmd-card" style="margin-top: 24px; margin-bottom: 0;">
+                                <div class="desktop-cmd-card" data-home-tab="overview" style="margin-top: 24px; margin-bottom: 0;">
                                     <div class="desktop-cmd-card-header" style="margin-bottom: 12px; padding-bottom: 8px;">
                                         <div class="header-left">
                                             <span class="header-icon">⭐</span>
@@ -9274,7 +9299,7 @@
                                 </div>
 
                                 <!-- Fuzzy Radar Quick-View Card -->
-                                <div class="desktop-cmd-card" style="margin-top: 24px; margin-bottom: 0; border: 1px solid rgba(59, 130, 246, 0.25); background: linear-gradient(135deg, rgba(59, 130, 246, 0.03) 0%, rgba(255,255,255,0) 100%);">
+                                <div class="desktop-cmd-card" data-home-tab="alpha" style="margin-top: 24px; margin-bottom: 0; border: 1px solid rgba(59, 130, 246, 0.25); background: linear-gradient(135deg, rgba(59, 130, 246, 0.03) 0%, rgba(255,255,255,0) 100%);">
                                     <div class="desktop-cmd-card-header" style="margin-bottom: 12px; padding-bottom: 8px; border-bottom: 1px solid rgba(59, 130, 246, 0.15);">
                                         <div class="header-left">
                                             <span class="header-icon" style="color: #3b82f6;">🧠</span>
@@ -9303,7 +9328,7 @@
                                 </div>
 
                                 <!-- Institutional Alert Center Card -->
-                                <div class="desktop-cmd-card" style="margin-top: 24px; margin-bottom: 0;">
+                                <div class="desktop-cmd-card" data-home-tab="alerts" style="margin-top: 24px; margin-bottom: 0;">
                                     <div class="desktop-cmd-card-header" style="margin-bottom: 12px; padding-bottom: 8px;">
                                         <div class="header-left">
                                             <span class="header-icon">🚨</span>
@@ -9319,7 +9344,7 @@
                                 </div>
 
                                 <!-- Technical Scans & Breakouts Card -->
-                                <div class="desktop-cmd-card" style="margin-top: 24px; margin-bottom: 0;">
+                                <div class="desktop-cmd-card" data-home-tab="alpha" style="margin-top: 24px; margin-bottom: 0;">
                                     <div class="desktop-cmd-card-header" style="margin-bottom: 12px; padding-bottom: 8px;">
                                         <div class="header-left">
                                             <span class="header-icon">⚡</span>
@@ -9358,7 +9383,7 @@
                         </div>
 
                         <!-- Upcoming Corporate Events -->
-                        <div class="desktop-cmd-card" style="margin-top: 24px; margin-bottom: 0;">
+                        <div class="desktop-cmd-card" data-home-tab="alerts" style="margin-top: 24px; margin-bottom: 0;">
                             <div class="desktop-cmd-card-header">
                                 <div class="header-left">
                                     <span class="header-icon">📅</span>

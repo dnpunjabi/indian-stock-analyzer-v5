@@ -5334,7 +5334,19 @@
                         displaySectors = [...leaders, ...laggards];
                     }
 
-                    sectorGrid.innerHTML = displaySectors.map(item => {
+                    const maxAbsRet = Math.max(...displaySectors.map(x => Math.abs(Number(x.return_1d || 0))), 1.0);
+                    const barsHtml = `<div class="aq-sector-bars">${displaySectors.map(item => {
+                        const ret = Number(item.return_1d || 0);
+                        const pct = Math.max(6, Math.min(100, (Math.abs(ret) / maxAbsRet) * 100));
+                        const pos = ret >= 0;
+                        return `<div class="aq-sector-bar-row" data-sector="${item.sector}" onclick="if(window.switchTab) window.switchTab('sector-radar');">
+                            <span class="aq-sector-bar-name">${item.sector}</span>
+                            <div class="aq-sector-bar-track"><div class="aq-sector-bar-fill ${pos ? 'pos' : 'neg'}" style="width:${pct.toFixed(1)}%;"></div></div>
+                            <span class="aq-sector-bar-val ${pos ? 'pos' : 'neg'}">${pos ? '+' : ''}${ret.toFixed(2)}%</span>
+                        </div>`;
+                    }).join('')}</div>`;
+
+                    const tilesHtml = displaySectors.map(item => {
                         const ret = item.return_1d || 0;
                         let trendClass = 'neutral';
                         if (ret > 1.0) {
@@ -5354,6 +5366,7 @@
                             </div>
                         `;
                     }).join('');
+                    sectorGrid.innerHTML = barsHtml + tilesHtml;
 
                     // Bind click actions to the newly rendered sector blocks
                     sectorGrid.querySelectorAll('.sector-block').forEach(block => {
@@ -5365,13 +5378,14 @@
                         });
                     });
                 } else {
-                    sectorGrid.innerHTML = `<div class="recent-research-empty">No sector data cached.</div>`;
+                    sectorGrid.innerHTML = `<div class="recent-research-empty aq-sector-empty"><span>No sector rotation data cached yet.</span><button type="button" class="aq-sector-retry-btn" onclick="window.aqReloadSectors && window.aqReloadSectors()">⟳ Retry</button></div>`;
                 }
             } catch (err) {
                 console.error("Desktop sectors load error:", err);
-                sectorGrid.innerHTML = `<div class="recent-research-empty">Failed to load sector rotations.</div>`;
+                sectorGrid.innerHTML = `<div class="recent-research-empty aq-sector-empty"><span>Failed to load sector rotations.</span><button type="button" class="aq-sector-retry-btn" onclick="window.aqReloadSectors && window.aqReloadSectors()">⟳ Retry</button></div>`;
             }
         };
+        window.aqReloadSectors = loadSectorHeatmap;
 
         // 4. Fetch & Render Upcoming Corporate Events (Desktop)
         const loadUpcomingEvents = async () => {
@@ -9637,7 +9651,10 @@
                                             <div style="font-size: 13px; color: #94a3b8; margin-top: 4px; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%;" title="${name}">${name} (${price})</div>
                                             <div style="font-size: 12.5px; color: ${badgeColor}; font-weight: 700; margin-top: 6px; display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0;">
                                                 <span style="min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${tag}</span>
-                                                <span style="flex-shrink: 0; white-space: nowrap;">Analyze ➔</span>
+                                                <span style="display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0;">
+                                                    <button type="button" class="aq-dt-ai-btn" title="Ask AI Copilot about ${cleanSym}" onclick="event.stopPropagation(); if(window.openApexCopilotDrawer){ window.openApexCopilotDrawer(); } setTimeout(function(){ if(window.aqCopilotSendText){ window.aqCopilotSendText('Run pre-trade check and Reverse DCF summary for ${cleanSym}'); } }, 280);">✨</button>
+                                                    <span style="white-space: nowrap;">Analyze ➔</span>
+                                                </span>
                                             </div>
                                         </div>
                                     `;
@@ -9645,10 +9662,117 @@
                             }
                         }
                     }
+                    // Update desktop Refresh timestamp pill & dynamic Market Regime cue
+                    try {
+                        const rTxt = document.getElementById('aq-home-refresh-text');
+                        if (rTxt) {
+                            const istNow = new Date(Date.now() + (5.5 * 60 + new Date().getTimezoneOffset()) * 60000);
+                            const hh = String(istNow.getHours()).padStart(2, '0');
+                            const mm = String(istNow.getMinutes()).padStart(2, '0');
+                            rTxt.textContent = `Updated ${hh}:${mm} IST`;
+                        }
+                        const cueEl = document.getElementById('quant-banner-regime-cue');
+                        const scoreEl = document.getElementById('quant-banner-regime-score');
+                        const scVal = scoreEl ? parseFloat(scoreEl.textContent) : NaN;
+                        if (cueEl && isFinite(scVal)) {
+                            if (scVal <= 35) cueEl.textContent = '🛡️ Defensive bias — prioritize high-MoS setups & tight stops (tap for AI)';
+                            else if (scVal >= 65) cueEl.textContent = '🚀 Risk-on regime — favor breakouts & Stage 2 leaders (tap for AI)';
+                            else cueEl.textContent = '⚖️ Balanced regime — focus on selective high-conviction dips (tap for AI)';
+                        }
+                    } catch (_e) {}
                 } catch(err) {
                     console.warn("Quant Cockpit Banner live hydration warning:", err);
                 }
             };
+
+            // Enterprise Desktop-Only Home 4-Tab Controller (Shortcuts: 1-4, R)
+            window.aqSetHomeTab = function(tabName) {
+                const valid = ['overview', 'alpha', 'sectors', 'alerts'];
+                const t = valid.indexOf(tabName) >= 0 ? tabName : 'overview';
+                const container = document.getElementById('home-dashboard-container');
+                if (container) container.setAttribute('data-home-active', t);
+                document.querySelectorAll('#aq-home-tabs-bar .aq-home-tab-btn').forEach(btn => {
+                    btn.classList.toggle('active', btn.getAttribute('data-tab') === t);
+                });
+                try { localStorage.setItem('aq_home_active_tab', t); } catch (_e) {}
+            };
+
+            window.aqRefreshHomeCockpit = async function() {
+                const pill = document.getElementById('aq-home-refresh-pill');
+                if (pill) pill.classList.add('spinning');
+                try {
+                    if (typeof window.updateQuantCockpitBanner === 'function') {
+                        await window.updateQuantCockpitBanner();
+                    }
+                    if (typeof window.updateHomeAlertsBadge === 'function') {
+                        window.updateHomeAlertsBadge();
+                    }
+                } finally {
+                    setTimeout(() => { if (pill) pill.classList.remove('spinning'); }, 500);
+                }
+            };
+
+            window.aqExplainMarketRegime = function() {
+                const lbl = (document.getElementById('quant-banner-regime-label') || {}).textContent || 'current';
+                const sc = (document.getElementById('quant-banner-regime-score') || {}).textContent || '--';
+                const vix = (document.getElementById('quant-banner-vix-val') || {}).textContent || '--';
+                const adr = (document.getElementById('quant-banner-adv-ratio') || {}).textContent || '--';
+                if (typeof window.openApexCopilotDrawer === 'function') window.openApexCopilotDrawer();
+                setTimeout(() => {
+                    if (typeof window.aqCopilotSendText === 'function') {
+                        window.aqCopilotSendText(`Explain today's Market Regime (${sc} ${lbl}, India VIX ${vix}, ADR ${adr}) and give a concise swing vs long-term positioning brief.`);
+                    }
+                }, 280);
+            };
+
+            window.updateHomeAlertsBadge = function() {
+                const badge = document.getElementById('aq-home-alerts-badge');
+                const list = document.getElementById('desktop-home-alerts-container');
+                if (!badge || !list) return;
+                const empty = list.querySelector('.recent-research-empty');
+                if (empty) {
+                    badge.style.display = 'none';
+                    return;
+                }
+                const realAlerts = Array.from(list.children).filter(el => {
+                    const txt = (el.textContent || '').trim().toUpperCase();
+                    return txt.length > 0 && !txt.startsWith('SYSTEM') && !txt.includes('REAL-TIME SWEEPS RUNNING');
+                });
+                const count = realAlerts.length;
+                if (count > 0) {
+                    badge.textContent = String(count);
+                    badge.style.display = 'inline-flex';
+                } else {
+                    badge.style.display = 'none';
+                }
+            };
+
+            try {
+                const savedHomeTab = localStorage.getItem('aq_home_active_tab');
+                window.aqSetHomeTab(savedHomeTab || 'overview');
+            } catch (_e) {
+                window.aqSetHomeTab('overview');
+            }
+
+            if (!window._aqHomeKeysBound) {
+                window._aqHomeKeysBound = true;
+                document.addEventListener('keydown', (e) => {
+                    if (window.innerWidth < 993) return;
+                    const homeSec = document.getElementById('tab-home');
+                    if (!homeSec || !homeSec.classList.contains('active')) return;
+                    const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : '';
+                    if (tag === 'input' || tag === 'textarea' || tag === 'select' || (e.target && e.target.isContentEditable)) return;
+                    if (e.ctrlKey || e.metaKey || e.altKey) return;
+                    if (e.key === '1') window.aqSetHomeTab('overview');
+                    else if (e.key === '2') window.aqSetHomeTab('alpha');
+                    else if (e.key === '3') window.aqSetHomeTab('sectors');
+                    else if (e.key === '4') window.aqSetHomeTab('alerts');
+                    else if (e.key === 'r' || e.key === 'R') window.aqRefreshHomeCockpit();
+                });
+            }
+
+            setTimeout(window.updateHomeAlertsBadge, 1200);
+            setInterval(window.updateHomeAlertsBadge, 15000);
 
             window.updateQuantCockpitBanner();
             setTimeout(window.updateQuantCockpitBanner, 500);
