@@ -3507,7 +3507,7 @@
                         <select id="mobile-watchlist-selector" style="background: rgba(255,255,255,0.03); color: var(--text-primary); border: 1px solid var(--border-glass); padding: 2px 6px; font-size: 13.5px; border-radius: 4px; outline: none; font-family: 'Outfit', sans-serif; cursor: pointer; max-width: 120px;">
                             <option value="" disabled selected>Select Watchlist</option>
                         </select>
-                        <button class="section-view-all-btn" onclick="window.switchTab && window.switchTab('watchlist')" style="background: rgba(245, 158, 11, 0.1); color: #f59e0b; border: 1px solid rgba(245, 158, 11, 0.3); padding: 4px 12px; font-size: 13.5px; border-radius: 6px; cursor: pointer; font-family: 'Outfit', sans-serif; font-weight: 700;">View All →</button>
+                        <button class="section-view-all-btn" onclick="window.switchTab && window.switchTab('watchlist')" style="background: rgba(245, 158, 11, 0.1); color: #f59e0b; border: 1px solid rgba(245, 158, 11, 0.3); padding: 4px 10px; font-size: 12.5px; border-radius: 6px; cursor: pointer; font-family: 'Outfit', sans-serif; font-weight: 700; white-space: nowrap; flex-shrink: 0;">View All →</button>
                     </div>
                 </div>
                 <div class="mobile-glass-card section-collapsible-body" data-section-id="watchlist" data-home-tab="overview" style="padding: 12px; margin-bottom: 20px;">
@@ -3546,7 +3546,7 @@
 
 
                 <!-- 9. Live Catalyst News -->
-                <div class="cyber-header-wrap" data-section-id="news" style="margin-top: 24px;">
+                <div class="cyber-header-wrap" data-section-id="news" data-home-tab="sectors" style="margin-top: 24px;">
                     <div class="header-ambient-glow orange-news-glow"></div>
                     <div class="cyber-header-title">
                         <span class="cyber-badge-emblem cyber-badge-brain" style="background: radial-gradient(circle at 30% 30%, rgba(249, 115, 22, 0.35), rgba(15, 23, 42, 0.85)); border-color: rgba(249, 115, 22, 0.45); box-shadow: 0 0 12px rgba(249, 115, 22, 0.35);">📰</span>
@@ -3556,14 +3556,14 @@
                     <button class="section-view-all-btn" onclick="window.switchTab && window.switchTab('market-news')" style="background: rgba(249, 115, 22, 0.1); color: #f97316; border: 1px solid rgba(249, 115, 22, 0.3); padding: 4px 12px; font-size: 13.5px; border-radius: 6px; cursor: pointer; font-family: 'Outfit', sans-serif; font-weight: 700;">View All →</button>
                 </div>
                 
-                <div class="news-categories-scroll-wrapper section-collapsible-body" data-section-id="news">
+                <div class="news-categories-scroll-wrapper section-collapsible-body" data-section-id="news" data-home-tab="sectors">
                     <button class="news-category-pill-btn active" data-category="all">All</button>
                     <button class="news-category-pill-btn" data-category="earnings">Earnings</button>
                     <button class="news-category-pill-btn" data-category="m&a">M&A</button>
                     <button class="news-category-pill-btn" data-category="policy">Policy</button>
                     <button class="news-category-pill-btn" data-category="global">Global</button>
                 </div>
-                <div class="mobile-cmd-news-section section-collapsible-body" data-section-id="news" id="mobile-home-news-container" style="margin-top: 5px;">
+                <div class="mobile-cmd-news-section section-collapsible-body" data-section-id="news" data-home-tab="sectors" id="mobile-home-news-container" style="margin-top: 5px;">
                     <!-- Populated dynamically -->
                 </div>
             `;
@@ -5668,17 +5668,9 @@
                         // Guarantee that if there are <= 5 stocks in the watchlist, ALL items are shown!
                         let listToDisplay = [];
                         if (activeTab === 'gainers') {
-                            if (topGainers.length > 0) {
-                                listToDisplay = topGainers.slice(0, 5);
-                            } else {
-                                listToDisplay = sortedByChange.slice(0, 5);
-                            }
+                            listToDisplay = topGainers.slice(0, 5);
                         } else {
-                            if (topLosers.length > 0) {
-                                listToDisplay = topLosers.slice(0, 5);
-                            } else {
-                                listToDisplay = sortedByChange.slice(-5).reverse();
-                            }
+                            listToDisplay = topLosers.slice(0, 5);
                         }
 
                         // If total watchlist length is <= 5, display ALL 5 items so no stock is ever missing!
@@ -5721,13 +5713,13 @@
 
                         const htmlContent = `
                             <div class="movers-segmented-control" style="margin-bottom: 10px; display: flex; gap: 6px;">
-                                <button class="tech-segmented-tab ${activeTab === 'gainers' ? 'active' : ''}" id="mobile-wl-tab-gainers" onclick="window.switchMobileWatchlistTab('gainers')" style="flex: 1; text-align: center; font-size: 13px; font-weight: 800; padding: 6px 0; border-radius: 6px;">🔥 Gainers (${topGainers.length > 0 ? topGainers.length : displayItems.length})</button>
+                                <button class="tech-segmented-tab ${activeTab === 'gainers' ? 'active' : ''}" id="mobile-wl-tab-gainers" onclick="window.switchMobileWatchlistTab('gainers')" style="flex: 1; text-align: center; font-size: 13px; font-weight: 800; padding: 6px 0; border-radius: 6px;">🔥 Gainers (${topGainers.length})</button>
                                 <button class="tech-segmented-tab ${activeTab === 'losers' ? 'active' : ''}" id="mobile-wl-tab-losers" onclick="window.switchMobileWatchlistTab('losers')" style="flex: 1; text-align: center; font-size: 13px; font-weight: 800; padding: 6px 0; border-radius: 6px;">❄️ Losers (${topLosers.length})</button>
                             </div>
                             <div id="mobile-watchlist-tab-content">
                                 ${listToDisplay.length > 0 
                                     ? listToDisplay.map(item => renderMobileWatchlistCard(item)).join('') 
-                                    : `<div class="recent-research-empty" style="font-size: 13.5px; padding: 10px;">No items in this watchlist.</div>`
+                                    : `<div class="recent-research-empty" style="font-size: 13px; padding: 12px; text-align: center;">No ${activeTab === 'gainers' ? 'green gainers' : 'losers'} in this watchlist right now.</div>`
                                 }
                             </div>
                         `;

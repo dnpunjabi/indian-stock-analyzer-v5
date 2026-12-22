@@ -26511,6 +26511,24 @@ body, .card, .desktop-header, .institutional-footer, .desktop-top-ticker-banner 
     #mobile-homepage-command-center .section-gradient-divider {
         display: none !important;
     }
+    /* Show Alert Center & Upcoming Corporate Events when Alerts tab is active on mobile */
+    #home-dashboard-container[data-home-active="alerts"] .desktop-empty-state {
+        display: block !important;
+        padding: 0 !important;
+    }
+    #home-dashboard-container[data-home-active="alerts"] .desktop-cockpit-grid {
+        display: block !important;
+    }
+    #home-dashboard-container[data-home-active="alerts"] .desktop-cmd-left {
+        display: none !important;
+    }
+    #home-dashboard-container[data-home-active="alerts"] .desktop-cmd-right {
+        display: block !important;
+    }
+    /* Bottom clearance so Ask AI FAB never hides the last action button */
+    #tab-home {
+        padding-bottom: 130px !important;
+    }
 
     /* 5. Mobile Refresh Pill & Subtle Regime Cue */
     .aq-dt-refresh-pill {
