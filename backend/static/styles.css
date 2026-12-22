@@ -26228,6 +26228,142 @@ body, .card, .desktop-header, .institutional-footer, .desktop-top-ticker-banner 
     #home-dashboard-container .desktop-cmd-right {
         min-width: 0;
     }
+
+    /* Unified Enterprise Card Polish & Typography Hierarchy */
+    #home-dashboard-container .desktop-cmd-card {
+        border-radius: 14px !important;
+        border: 1px solid rgba(148, 163, 184, 0.2) !important;
+        box-shadow: 0 4px 16px rgba(2, 6, 23, 0.14) !important;
+        transition: border-color 0.18s ease, box-shadow 0.18s ease;
+    }
+    #home-dashboard-container .desktop-cmd-card:hover {
+        border-color: rgba(56, 189, 248, 0.35) !important;
+    }
+    [data-theme="light"] #home-dashboard-container .desktop-cmd-card,
+    [data-mode="light"] #home-dashboard-container .desktop-cmd-card {
+        border: 1px solid #e2e8f0 !important;
+        box-shadow: 0 2px 10px rgba(15, 23, 42, 0.045) !important;
+    }
+    [data-theme="light"] #home-dashboard-container .desktop-cmd-card:hover,
+    [data-mode="light"] #home-dashboard-container .desktop-cmd-card:hover {
+        border-color: #cbd5e1 !important;
+        box-shadow: 0 6px 18px rgba(15, 23, 42, 0.07) !important;
+    }
+    #home-dashboard-container .desktop-cmd-card-header .header-title {
+        font-size: 15px !important;
+        font-weight: 800 !important;
+        letter-spacing: -0.01em !important;
+    }
+    [data-theme="light"] #home-dashboard-container .desktop-cmd-card-header .header-title,
+    [data-mode="light"] #home-dashboard-container .desktop-cmd-card-header .header-title {
+        color: #0f172a !important;
+    }
+    #home-dashboard-container table th {
+        font-size: 11px !important;
+        font-weight: 800 !important;
+        letter-spacing: 0.05em !important;
+        text-transform: uppercase !important;
+    }
+    #home-dashboard-container .market-breadth-stats,
+    #home-dashboard-container #market-breadth-ratio-badge {
+        font-weight: 800 !important;
+        font-variant-numeric: tabular-nums !important;
+    }
+
+    /* Sorted Horizontal Sector Rotation Bars (Desktop-only) */
+    .aq-sector-bars {
+        grid-column: 1 / -1;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        margin-bottom: 12px;
+        padding-bottom: 12px;
+        border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+    }
+    .aq-sector-bar-row {
+        display: grid;
+        grid-template-columns: 120px 1fr 68px;
+        align-items: center;
+        gap: 10px;
+        cursor: pointer;
+        padding: 3px 4px;
+        border-radius: 6px;
+        transition: background 0.15s ease;
+    }
+    .aq-sector-bar-row:hover {
+        background: rgba(148, 163, 184, 0.1);
+    }
+    .aq-sector-bar-name {
+        font-size: 12.5px;
+        font-weight: 700;
+        color: var(--text-primary, #e2e8f0);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+    .aq-sector-bar-track {
+        height: 8px;
+        border-radius: 999px;
+        background: rgba(148, 163, 184, 0.16);
+        overflow: hidden;
+    }
+    .aq-sector-bar-fill {
+        height: 100%;
+        border-radius: 999px;
+        transition: width 0.5s ease;
+    }
+    .aq-sector-bar-fill.pos { background: linear-gradient(90deg, #059669, #10b981); }
+    .aq-sector-bar-fill.neg { background: linear-gradient(90deg, #dc2626, #ef4444); }
+    .aq-sector-bar-val {
+        font-size: 12.5px;
+        font-weight: 800;
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+    }
+    .aq-sector-bar-val.pos { color: #10b981; }
+    .aq-sector-bar-val.neg { color: #ef4444; }
+    [data-theme="light"] .aq-sector-bar-name,
+    [data-mode="light"] .aq-sector-bar-name { color: #0f172a; }
+    [data-theme="light"] .aq-sector-bar-track,
+    [data-mode="light"] .aq-sector-bar-track { background: #e2e8f0; }
+
+    .aq-sector-empty {
+        grid-column: 1 / -1;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 12px 14px !important;
+        border-radius: 10px;
+        border: 1px dashed rgba(148, 163, 184, 0.35);
+    }
+    .aq-sector-retry-btn {
+        padding: 5px 12px;
+        border-radius: 7px;
+        border: 1px solid rgba(56, 189, 248, 0.4);
+        background: rgba(56, 189, 248, 0.12);
+        color: #0284c7;
+        font-size: 12px;
+        font-weight: 700;
+        cursor: pointer;
+    }
+    .aq-sector-retry-btn:hover {
+        background: rgba(56, 189, 248, 0.24);
+    }
+
+    /* Cleaner Alert Center System Status Pill */
+    #desktop-home-alerts-container > div:only-child {
+        padding: 10px 14px !important;
+        border-radius: 10px !important;
+        background: rgba(16, 185, 129, 0.08) !important;
+        border: 1px solid rgba(16, 185, 129, 0.25) !important;
+    }
+}
+
+@media (max-width: 992px) {
+    .aq-sector-bars {
+        display: none !important;
+    }
 }
 
 /* Definitive Mobile Hide Override for Desktop-Only Header Elements & Redundant Connection Pills (<= 992px) */

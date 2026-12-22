@@ -5334,7 +5334,19 @@
                         displaySectors = [...leaders, ...laggards];
                     }
 
-                    sectorGrid.innerHTML = displaySectors.map(item => {
+                    const maxAbsRet = Math.max(...displaySectors.map(x => Math.abs(Number(x.return_1d || 0))), 1.0);
+                    const barsHtml = `<div class="aq-sector-bars">${displaySectors.map(item => {
+                        const ret = Number(item.return_1d || 0);
+                        const pct = Math.max(6, Math.min(100, (Math.abs(ret) / maxAbsRet) * 100));
+                        const pos = ret >= 0;
+                        return `<div class="aq-sector-bar-row" data-sector="${item.sector}" onclick="if(window.switchTab) window.switchTab('sector-radar');">
+                            <span class="aq-sector-bar-name">${item.sector}</span>
+                            <div class="aq-sector-bar-track"><div class="aq-sector-bar-fill ${pos ? 'pos' : 'neg'}" style="width:${pct.toFixed(1)}%;"></div></div>
+                            <span class="aq-sector-bar-val ${pos ? 'pos' : 'neg'}">${pos ? '+' : ''}${ret.toFixed(2)}%</span>
+                        </div>`;
+                    }).join('')}</div>`;
+
+                    const tilesHtml = displaySectors.map(item => {
                         const ret = item.return_1d || 0;
                         let trendClass = 'neutral';
                         if (ret > 1.0) {
@@ -5354,6 +5366,7 @@
                             </div>
                         `;
                     }).join('');
+                    sectorGrid.innerHTML = barsHtml + tilesHtml;
 
                     // Bind click actions to the newly rendered sector blocks
                     sectorGrid.querySelectorAll('.sector-block').forEach(block => {
@@ -5365,13 +5378,14 @@
                         });
                     });
                 } else {
-                    sectorGrid.innerHTML = `<div class="recent-research-empty">No sector data cached.</div>`;
+                    sectorGrid.innerHTML = `<div class="recent-research-empty aq-sector-empty"><span>No sector rotation data cached yet.</span><button type="button" class="aq-sector-retry-btn" onclick="window.aqReloadSectors && window.aqReloadSectors()">⟳ Retry</button></div>`;
                 }
             } catch (err) {
                 console.error("Desktop sectors load error:", err);
-                sectorGrid.innerHTML = `<div class="recent-research-empty">Failed to load sector rotations.</div>`;
+                sectorGrid.innerHTML = `<div class="recent-research-empty aq-sector-empty"><span>Failed to load sector rotations.</span><button type="button" class="aq-sector-retry-btn" onclick="window.aqReloadSectors && window.aqReloadSectors()">⟳ Retry</button></div>`;
             }
         };
+        window.aqReloadSectors = loadSectorHeatmap;
 
         // 4. Fetch & Render Upcoming Corporate Events (Desktop)
         const loadUpcomingEvents = async () => {
