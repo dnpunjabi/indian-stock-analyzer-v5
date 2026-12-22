@@ -9047,7 +9047,7 @@
                                     <span id="aq-home-refresh-text">Updated --:-- IST</span>
                                 </button>
                             </div>
-                            <button onclick="document.getElementById('market-pulse-banner').style.display='none'; localStorage.setItem('market_banner_dismissed', Date.now());" title="Dismiss Banner" style="background: rgba(255,255,255,0.05); color: var(--text-muted); border: 1px solid rgba(255,255,255,0.1); border-radius: 6px; padding: 4px 10px; font-size: 12px; cursor: pointer; transition: all 0.2s; white-space: nowrap;" onmouseover="this.style.color='#ef4444'; this.style.borderColor='rgba(239, 68, 68, 0.4)'" onmouseout="this.style.color='var(--text-muted)'; this.style.borderColor='rgba(255,255,255,0.1)'">✖ Dismiss</button>
+                            <button onclick="window.aqDismissCockpitBanner ? window.aqDismissCockpitBanner() : (document.getElementById('market-pulse-banner').style.display='none')" title="Dismiss Banner" style="background: rgba(255,255,255,0.05); color: var(--text-muted); border: 1px solid rgba(255,255,255,0.1); border-radius: 6px; padding: 4px 10px; font-size: 12px; cursor: pointer; transition: all 0.2s; white-space: nowrap;" onmouseover="this.style.color='#ef4444'; this.style.borderColor='rgba(239, 68, 68, 0.4)'" onmouseout="this.style.color='var(--text-muted)'; this.style.borderColor='rgba(255,255,255,0.1)'">✖ Dismiss</button>
                         </div>
                         <span style="font-size: 12px; color: var(--text-muted); font-weight: 500;">Real-time Multi-Agent Intelligence Engine</span>
                     </div>
@@ -9111,6 +9111,11 @@
 
                 <!-- Market Overview Command Center -->
                 <div class="empty-state-card" id="home-dashboard-container" data-home-active="overview">
+                    <!-- Subtle restore strip shown only when Cockpit banner is dismissed -->
+                    <div id="aq-restore-cockpit-bar" class="aq-restore-cockpit-bar no-print" style="display: none;">
+                        <span class="aq-restore-cockpit-lbl">Quant Cockpit hidden</span>
+                        <button type="button" class="aq-restore-cockpit-btn" onclick="window.aqRestoreCockpitBanner && window.aqRestoreCockpitBanner()">⚡ Show Cockpit</button>
+                    </div>
                     <!-- Desktop-Only Sticky 4-Tab Bar (Shortcuts: 1-4, R) -->
                     <nav class="aq-home-tabs-bar no-print" id="aq-home-tabs-bar" aria-label="Home Dashboard Sections">
                         <button type="button" class="aq-home-tab-btn active" data-tab="overview" onclick="window.aqSetHomeTab && window.aqSetHomeTab('overview')">
