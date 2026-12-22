@@ -26079,9 +26079,9 @@ body, .card, .desktop-header, .institutional-footer, .desktop-top-ticker-banner 
     }
     [data-theme="light"] .aq-dt-regime-cue,
     [data-mode="light"] .aq-dt-regime-cue {
-        color: #0f172a;
-        background: rgba(14, 165, 233, 0.08);
-        border-color: rgba(14, 165, 233, 0.25);
+        color: #e2e8f0;
+        background: rgba(56, 189, 248, 0.14);
+        border-color: rgba(56, 189, 248, 0.3);
     }
 
     .aq-dt-ai-btn {

@@ -9716,7 +9716,15 @@
                 const list = document.getElementById('desktop-home-alerts-container');
                 if (!badge || !list) return;
                 const empty = list.querySelector('.recent-research-empty');
-                const count = empty ? 0 : list.children.length;
+                if (empty) {
+                    badge.style.display = 'none';
+                    return;
+                }
+                const realAlerts = Array.from(list.children).filter(el => {
+                    const txt = (el.textContent || '').trim().toUpperCase();
+                    return txt.length > 0 && !txt.startsWith('SYSTEM') && !txt.includes('REAL-TIME SWEEPS RUNNING');
+                });
+                const count = realAlerts.length;
                 if (count > 0) {
                     badge.textContent = String(count);
                     badge.style.display = 'inline-flex';
