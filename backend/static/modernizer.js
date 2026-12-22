@@ -3325,9 +3325,10 @@
 
             const derivedGreeting = deriveMarketBreadthGreeting();
 
+            container.setAttribute('data-home-active', 'overview');
             container.innerHTML = `
                 <!-- Dynamic Greeting & Live Market Bias Summary -->
-                <div class="mobile-copilot-greeting mobile-glass-card has-hero-bg">
+                <div class="mobile-copilot-greeting mobile-glass-card has-hero-bg" data-home-tab="overview">
                     <h4 style="margin: 0 0 6px 0; font-size: 17px; font-weight: 800; color: var(--text-primary); letter-spacing: 0.02em; display: flex; justify-content: space-between; align-items: center;">
                         <span style="display: flex; align-items: center; gap: 8px;">
                             <img id="mobile-mood-icon" class="market-mood-icon" src="/img/bull_mood.webp" alt="Market Mood" style="width: 36px; height: 36px;">
@@ -3384,7 +3385,7 @@
 
 
                 <!-- Market Pulse Summary Strip -->
-                <div class="market-pulse-strip" id="mobile-market-pulse-strip">
+                <div class="market-pulse-strip" id="mobile-market-pulse-strip" data-home-tab="overview">
                     <div class="market-pulse-cell" id="pulse-cell-nifty">
                         <div class="pulse-label">NIFTY 50</div>
                         <div class="pulse-price" id="pulse-price-nifty">--</div>
@@ -3400,13 +3401,13 @@
                 </div>
 
                 <!-- Last Updated Timestamp -->
-                <div class="mobile-last-updated" id="mobile-home-last-updated">
+                <div class="mobile-last-updated" id="mobile-home-last-updated" data-home-tab="overview">
                     <span class="freshness-dot"></span>
                     <span id="mobile-last-updated-text">Initializing data feed...</span>
                 </div>
 
                 <!-- 1. Today's Market Movers Section -->
-                <div class="cyber-header-wrap" data-section-id="market-leaders" style="margin-top: 18px;">
+                <div class="cyber-header-wrap" data-section-id="market-leaders" data-home-tab="overview" style="margin-top: 18px;">
                     <div class="header-ambient-glow emerald-gainers-glow"></div>
                     <div class="cyber-header-title">
                         <span class="cyber-badge-emblem cyber-badge-bull">🐂</span>
@@ -3415,7 +3416,7 @@
                     </div>
                     <button class="section-view-all-btn" onclick="window.switchTab && window.switchTab('movers')" style="background: rgba(16, 185, 129, 0.1); color: var(--neon-green); border: 1px solid rgba(16, 185, 129, 0.3); padding: 4px 12px; font-size: 13.5px; border-radius: 6px; cursor: pointer; font-family: 'Outfit', sans-serif; font-weight: 700;">View All →</button>
                 </div>
-                <div class="movers-container mobile-glass-card section-collapsible-body" data-section-id="market-leaders">
+                <div class="movers-container mobile-glass-card section-collapsible-body" data-section-id="market-leaders" data-home-tab="overview">
                     <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none;">
                         <div class="movers-segmented-control" style="margin: 0; flex-shrink: 0; min-width: 160px;">
                             <button class="tech-segmented-tab active gainer-tab-btn" id="movers-tab-gainers" onclick="window.switchMoversTab('gainers')" style="font-weight: 800; font-size: 13.5px; padding: 5px 10px;">🟢 Gainers ▲</button>
@@ -3435,7 +3436,7 @@
                 <div class="section-gradient-divider"></div>
 
                 <!-- 2. AI Fuzzy Radar (moved up) -->
-                <div class="cyber-header-wrap" data-section-id="fuzzy-radar" style="margin-top: 24px;">
+                <div class="cyber-header-wrap" data-section-id="fuzzy-radar" data-home-tab="alpha" style="margin-top: 24px;">
                     <div class="header-ambient-glow blue-ai-glow"></div>
                     <div class="cyber-header-title">
                         <span class="cyber-badge-emblem cyber-badge-brain">🧠</span>
@@ -3444,7 +3445,7 @@
                     </div>
                     <button class="section-view-all-btn" onclick="window.switchTab && window.switchTab('fuzzy')" style="background: rgba(59, 130, 246, 0.1); color: #3b82f6; border: 1px solid rgba(59, 130, 246, 0.3); padding: 4px 12px; font-size: 13.5px; border-radius: 6px; cursor: pointer; font-family: 'Outfit', sans-serif; font-weight: 700;">Console →</button>
                 </div>
-                <div class="mobile-glass-card section-collapsible-body" data-section-id="fuzzy-radar" style="padding: 12px; margin-bottom: 20px; border: 1px solid rgba(59, 130, 246, 0.15);">
+                <div class="mobile-glass-card section-collapsible-body" data-section-id="fuzzy-radar" data-home-tab="alpha" style="padding: 12px; margin-bottom: 20px; border: 1px solid rgba(59, 130, 246, 0.15);">
                     <div class="movers-segmented-control" style="margin-bottom: 12px; display: flex; gap: 4px;">
                         <button class="tech-segmented-tab active" id="mobile-fuzzy-tab-buys" style="flex: 1; text-align: center; font-size: 13px; padding: 6px 0;">🟢 Accumulation</button>
                         <button class="tech-segmented-tab" id="mobile-fuzzy-tab-sells" style="flex: 1; text-align: center; font-size: 13px; padding: 6px 0;">🔴 Avoid / Traps</button>
@@ -3458,7 +3459,7 @@
                 <div class="section-gradient-divider"></div>
 
                 <!-- 3. Quant Top Picks (moved up) -->
-                <div class="cyber-header-wrap" data-section-id="quant-picks" style="margin-top: 24px;">
+                <div class="cyber-header-wrap" data-section-id="quant-picks" data-home-tab="alpha" style="margin-top: 24px;">
                     <div class="header-ambient-glow gold-quant-glow"></div>
                     <div class="cyber-header-title">
                         <span class="cyber-badge-emblem cyber-badge-quant">🔬</span>
@@ -3467,7 +3468,7 @@
                     </div>
                     <button class="section-view-all-btn" onclick="window.switchTab && window.switchTab('screener')" style="background: rgba(245, 158, 11, 0.1); color: #f59e0b; border: 1px solid rgba(245, 158, 11, 0.3); padding: 4px 12px; font-size: 13.5px; border-radius: 6px; cursor: pointer; font-family: 'Outfit', sans-serif; font-weight: 700;">View All →</button>
                 </div>
-                <div class="mobile-glass-card section-collapsible-body" data-section-id="quant-picks" style="padding: 12px; margin-bottom: 20px;">
+                <div class="mobile-glass-card section-collapsible-body" data-section-id="quant-picks" data-home-tab="alpha" style="padding: 12px; margin-bottom: 20px;">
                     <div class="movers-segmented-control" style="margin-bottom: 12px; display: flex; gap: 4px;">
                         <button class="tech-segmented-tab active" id="mobile-quant-tab-hybrid" style="flex: 1; text-align: center; font-size: 13px; padding: 6px 0;">Hybrid</button>
                         <button class="tech-segmented-tab" id="mobile-quant-tab-bottom_up" style="flex: 1; text-align: center; font-size: 13px; padding: 6px 0;">Bottom-Up</button>
@@ -3482,7 +3483,7 @@
                 <div class="section-gradient-divider"></div>
 
                 <!-- 4. Sector Rotations (moved down) -->
-                <div class="cyber-header-wrap" data-section-id="sector-rotations" style="margin-top: 24px;">
+                <div class="cyber-header-wrap" data-section-id="sector-rotations" data-home-tab="sectors" style="margin-top: 24px;">
                     <div class="header-ambient-glow cyan-sector-glow"></div>
                     <div class="cyber-header-title">
                         <span class="cyber-badge-emblem cyber-badge-compass">🧭</span>
@@ -3491,11 +3492,11 @@
                     </div>
                     <button class="section-view-all-btn" onclick="window.switchTab && window.switchTab('sector-radar')" style="background: rgba(6, 182, 212, 0.1); color: #06b6d4; border: 1px solid rgba(6, 182, 212, 0.3); padding: 4px 12px; font-size: 13.5px; border-radius: 6px; cursor: pointer; font-family: 'Outfit', sans-serif; font-weight: 700;">View All →</button>
                 </div>
-                <div id="mobile-home-sectors-container" class="section-collapsible-body" data-section-id="sector-rotations" style="margin-bottom: 20px;"></div>
+                <div id="mobile-home-sectors-container" class="section-collapsible-body" data-section-id="sector-rotations" data-home-tab="sectors" style="margin-bottom: 20px;"></div>
                 <div class="section-gradient-divider"></div>
 
                 <!-- 5. Watchlist Quick-Quote -->
-                <div class="cyber-header-wrap" data-section-id="watchlist" style="margin-top: 24px;">
+                <div class="cyber-header-wrap" data-section-id="watchlist" data-home-tab="overview" style="margin-top: 24px;">
                     <div class="header-ambient-glow amber-watchlist-glow"></div>
                     <div class="cyber-header-title">
                         <span class="cyber-badge-emblem cyber-badge-quant">⭐</span>
@@ -3506,10 +3507,10 @@
                         <select id="mobile-watchlist-selector" style="background: rgba(255,255,255,0.03); color: var(--text-primary); border: 1px solid var(--border-glass); padding: 2px 6px; font-size: 13.5px; border-radius: 4px; outline: none; font-family: 'Outfit', sans-serif; cursor: pointer; max-width: 120px;">
                             <option value="" disabled selected>Select Watchlist</option>
                         </select>
-                        <button class="section-view-all-btn" onclick="window.switchTab && window.switchTab('watchlist')" style="background: rgba(245, 158, 11, 0.1); color: #f59e0b; border: 1px solid rgba(245, 158, 11, 0.3); padding: 4px 12px; font-size: 13.5px; border-radius: 6px; cursor: pointer; font-family: 'Outfit', sans-serif; font-weight: 700;">View All →</button>
+                        <button class="section-view-all-btn" onclick="window.switchTab && window.switchTab('watchlist')" style="background: rgba(245, 158, 11, 0.1); color: #f59e0b; border: 1px solid rgba(245, 158, 11, 0.3); padding: 4px 10px; font-size: 12.5px; border-radius: 6px; cursor: pointer; font-family: 'Outfit', sans-serif; font-weight: 700; white-space: nowrap; flex-shrink: 0;">View All →</button>
                     </div>
                 </div>
-                <div class="mobile-glass-card section-collapsible-body" data-section-id="watchlist" style="padding: 12px; margin-bottom: 20px;">
+                <div class="mobile-glass-card section-collapsible-body" data-section-id="watchlist" data-home-tab="overview" style="padding: 12px; margin-bottom: 20px;">
                     <div id="mobile-home-watchlist-container" class="mobile-vertical-list-container" style="display: flex; flex-direction: column; gap: 8px;">
                         <div class="recent-research-empty" style="font-size: 13.5px;">Select watchlist in main workspace to display.</div>
                     </div>
@@ -3517,7 +3518,7 @@
                 <div class="section-gradient-divider"></div>
 
                 <!-- 6. Technical Breakouts -->
-                <div class="cyber-header-wrap" data-section-id="tech-breakouts" style="margin-top: 24px;">
+                <div class="cyber-header-wrap" data-section-id="tech-breakouts" data-home-tab="alpha" style="margin-top: 24px;">
                     <div class="header-ambient-glow purple-breakouts-glow"></div>
                     <div class="cyber-header-title">
                         <span class="cyber-badge-emblem cyber-badge-lightning">⚡</span>
@@ -3526,7 +3527,7 @@
                     </div>
                     <button class="section-view-all-btn" onclick="window.switchTab && window.switchTab('technical-scans')" style="background: rgba(168, 85, 247, 0.1); color: #a855f7; border: 1px solid rgba(168, 85, 247, 0.3); padding: 4px 12px; font-size: 13.5px; border-radius: 6px; cursor: pointer; font-family: 'Outfit', sans-serif; font-weight: 700;">View All →</button>
                 </div>
-                <div class="mobile-glass-card section-collapsible-body" data-section-id="tech-breakouts" style="padding: 12px; margin-bottom: 20px;">
+                <div class="mobile-glass-card section-collapsible-body" data-section-id="tech-breakouts" data-home-tab="alpha" style="padding: 12px; margin-bottom: 20px;">
                     <div class="tech-segmented-control scroll-fade-mask" style="margin-bottom: 12px; display: flex; gap: 6px; overflow-x: auto; white-space: nowrap; -webkit-overflow-scrolling: touch; padding-bottom: 4px; scrollbar-width: none;">
                         <button class="tech-segmented-tab active" id="mobile-tech-tab-near_high" onclick="window.switchMobileTechTab('near_high')" style="font-size: 13px; padding: 6px 12px; border-radius: 20px; font-family:'Outfit', sans-serif; font-weight:800;">🔥 52W High</button>
                         <button class="tech-segmented-tab" id="mobile-tech-tab-volume_shockers" onclick="window.switchMobileTechTab('volume_shockers')" style="font-size: 13px; padding: 6px 12px; border-radius: 20px; font-family:'Outfit', sans-serif; font-weight:800;">📈 Vol Surge</button>
@@ -3545,7 +3546,7 @@
 
 
                 <!-- 9. Live Catalyst News -->
-                <div class="cyber-header-wrap" data-section-id="news" style="margin-top: 24px;">
+                <div class="cyber-header-wrap" data-section-id="news" data-home-tab="sectors" style="margin-top: 24px;">
                     <div class="header-ambient-glow orange-news-glow"></div>
                     <div class="cyber-header-title">
                         <span class="cyber-badge-emblem cyber-badge-brain" style="background: radial-gradient(circle at 30% 30%, rgba(249, 115, 22, 0.35), rgba(15, 23, 42, 0.85)); border-color: rgba(249, 115, 22, 0.45); box-shadow: 0 0 12px rgba(249, 115, 22, 0.35);">📰</span>
@@ -3555,14 +3556,14 @@
                     <button class="section-view-all-btn" onclick="window.switchTab && window.switchTab('market-news')" style="background: rgba(249, 115, 22, 0.1); color: #f97316; border: 1px solid rgba(249, 115, 22, 0.3); padding: 4px 12px; font-size: 13.5px; border-radius: 6px; cursor: pointer; font-family: 'Outfit', sans-serif; font-weight: 700;">View All →</button>
                 </div>
                 
-                <div class="news-categories-scroll-wrapper section-collapsible-body" data-section-id="news">
+                <div class="news-categories-scroll-wrapper section-collapsible-body" data-section-id="news" data-home-tab="sectors">
                     <button class="news-category-pill-btn active" data-category="all">All</button>
                     <button class="news-category-pill-btn" data-category="earnings">Earnings</button>
                     <button class="news-category-pill-btn" data-category="m&a">M&A</button>
                     <button class="news-category-pill-btn" data-category="policy">Policy</button>
                     <button class="news-category-pill-btn" data-category="global">Global</button>
                 </div>
-                <div class="mobile-cmd-news-section section-collapsible-body" data-section-id="news" id="mobile-home-news-container" style="margin-top: 5px;">
+                <div class="mobile-cmd-news-section section-collapsible-body" data-section-id="news" data-home-tab="sectors" id="mobile-home-news-container" style="margin-top: 5px;">
                     <!-- Populated dynamically -->
                 </div>
             `;
@@ -5667,17 +5668,9 @@
                         // Guarantee that if there are <= 5 stocks in the watchlist, ALL items are shown!
                         let listToDisplay = [];
                         if (activeTab === 'gainers') {
-                            if (topGainers.length > 0) {
-                                listToDisplay = topGainers.slice(0, 5);
-                            } else {
-                                listToDisplay = sortedByChange.slice(0, 5);
-                            }
+                            listToDisplay = topGainers.slice(0, 5);
                         } else {
-                            if (topLosers.length > 0) {
-                                listToDisplay = topLosers.slice(0, 5);
-                            } else {
-                                listToDisplay = sortedByChange.slice(-5).reverse();
-                            }
+                            listToDisplay = topLosers.slice(0, 5);
                         }
 
                         // If total watchlist length is <= 5, display ALL 5 items so no stock is ever missing!
@@ -5720,13 +5713,13 @@
 
                         const htmlContent = `
                             <div class="movers-segmented-control" style="margin-bottom: 10px; display: flex; gap: 6px;">
-                                <button class="tech-segmented-tab ${activeTab === 'gainers' ? 'active' : ''}" id="mobile-wl-tab-gainers" onclick="window.switchMobileWatchlistTab('gainers')" style="flex: 1; text-align: center; font-size: 13px; font-weight: 800; padding: 6px 0; border-radius: 6px;">🔥 Gainers (${topGainers.length > 0 ? topGainers.length : displayItems.length})</button>
+                                <button class="tech-segmented-tab ${activeTab === 'gainers' ? 'active' : ''}" id="mobile-wl-tab-gainers" onclick="window.switchMobileWatchlistTab('gainers')" style="flex: 1; text-align: center; font-size: 13px; font-weight: 800; padding: 6px 0; border-radius: 6px;">🔥 Gainers (${topGainers.length})</button>
                                 <button class="tech-segmented-tab ${activeTab === 'losers' ? 'active' : ''}" id="mobile-wl-tab-losers" onclick="window.switchMobileWatchlistTab('losers')" style="flex: 1; text-align: center; font-size: 13px; font-weight: 800; padding: 6px 0; border-radius: 6px;">❄️ Losers (${topLosers.length})</button>
                             </div>
                             <div id="mobile-watchlist-tab-content">
                                 ${listToDisplay.length > 0 
                                     ? listToDisplay.map(item => renderMobileWatchlistCard(item)).join('') 
-                                    : `<div class="recent-research-empty" style="font-size: 13.5px; padding: 10px;">No items in this watchlist.</div>`
+                                    : `<div class="recent-research-empty" style="font-size: 13px; padding: 12px; text-align: center;">No ${activeTab === 'gainers' ? 'green gainers' : 'losers'} in this watchlist right now.</div>`
                                 }
                             </div>
                         `;
@@ -9685,12 +9678,14 @@
                 }
             };
 
-            // Enterprise Desktop-Only Home 4-Tab Controller (Shortcuts: 1-4, R)
+            // Enterprise Home 4-Tab Controller (Desktop + Mobile, Shortcuts: 1-4, R)
             window.aqSetHomeTab = function(tabName) {
                 const valid = ['overview', 'alpha', 'sectors', 'alerts'];
                 const t = valid.indexOf(tabName) >= 0 ? tabName : 'overview';
                 const container = document.getElementById('home-dashboard-container');
                 if (container) container.setAttribute('data-home-active', t);
+                const mobCC = document.getElementById('mobile-homepage-command-center');
+                if (mobCC) mobCC.setAttribute('data-home-active', t);
                 document.querySelectorAll('#aq-home-tabs-bar .aq-home-tab-btn').forEach(btn => {
                     btn.classList.toggle('active', btn.getAttribute('data-tab') === t);
                 });
@@ -9747,12 +9742,7 @@
                 }
             };
 
-            try {
-                const savedHomeTab = localStorage.getItem('aq_home_active_tab');
-                window.aqSetHomeTab(savedHomeTab || 'overview');
-            } catch (_e) {
-                window.aqSetHomeTab('overview');
-            }
+            window.aqSetHomeTab('overview');
 
             if (!window._aqHomeKeysBound) {
                 window._aqHomeKeysBound = true;
