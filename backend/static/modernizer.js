@@ -3325,7 +3325,7 @@
 
             const derivedGreeting = deriveMarketBreadthGreeting();
 
-            container.setAttribute('data-home-active', (function(){ try { return localStorage.getItem('aq_home_active_tab') || 'overview'; } catch(e){ return 'overview'; } })());
+            container.setAttribute('data-home-active', 'overview');
             container.innerHTML = `
                 <!-- Dynamic Greeting & Live Market Bias Summary -->
                 <div class="mobile-copilot-greeting mobile-glass-card has-hero-bg" data-home-tab="overview">
@@ -9742,12 +9742,7 @@
                 }
             };
 
-            try {
-                const savedHomeTab = localStorage.getItem('aq_home_active_tab');
-                window.aqSetHomeTab(savedHomeTab || 'overview');
-            } catch (_e) {
-                window.aqSetHomeTab('overview');
-            }
+            window.aqSetHomeTab('overview');
 
             if (!window._aqHomeKeysBound) {
                 window._aqHomeKeysBound = true;
